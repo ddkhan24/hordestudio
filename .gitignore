@@ -28,3 +28,6 @@ scratch/*.log
 scratch/**/*.log
 LIVING_WORLDS_*_AUDIT.md
 LIVING_WORLDS_*_REPORT*.md
+
+# User-provided background music stays local
+assets/bgm/
