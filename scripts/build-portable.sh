@@ -57,6 +57,10 @@ for file in \
   policy-panic-world.js \
   favicon.svg \
   horde_mcp_bridge.py \
+  living_world_storage.py \
+  kokoro_tts_adapter.py \
+  tts_kokoro_worker.py \
+  tts_management.py \
   README.md \
   THIRD_PARTY_NOTICES.md \
   MCP_SETUP.md \

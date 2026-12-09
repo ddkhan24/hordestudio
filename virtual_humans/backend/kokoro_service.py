@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import hashlib
+import os
 from pathlib import Path
 import sys
 import threading
@@ -18,11 +19,10 @@ from .kokoro_text2voice import VOICE_CATALOG, TAG_MAP, ALIASES as TAG_ALIASES
 from .kokoro_text2voice import tags_to_formula
 
 
-SEARCH_DIRS = [
-    Path(r"N:\krokoro"),
-    Path(r"N:\Horde Studio\.cache\kokoro_82m"),
-    Path.home() / ".cache" / "kokoro_82m",
-]
+APP_DIR = Path(__file__).resolve().parents[2]
+SEARCH_DIRS = [APP_DIR / ".tts" / "kokoro" / "model", Path.home() / ".cache" / "kokoro_82m"]
+if os.environ.get("HORDE_KOKORO_MODEL_DIR"):
+    SEARCH_DIRS.insert(0, Path(os.environ["HORDE_KOKORO_MODEL_DIR"]))
 
 _sessions: dict[str, object] = {}
 _session_lock = threading.RLock()
@@ -49,7 +49,7 @@ def get_kokoro(gpu: bool = False):
             return _sessions[key]
         model, voices = find_model()
         if not model or not voices:
-            raise RuntimeError("Kokoro model files not found in N:\\krokoro or the app cache.")
+            raise RuntimeError("Kokoro model files not found in the app-managed install or configured model directory.")
         import onnxruntime as ort
         from kokoro_onnx import Kokoro
 
@@ -61,8 +61,9 @@ def get_kokoro(gpu: bool = False):
             # The user's Kokoro Torch install already ships CUDA 12/cuDNN 9.
             # ONNX Runtime's CUDA wheel can reuse these DLLs without loading
             # Torch or its model into the bridge process.
-            candidates = [Path(sys.prefix) / "Lib/site-packages/torch/lib",
-                          Path(r"N:\krokoro\.venv\Lib\site-packages\torch\lib")]
+            candidates = [Path(sys.prefix) / "Lib/site-packages/torch/lib"]
+            if os.environ.get("HORDE_KOKORO_TORCH_LIB"):
+                candidates.append(Path(os.environ["HORDE_KOKORO_TORCH_LIB"]))
             for directory in candidates:
                 if (directory.is_dir() and (directory / "cudnn64_9.dll").is_file()):
                     ort.preload_dlls(directory=str(directory))

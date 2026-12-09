@@ -197,8 +197,6 @@ def _find_kokoro_install() -> tuple[Path, Path] | None:
     """Return Kokoro's home and interpreter when the optional install exists."""
     configured = os.environ.get("HORDE_KOKORO_HOME", "").strip()
     candidates = [Path(configured)] if configured else []
-    if os.name == "nt":
-        candidates.append(Path("N:/krokoro"))
     candidates.append(APP_DIR.parent / "krokoro")
     for home in candidates:
         if not home:
