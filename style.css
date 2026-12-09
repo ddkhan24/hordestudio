@@ -4387,7 +4387,7 @@ input[type=number].form-input::-webkit-inner-spin-button {
     top: -24px;
     z-index: 4;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 4px;
     padding: 5px;
     margin: -24px -24px 4px;
@@ -4424,10 +4424,25 @@ input[type=number].form-input::-webkit-inner-spin-button {
 .world-status-col:not([data-tab="people"]) [data-world-panel="people"],
 .world-status-col:not([data-tab="threads"]) [data-world-panel="threads"],
 .world-status-col:not([data-tab="history"]) [data-world-panel="history"],
-.world-status-col:not([data-tab="director"]) [data-world-panel="director"] {
+.world-status-col:not([data-tab="director"]) [data-world-panel="director"],
+.world-status-col:not([data-tab="debug"]) [data-world-panel="debug"] {
     display: none !important;
 }
 .world-insight-section { min-width: 0; }
+.world-debug-turn-list { display:flex; flex-direction:column; gap:6px; max-height:260px; overflow:auto; }
+.world-debug-turn-list .world-insight-card { width:100%; text-align:left; overflow-wrap:anywhere; }
+.world-debug-turn-list .world-insight-card[aria-pressed="true"] { outline:2px solid var(--accent); }
+.world-debug-turn-detail { min-width:0; border-top:1px solid var(--border); padding-top:12px; }
+.world-debug-turn-detail h3 { margin:0 0 8px; }
+.world-debug-payload { white-space:pre-wrap; overflow-wrap:anywhere; max-height:320px; overflow:auto; font-size:.72rem; }
+.world-debug-chain { margin:12px 0; }
+.world-debug-chain h4 { margin:0 0 6px; }
+.world-debug-chain ol { margin:8px 0; padding-left:22px; max-height:420px; overflow:auto; }
+.world-debug-chain li { margin:4px 0; overflow-wrap:anywhere; }
+.world-debug-chain details { border-left:2px solid var(--border); padding:3px 6px; }
+.world-debug-chain summary { cursor:pointer; font-size:.76rem; }
+.world-debug-export-actions { display:flex; gap:6px; margin:10px 0; flex-wrap:wrap; }
+.world-message-debug-link { display:block; margin-top:8px; font-size:.66rem; }
 .world-insight-heading { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .world-insight-heading h3 { margin: 0; }
 .world-insight-hint { margin: 8px 0 14px; color: var(--text-2); font-size: 0.8rem; line-height: 1.45; }
@@ -4537,6 +4552,7 @@ input[type=number].form-input::-webkit-inner-spin-button {
     box-shadow: 0 12px 28px rgba(0, 0, 0, .28);
 }
 .world-timeline-actions.is-open { display: flex; flex-direction: column; gap: 3px; }
+.world-timeline-section { margin: 7px 5px 2px; color: var(--text-3); font-size: .67rem; font-weight: 700; }
 .world-timeline-actions .tool-btn { width: 100%; text-align: left; }
 .world-timeline-actions .tool-btn-danger { border-top: 1px solid var(--border); border-radius: 0 0 7px 7px; margin-top: 3px; }
 .world-toolbar-secondary { gap: 6px; }
@@ -8504,9 +8520,11 @@ button.vh-status:hover { color: var(--text-2); border-color: var(--border2); }
 .multiplayer-guest-view [data-world-status-tab="people"],
 .multiplayer-guest-view [data-world-status-tab="history"],
 .multiplayer-guest-view [data-world-status-tab="director"],
+.multiplayer-guest-view [data-world-status-tab="debug"],
 .multiplayer-guest-view [data-world-panel="people"],
 .multiplayer-guest-view [data-world-panel="history"],
-.multiplayer-guest-view [data-world-panel="director"] { display:none!important; }
+.multiplayer-guest-view [data-world-panel="director"],
+.multiplayer-guest-view [data-world-panel="debug"] { display:none!important; }
 @media(max-width:760px) {
     .party-play-dock { margin:6px; border-radius:11px; }
     .party-player-stack { display:none; }
@@ -8788,6 +8806,9 @@ button.vh-status:hover { color: var(--text-2); border-color: var(--border2); }
     #world-studio-view .studio-tabs {
         flex: 1 1 auto;
         min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
         gap: clamp(1px, .25vh, 3px);
         padding: 0;
     }
