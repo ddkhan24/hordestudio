@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link id="horde-fonts" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800&display=swap" rel="preload" as="style">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="style.css?v=20261024-release-18-3-7-r2">
-    <link rel="stylesheet" href="virtual_humans/frontend/vh-workspace.css?v=20261024-release-18-3-7-r2">
-<link rel="stylesheet" href="horde-support.css?v=20261024-release-18-3-7-r2">
+    <link rel="stylesheet" href="style.css?v=20261103-upstream-merge">
+    <link rel="stylesheet" href="virtual_humans/frontend/vh-workspace.css?v=20261103-upstream-merge">
+<link rel="stylesheet" href="horde-support.css?v=20261103-upstream-merge">
 </head>
 <body>
 <div id="app">
@@ -578,6 +578,7 @@
                                 </div>
                                 
                                 <button class="tool-btn" id="world-studio-btn" title="Open World in Studio">⚙️ Studio</button>
+                                <button class="tool-btn world-audio-toggle" id="world-audio-toggle" type="button" title="Mute world sounds" aria-label="Mute world sounds" aria-pressed="false">🔊</button>
                                 <button class="tool-btn world-hud-toggle" id="world-hud-toggle" type="button" aria-controls="world-status-panel" aria-expanded="true" title="Show or hide world information">◫ Hide world info</button>
                                 <button class="tool-btn tool-btn-danger" id="world-exit-btn" title="Exit World">✕ Exit</button>
                             </div>
@@ -769,6 +770,16 @@
                         <button id="world-lore-debug-btn" type="button" class="btn btn-ghost">World Lore · Author / Debug</button>
                         <p class="world-insight-hint">Private author view. See which world changes actually committed, what was rejected, and which people are pursuing goals. This does not change the story.</p>
                         <div id="world-director-health" class="world-history-health" role="status"></div>
+                        <h3 class="world-director-subheading">World Monitor</h3>
+                        <div id="world-debug-summary" class="world-director-fact"></div>
+                        <div class="world-debug-filters">
+                            <input id="world-debug-search" class="form-input" type="search" placeholder="Search NPC name or ID" aria-label="Search NPC name or ID">
+                            <select id="world-debug-location" class="form-select" aria-label="Filter NPC location"><option value="">All locations</option></select>
+                            <select id="world-debug-goal-filter" class="form-select" aria-label="Filter NPC goal"><option value="">All goals</option><option value="active">Active goals</option><option value="blocked">Blocked goals</option></select>
+                        </div>
+                        <div id="world-debug-monitor" class="world-insight-list"></div>
+                        <h3 class="world-director-subheading">NPC Inspector</h3>
+                        <div id="world-debug-inspector" class="world-insight-list"></div>
                         <h3 class="world-director-subheading">Recent turn receipts</h3>
                         <div id="world-director-receipts" class="world-insight-list"></div>
                         <h3 class="world-director-subheading">Active minds</h3>
@@ -836,7 +847,7 @@
                         <button class="world-studio-tab" data-tab="w-lore">World Lore</button>
                         <button class="world-studio-tab" data-tab="w-note">Author's Note</button>
                         <button class="world-studio-tab" data-tab="w-ai">AI Config</button>
-                        <button class="world-studio-tab" data-tab="w-hud">HUD, Stats &amp; Quests</button>
+                        <button class="world-studio-tab" data-tab="w-hud">Systems, Stats &amp; Quests</button>
                         <button class="world-studio-tab" data-tab="w-visual-map">World Architect</button>
                         <button class="world-studio-tab" data-tab="w-architect-agent" style="color:var(--accent); font-weight:700;">✦ Architect Agent</button>
                         <button class="world-studio-tab" data-tab="w-builder" style="color:var(--accent); font-weight:700;">✨ AI Builder</button>
@@ -916,6 +927,19 @@
                                 <label class="form-label">Intro Message (optional)</label>
                                 <p class="form-hint" style="margin-bottom:8px;">The exact opening narration shown when a new session begins. Leave empty to let the AI improvise the opening scene.</p>
                                 <textarea id="w-studio-intro" class="form-textarea" rows="6" placeholder="e.g. Rain hammers the tin roof of the way-station as you shake the road dust from your coat. Dusty Hollow has no sheriff tonight — and everyone inside knows it..."></textarea>
+                            </div>
+                            <div class="form-section">
+                                <h3>World voice (Kokoro)</h3>
+                                <p class="form-hint">Optional fallback voice for NPCs without their own voice.</p>
+                                <label><input type="checkbox" id="world-kokoro-enable"> Use Kokoro as the NPC fallback voice</label>
+                                <div id="world-voice-designer"></div>
+                            </div>
+                            <div class="form-section">
+                                <h3>Narrator voice (Kokoro)</h3>
+                                <p class="form-hint">Reads scene descriptions between character dialogue. Configure this independently for each world.</p>
+                                <label><input type="checkbox" id="world-narrator-enable"> Read narration aloud</label>
+                                <p id="world-narrator-hint" class="form-hint"></p>
+                                <div id="world-narrator-designer"></div>
                             </div>
                         </div>
                     </div>
@@ -1510,6 +1534,9 @@
                                 </div>
                                 <div class="form-hint" style="margin-top:10px;">Core movement, memory, world canon, and NPC identity always remain active. Every mechanical module above is optional and can be changed later without deleting its saved data.</div>
                             </div>
+
+                            <div class="form-section"><label class="sandbox-toggle-card"><input id="w-universal-checks-enabled" type="checkbox"><span><strong>Enable Rule Checks</strong><small>Enable configurable skill checks, difficulty rules and optional random outcomes for this world.</small></span></label></div>
+                            <div class="form-section"><label class="sandbox-toggle-card"><input id="w-dynamic-object-discovery-enabled" type="checkbox"><span><strong>Dynamic Object Discovery</strong><small>Allow grounded ordinary objects and W20 discoveries in this world. Authored contents and plausibility always take priority.</small></span></label></div>
 
                             <div class="form-section" data-rule-detail="checks">
                                 <div class="world-kernel-card-head">
@@ -3633,6 +3660,7 @@
                                             <option value="browser">🌐 Browser Web Speech API (Offline)</option>
                                             <option value="openrouter">☁️ Cloud Neural TTS (High Quality)</option>
                                             <option value="local">🖥 Local Neural TTS (OpenAI-compatible)</option>
+                                            <option value="kokoro">🔊 Kokoro Local (ONNX)</option>
                                         </select>
                                     </div>
                                     <div class="form-col" id="cs-openrouter-tts-col" style="display:none;">
@@ -3892,7 +3920,7 @@
             </aside>
             <main class="modal-body settings-content" id="settings-content">
             <div id="settings-search-empty" class="settings-search-empty hidden"><strong>No matching settings</strong><span>Try a provider name, “memory”, “backup” or “ComfyUI”.</span></div>
-            <section class="settings-section active" data-settings-section="models" data-settings-keywords="provider model text chat worlds virtual humans default local self hosted">
+            <section class="settings-section active" data-settings-section="models" data-settings-keywords="provider model text chat worlds virtual humans default local self hosted speech tts audio kokoro vibevoice openedai">
                 <div class="settings-section-head"><span class="settings-section-kicker">Core setup</span><h3>AI &amp; Models</h3><p>Choose the text provider and model inherited across Horde Studio.</p></div>
                 <div class="settings-card">
             <label class="form-label">Default Text Provider</label>
@@ -3913,11 +3941,6 @@
                 <div id="global-default-model-results" class="searchable-dropdown-results hidden" role="listbox"></div>
             </div>
             <p class="form-hint">This catalog follows the provider selected above—even before you save. If the platform does not expose <code>/models</code>, type its exact model ID.</p>
-            <div id="horde-provider-fields" style="display:none; margin-top:12px; padding:12px; background:var(--surface2); border-radius:8px; border:1px solid var(--border);">
-                <label class="form-label" for="global-horde-key">AI Horde API key (optional)</label>
-                <input type="password" id="global-horde-key" class="form-input" autocomplete="off" placeholder="Leave blank for anonymous access">
-                <p class="form-hint">AI Horde uses a generation queue. Choose an available text model above; queue delays count toward the turn timeout.</p>
-            </div>
             <div id="local-provider-fields" style="display:none; margin-top:12px; padding:12px; background:var(--surface2); border-radius:8px; border:1px solid var(--border);">
                 <label class="form-label">Local Server URL</label>
                 <input type="text" id="global-local-url" class="form-input" placeholder="http://localhost:11434/v1">
@@ -3935,7 +3958,30 @@
                 </div>
                 <p class="form-hint" style="margin-top:8px;">Still failing? Hard-refresh (Cmd/Ctrl+Shift+R) — browsers cache the app aggressively.</p>
             </div>
+            <div id="horde-provider-fields" style="display:none; margin-top:12px; padding:12px; background:var(--surface2); border-radius:8px; border:1px solid var(--border);">
+                <label class="form-label">Optional AI Horde API key</label>
+                <input type="password" id="global-horde-key" class="form-input" placeholder="Anonymous key is used when blank">
+                <p class="form-hint">Queued text generation at <code>aihorde.net</code>. The browser checks offline state before submission, waits up to 90 seconds and never falls back to another provider.</p>
+            </div>
                 </div>
+            <section class="mcp-settings-card" aria-labelledby="local-tts-settings-title">
+                <div class="mcp-settings-head"><div><span class="vh-eyebrow">OpenAI-compatible speech</span><h3 id="local-tts-settings-title">Local Neural TTS</h3></div></div>
+                <label class="form-label">Server Base URL</label>
+                <input id="global-local-tts-url" class="form-input" value="http://127.0.0.1:8000/v1" placeholder="http://127.0.0.1:8000/v1">
+                <label class="form-label" style="margin-top:8px;">API Key (optional)</label>
+                <input id="global-local-tts-key" type="password" class="form-input" placeholder="usually not needed">
+                <p class="form-hint">For VibeVoice, openedai-speech and other servers implementing <code>POST /v1/audio/speech</code>. You choose the local engine per Virtual Human under Photos &amp; Voice.</p>
+                <button id="test-local-tts-btn" class="btn btn-ghost" type="button" style="margin-top:10px;">Test local TTS server</button>
+                <div id="local-tts-result" class="form-hint" aria-live="polite"></div>
+            </section>
+            <section class="mcp-settings-card" aria-labelledby="kokoro-settings-title">
+                <div class="mcp-settings-head"><div><span class="vh-eyebrow">Local ONNX speech</span><h3 id="kokoro-settings-title">Kokoro TTS</h3></div></div>
+                <label class="form-label" for="kokoro-device">Processing device</label>
+                <select id="kokoro-device" class="form-select"><option value="cpu">CPU</option><option value="gpu">GPU (CUDA)</option></select>
+                <p class="form-hint">GPU mode requires a working CUDAExecutionProvider. There is no silent CPU fallback.</p>
+                <button id="test-kokoro-btn" class="btn btn-ghost" type="button">Check Kokoro status</button>
+                <div id="kokoro-status" class="form-hint" role="status">Not checked yet.</div>
+            </section>
             </section>
 
             <section class="settings-section" data-settings-section="accounts" data-settings-keywords="connections credentials api keys openrouter gptproto nanogpt nvidia nim aws bedrock custom headers security remember maps google places geography">
@@ -5254,7 +5300,7 @@
 
 <template id="room-bgm-template">
 <details class="room-bgm-panel" open><summary>Ambience / BGM</summary>
-<div id="bgmDropzone" style="border:2px dashed #555;padding:12px;text-align:center;cursor:pointer;border-radius:6px;margin:6px 0;">Drop an audio file here or click<br><small>.ogg.mp3.wav.flac -> assets/bgm/</small></div>
+<div id="bgmDropzone" style="border:2px dashed #555;padding:12px;text-align:center;cursor:pointer;border-radius:6px;margin:6px 0;">Datei hierher ziehen oder klicken<br><small>.ogg.mp3.wav.flac -> assets/bgm/</small></div>
 <input id="bgmFileInput" type="file" accept=".ogg,.mp3,.wav,.flac,audio/*" hidden>
 <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><label style="flex:1 1 180px">Quelle: <input id="roomBgmSrc" type="text" style="width:100%"></label><label style="display:flex;align-items:center;gap:5px">Vol: <input id="roomBgmVol" type="range" min="0" max="1" step="0.05" value="0.4" style="width:100px"><output id="roomBgmVolValue" for="roomBgmVol">40%</output></label><label><input id="roomBgmLoop" type="checkbox" checked> Loop</label></div>
 <div id="bgmCurrent" style="margin-top:6px;font-size:11px;opacity:.8"></div>
@@ -5373,54 +5419,62 @@
 
 <script src="boot-diagnostics.js"></script>
 <script src="presets.js"></script>
-<script src="assets/worlds/bundled-content.js?v=20261024-release-18-3-7-r2"></script>
-<script src="policy-panic-world.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="labs-needle.js?v=20261024-release-18-3-7-r2" data-horde-needle-adapter="true"></script>
-<script src="labs-embedded.js?v=20261024-release-18-3-7-r2"></script>
-<script src="labs-core.js?v=20261024-release-18-3-7-r2"></script>
-<script src="labs-tasks.js?v=20261024-release-18-3-7-r2"></script>
-<script src="horde-handbook.js?v=20261024-release-18-3-7-r2"></script>
-<script src="horde-manual.js?v=20261024-release-18-3-7-r2"></script>
-<script src="pip-knowledge.js?v=20261024-release-18-3-7-r2"></script>
-<script src="pip-assistant.js?v=20261024-release-18-3-7-r2"></script>
-<script src="labs-guide.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="help-system.js?v=20261024-release-18-3-7-r2"></script>
-<script src="labs-ui.js?v=20261024-release-18-3-7-r2"></script>
-<script src="rpg-mechanics.js?v=20261024-release-18-3-7-r2"></script>
-<script src="multiplayer-engine.js?v=20261024-release-18-3-7-r2"></script>
-<script src="multiplayer.js?v=20261024-release-18-3-7-r2"></script>
-<script src="video-worlds.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-conversation-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-activity-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-world-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-simulation-core.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-embodiment-library.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-embodiment-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-cognition-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-mind-library.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-mind-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-life-schema.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh2-horde-integration.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh-workspace.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh-assistant-ui.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh-setup-ui.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh-page-builder.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="bundled-humans.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="human-package.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="large-archive.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="assets/worlds/world-lore.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="assets/worlds/world-lore-ui.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/model-client.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/working-state.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/effect-registry.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/linked-world-actions.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/scene-ledger.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/scene-draft.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/turn-context.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/horde-client.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/background-sim.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="assets/worlds/map-editor.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="app.js?v=20261024-release-18-3-7-r2"></script>
+<script src="assets/worlds/bundled-content.js?v=20261103-upstream-merge"></script>
+<script src="policy-panic-world.js"></script>
+    <script src="labs-needle.js?v=20261103-upstream-merge" data-horde-needle-adapter="true"></script>
+<script src="labs-embedded.js?v=20261103-upstream-merge"></script>
+<script src="labs-core.js?v=20261103-upstream-merge"></script>
+<script src="labs-tasks.js?v=20261103-upstream-merge"></script>
+<script src="horde-handbook.js?v=20261103-upstream-merge"></script>
+<script src="horde-manual.js?v=20261103-upstream-merge"></script>
+<script src="pip-knowledge.js?v=20261103-upstream-merge"></script>
+<script src="pip-assistant.js?v=20261103-upstream-merge"></script>
+<script src="labs-guide.js?v=20261103-upstream-merge"></script>
+    <script src="help-system.js?v=20261103-upstream-merge"></script>
+<script src="labs-ui.js?v=20261103-upstream-merge"></script>
+<script src="rpg-mechanics.js?v=20261103-upstream-merge"></script>
+<script src="multiplayer-engine.js?v=20261103-upstream-merge"></script>
+<script src="multiplayer.js?v=20261103-upstream-merge"></script>
+<script src="video-worlds.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-conversation-engine.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-activity-engine.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-world-engine.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-simulation-core.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-embodiment-library.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-embodiment-engine.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-cognition-engine.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-mind-library.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-mind-engine.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/engine/vh-life-schema.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/frontend/vh2-horde-integration.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/frontend/kokoro-voice-designer.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/frontend/kokoro-world-bridge.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/frontend/vh-workspace.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/frontend/vh-assistant-ui.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/frontend/vh-setup-ui.js?v=20261103-upstream-merge"></script>
+    <script src="virtual_humans/frontend/vh-page-builder.js?v=20261103-upstream-merge"></script>
+    <script src="bundled-humans.js?v=20261103-upstream-merge"></script>
+    <script src="human-package.js?v=20261103-upstream-merge"></script>
+    <script src="large-archive.js?v=20261103-upstream-merge"></script>
+    <script src="assets/worlds/world-lore.js?v=20261103-upstream-merge"></script>
+    <script src="assets/worlds/world-lore-ui.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/model-client.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/working-state.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/effect-registry.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/universal-checks.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/dynamic-object-discovery.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/linked-world-actions.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/perception.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/npc-goal-actions.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/scene-ledger.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/scene-draft.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/turn-binding.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/turn-context.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/horde-client.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/world-time.js?v=20261103-upstream-merge"></script>
+    <script src="worlds/background-sim.js?v=20261103-upstream-merge"></script>
+    <script src="assets/worlds/map-editor.js?v=20261103-upstream-merge"></script>
+    <script src="app.js?v=20261103-upstream-merge"></script>
 <dialog id="manual-image-dialog" class="manual-dialog"><button class="btn btn-ghost" data-close-manual-dialog type="button">Close</button><div><img id="manual-large-image" alt=""></div></dialog>
 <dialog id="manual-index-dialog" class="manual-dialog"><button class="btn btn-ghost" data-close-manual-dialog type="button">Close</button><h2>Alphabetical index</h2><div id="manual-index-list" class="manual-index-list"></div></dialog>
 <div id="manual-print" class="manual-print"></div>

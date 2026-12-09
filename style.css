@@ -3667,7 +3667,7 @@ input[type=number].form-input::-webkit-inner-spin-button {
 .app-update-notice {
   position: fixed;
   right: 24px;
-  bottom: 24px;
+  top: 24px;
   z-index: 8990;
   display: grid;
   grid-template-columns: 34px minmax(160px, 1fr) auto auto;
@@ -3710,7 +3710,7 @@ input[type=number].form-input::-webkit-inner-spin-button {
 .app-update-dismiss:hover { color: var(--text); border-color: var(--text-3); }
 
 @media (max-width: 620px) {
-  .app-update-notice { left: 16px; right: 16px; bottom: 16px; grid-template-columns: 34px 1fr auto; }
+  .app-update-notice { left: 16px; right: 16px; top: 16px; grid-template-columns: 34px 1fr auto; }
   .app-update-link { grid-column: 2; justify-content: center; }
   .app-update-dismiss { grid-column: 3; grid-row: 1 / span 2; }
 }
@@ -4474,6 +4474,16 @@ input[type=number].form-input::-webkit-inner-spin-button {
 .world-director-mind .world-director-fact { margin: 0; }
 .world-director-mind .world-insight-meta { color: var(--text-3); font-size: 0.7rem; }
 .world-director-mind .tool-btn { margin-top: 4px; }
+.world-debug-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; margin: 10px 0; }
+.world-debug-filters .form-input { grid-column: 1 / -1; }
+.world-debug-filters .form-input, .world-debug-filters .form-select { min-width: 0; }
+.world-debug-npc { width: 100%; text-align: left; cursor: pointer; }
+.world-debug-npc[aria-pressed="true"] { border-color: var(--accent); }
+.world-debug-npc strong, .world-debug-npc span { display: block; }
+.world-debug-inspector-section { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface2); overflow-wrap: anywhere; }
+.world-debug-inspector-section h4 { margin: 0 0 8px; }
+.world-debug-inspector-section p { margin: 6px 0; font-size: .78rem; line-height: 1.45; }
+.world-debug-inspector-section pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .72rem; }
 .world-history-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; }
 .world-history-pagination span { font-size: 0.72rem; color: var(--text-2); white-space: nowrap; }
 .world-history-pagination button:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -4509,6 +4519,8 @@ input[type=number].form-input::-webkit-inner-spin-button {
     gap: 8px;
 }
 .world-toolbar-primary .session-selector-wrap { flex: 0 1 230px; flex-wrap: nowrap; }
+.world-audio-toggle { min-width: 36px; padding-inline: 8px; font-size: 1rem; }
+.world-audio-toggle.is-muted { color: var(--text-muted); }
 .world-timeline-menu { position: relative; flex: 0 0 auto; }
 .world-timeline-btn { min-height: 32px; }
 .world-timeline-actions {
@@ -9612,3 +9624,21 @@ label[data-help] > span:first-child::after,
  .lore-text-editor-header { align-items:flex-start; flex-direction:column; }
  .world-lore-explore-controls, .world-lore-structure-panel > #w-lore-browser { padding:14px; }
 }
+
+/* Kokoro: chosen traits and free text are distinct from optional suggestions. */
+.kokoro-designer { display:grid; gap:8px; }
+.kokoro-designer > .form-hint { margin:2px 0 0; }
+.kokoro-designer .chip-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-height:28px; }
+.kokoro-designer .chip-row.selected { padding:8px; border:1px solid var(--accent); border-radius:8px; }
+.kokoro-designer .chip-row.suggestions { padding:8px; border:1px dashed var(--border); border-radius:8px; }
+.kokoro-designer .chip { padding:4px 9px; border:1px solid var(--border); border-radius:999px; background:var(--surface2); color:var(--text); cursor:pointer; }
+.kokoro-designer .chip.active { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 18%, var(--surface2)); }
+.kokoro-designer .formula-box { white-space:pre-wrap; overflow-wrap:anywhere; }
+.world-speech-controls { display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; margin-top:8px; }
+
+/* P4.1 confirmed, player-visible check summaries */
+.world-check-card { margin: 8px 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); font-size: .82rem; max-width: 100%; overflow-wrap: anywhere; }
+.world-check-card summary { cursor: pointer; list-style-position: inside; }
+.world-check-card ul { margin: 6px 0 0; padding-left: 22px; }
+.world-check-card li { margin: 2px 0; }
+@media (max-width: 600px) { .world-check-card { font-size: .78rem; } }

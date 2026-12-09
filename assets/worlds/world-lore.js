@@ -291,11 +291,6 @@ function access(world, npcId, placeId, kind = 'location') {
 // Place awareness is deliberately independent of lore facts and entry rights.
 // A faction's area rule reaches descendants; a nearer rule or an individual
 // rule at the same place is more specific. Visits belong to one game only.
-function hasPlaceAwarenessRules(rows) {
-    return rows.some(row => ['location','region'].includes(row.kind)
-        && ['npcs','factions'].some(bucket => Object.values(row.data.placeAwareness?.[bucket] || {})
-            .some(decision => decision === 'know' || decision === 'unknown')));
-}
 function placeAwareness(world, npcId, placeId, session = null, kind = 'location') {
     const place = get(world, kind, placeId), npc = get(world, 'npc', npcId)?.data;
     if (!place || !npc) return { known: false, source: null };
@@ -319,12 +314,6 @@ function placeAwareness(world, npcId, placeId, session = null, kind = 'location'
             ? session.npcScheduleOverrides[npcId] : npc.schedule).map(block => block.locationId || block.location)]
         .filter(Boolean);
     if (familiar.some(ref => ref === placeId || ref === place.name)) return { known: true, source: 'routine' };
-    // Pre-lore worlds never authored NPC place awareness. Preserve their map
-    // knowledge until the author opts into explicit awareness rules; access
-    // permissions, locks, route connectivity and travel time remain separate.
-    if (world.kernel?.sceneDraftProtocol !== 'scene_draft_v3'
-        && !(indexes.get(world)?.hasAwareness ?? hasPlaceAwarenessRules(records(world))))
-        return { known: true, source: 'legacy_map' };
     return { known: false, source: null };
 }
 function rememberPlace(session, npcId, placeId) {
@@ -560,7 +549,7 @@ function indexed(fn) { return function (world, ...args) {
     if (indexes.has(world)) return fn(world, ...args);
     const rows = records(world), byKey = new Map();
     for (const r of rows) byKey.set(r.source, byKey.has(r.source) ? null : r);
-    indexes.set(world, { rows, byKey, hasAwareness:hasPlaceAwarenessRules(rows) });
+    indexes.set(world, { rows, byKey });
     try { return fn(world, ...args); } finally { indexes.delete(world); }
 }; }
 function withIndex(world, fn) { return indexed(() => fn())(world); }
