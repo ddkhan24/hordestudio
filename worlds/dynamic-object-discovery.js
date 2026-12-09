@@ -6,10 +6,12 @@ const RULE_ID = 'dynamic_object_discovery';
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const normalize = value => String(value || '').normalize('NFKC').toLocaleLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const node = Object.freeze({ type: TYPE, version: 1, name: 'Dynamic Object Discovery',
+const objectNoun = value => normalize(value).replace(
+    /^(?:a|an|the|ein|eine|einen|einem|einer|der|die|das|den|dem|des)\s+/u, '');
+const node = Object.freeze({ type: TYPE, version: 1, name: 'World Inventory System · Dynamic Object Discovery',
     description: 'Resolve grounded ambient objects and uncertain discoveries in the World Engine.',
     category: 'World Rules / Objects & Inventory', runtime: 'resolveDynamicObjectDiscovery',
-    enabled: false, settings: Object.freeze({ allowAmbientObjects: true,
+    enabled: true, settings: Object.freeze({ allowAmbientObjects: true,
         allowUncertainDiscoveries: true, dice: 'd20', respectAuthoredContents: true,
         preventRepeatRolls: true, requireWorldPlausibility: true }),
     inputs: Object.freeze(['searchRequest', 'actorContext', 'locationContext',
@@ -40,7 +42,7 @@ function defaultRule(difficulty = 11) {
         ] };
 }
 function validateConfig(config) {
-    if (config === undefined) return { enabled: false, allowAmbientObjects: true,
+    if (config === undefined) return { enabled: true, allowAmbientObjects: true,
         allowUncertainDiscoveries: true };
     if (!object(config) || typeof config.enabled !== 'boolean'
         || ['allowAmbientObjects', 'allowUncertainDiscoveries'].some(key =>
@@ -49,8 +51,10 @@ function validateConfig(config) {
             .some(key => config[key] === false)
         || config.dice !== undefined && config.dice !== 'd20')
         throw new Error('invalid_dynamic_object_discovery');
-    return { enabled: config.enabled, allowAmbientObjects: config.allowAmbientObjects !== false,
-        allowUncertainDiscoveries: config.allowUncertainDiscoveries !== false };
+    // Legacy opt-outs cannot disable a core World capability. Preserve the
+    // shape so old imports remain valid and normalize on their next save.
+    return { enabled: true, allowAmbientObjects: true,
+        allowUncertainDiscoveries: true };
 }
 function contentMode(container, working, locationId) {
     if (!container?.definition) return 'unspecified';
@@ -73,13 +77,28 @@ function contentMode(container, working, locationId) {
     return 'unspecified';
 }
 function concept(name, context = '') {
-    let key = normalize(name);
+    // Grammatical determiners are not part of an object's identity. Keep old
+    // decision keys readable below when a legacy search included one.
+    let key = objectNoun(name);
     const environment = normalize(context);
     if (/^(?:taschenlampe|flashlight|electric torch)$/.test(key)
         || key === 'torch' && /\b(?:modern|electric|electrical|elektrisch)\b/.test(environment)) key = 'electric light';
     else if (key === 'torch' && /\b(?:medieval|mittelalter|flame|flamme)\b/.test(environment)) key = 'flame torch';
     if (/^(?:maschinengewehr|machine gun)$/.test(key)) key = 'automatic firearm';
     return key;
+}
+function previousDecision(ledger, scopeId, objectKey, context, ambient = false) {
+    const direct = ledger[JSON.stringify(ambient
+        ? [scopeId, objectKey, 'ambient'] : [scopeId, objectKey])];
+    if (direct) return direct;
+    for (const [question, decision] of Object.entries(ledger)) {
+        let parts;
+        try { parts = JSON.parse(question); } catch { continue; }
+        if (!Array.isArray(parts) || parts[0] !== scopeId
+            || (ambient ? parts[2] !== 'ambient' : parts.length !== 2)) continue;
+        if (concept(parts[1], context) === objectKey) return decision;
+    }
+    return null;
 }
 function traits(name, properties = {}) {
     const text = normalize(name);
@@ -105,7 +124,7 @@ function traits(name, properties = {}) {
 function ambientMention(name, location) {
     const words = normalize([location?.description, location?.appearance].filter(Boolean).join(' '))
         .split(' ').filter(Boolean);
-    const key = normalize(name).split(' ').filter(Boolean);
+    const key = objectNoun(name).split(' ').filter(Boolean);
     if (!key.length || !words.length) return false;
     const near = (a, b) => !!a && (a === b || a === `${b}s` || a === `${b}es`
         || b.length >= 4 && a.length >= 4 && a.slice(0, 3) === b.slice(0, 3)
@@ -123,10 +142,11 @@ function plausibility({ name, properties, location, container, world }) {
     const item = concept(name, text);
     const attributes = traits(item, properties);
     const exclusions = [world?.discoveryExclusions, location?.discoveryExclusions,
-        container?.discoveryExclusions].flat().filter(Boolean).map(normalize);
-    if (exclusions.includes(normalize(name)) || exclusions.includes(item))
+        container?.discoveryExclusions].flat().filter(Boolean).map(entry =>
+            concept(entry, text));
+    if (exclusions.includes(item))
         return { status: 'excluded', reason: 'authored_exclusion' };
-    const objectWords = normalize(name).split(' ').filter(Boolean);
+    const objectWords = objectNoun(name).split(' ').filter(Boolean);
     const explicitAbsence = objectWords.length && [world?.description, world?.dmPrompt,
         location?.description, location?.appearance, container?.description].filter(Boolean)
         .some(source => {
@@ -168,22 +188,24 @@ function plausibility({ name, properties, location, container, world }) {
 function resolveDynamicObjectDiscovery({ request, actor, location, container, worldRules,
     world, workingState, roll, evaluateCheck }) {
     const config = validateConfig(worldRules?.dynamicObjectDiscovery);
-    if (!config.enabled) return { type: 'blocked', reason: 'discovery_disabled' };
     const name = String(request?.name || '').trim();
     const locationId = location?.id;
     if (!name || !locationId || !workingState) throw new Error('invalid_discovery_context');
     const containerId = container?.id || '';
-    const objectKey = concept(name, [world?.description, location?.description].join(' '));
+    const environment = [world?.description, location?.description].join(' ');
+    const objectKey = concept(name, environment);
     const guarded = (world?.entities || []).some(item => item.type === 'item'
-        && normalize(item.name) === normalize(name)
+        && concept(item.name, environment) === objectKey
         && (item.unique || item.questItem || item.properties?.unique
             || item.properties?.access))
         || (world?.locations || []).some(place => (place.exits || []).some(exit =>
             [exit?.requiredItem, exit?.lockKeyItem].some(key => normalize(key) === normalize(name))));
     const candidates = workingState.getEntitiesByFilter(item => item.definition?.type === 'item'
         && concept(item.definition.name, world?.description) === objectKey
-        && (item.state?.location || item.definition?.locationId || item.definition?.startLocation) === locationId
-        && (item.state?.containerId || item.definition?.properties?.containerId || '') === containerId
+        && (Object.hasOwn(item.state || {}, 'location') ? item.state.location
+            : item.definition?.locationId || item.definition?.startLocation) === locationId
+        && (Object.hasOwn(item.state || {}, 'containerId') ? item.state.containerId
+            : item.definition?.properties?.containerId || '') === containerId
         && Number(item.state?.quantity ?? item.definition?.quantity ?? 1) > 0);
     if (candidates.length === 1) {
         if (containerId) {
@@ -205,7 +227,9 @@ function resolveDynamicObjectDiscovery({ request, actor, location, container, wo
     const check = plausibility({ name, properties: catalogItem?.properties || {},
         location, container: containerEntity?.definition, world });
     const ambientQuestion = JSON.stringify([locationId, objectKey, 'ambient']);
-    const previousAmbient = (workingState.getSession('discoveryDecisions') || {})[ambientQuestion];
+    const previousAmbient = previousDecision(
+        workingState.getSession('discoveryDecisions') || {}, locationId,
+        objectKey, environment, true);
     if (!containerId && config.allowAmbientObjects && ambientMention(name, location)
         && !previousAmbient && check.status !== 'excluded') {
         workingState.writeSession('discoveryDecisions', field => {
@@ -220,14 +244,17 @@ function resolveDynamicObjectDiscovery({ request, actor, location, container, wo
     if (mode !== 'unspecified') return { type: 'blocked', reason: `container_${mode}` };
     if (check.status !== 'plausible') return { type: 'blocked', reason: check.reason,
         plausibility: check.status };
-    if (!config.allowUncertainDiscoveries) return { type: 'blocked', reason: 'uncertain_discovery_disabled' };
     const configured = worldRules?.universalChecks;
-    const rule = configured?.enabled === true && configured.rules?.find(item => item.id === RULE_ID);
-    if (!rule || !evaluateCheck || !roll) return { type: 'blocked', reason: 'discovery_check_unavailable' };
+    const rule = configured?.enabled === true
+        ? configured.rules?.find(item => item.id === RULE_ID) || defaultRule()
+        : defaultRule();
+    if (!evaluateCheck || !roll) return { type: 'blocked', reason: 'discovery_check_unavailable' };
     const question = JSON.stringify([containerId || locationId, objectKey]);
     const ledger = workingState.getSession('discoveryDecisions') || {};
-    if (ledger[question]) return { type: ledger[question].success ? 'existing' : 'failure',
-        objectId: ledger[question].objectId || null, check: ledger[question].check || null,
+    const prior = previousDecision(ledger, containerId || locationId,
+        objectKey, environment);
+    if (prior) return { type: prior.success ? 'existing' : 'failure',
+        objectId: prior.objectId || null, check: prior.check || null,
         repeated: true };
     const checkResult = evaluateCheck(rule, actor, roll);
     if (checkResult.kind === 'blocked') return { type: 'blocked', reason: checkResult.reason || 'check_blocked' };
@@ -241,7 +268,7 @@ function resolveDynamicObjectDiscovery({ request, actor, location, container, wo
         check: checkResult, question };
 }
 const api = { node, validateNodeDefinition, defaultRule, validateConfig,
-    contentMode, concept, plausibility, ambientMention,
+    contentMode, concept, previousDecision, plausibility, ambientMention,
     resolveDynamicObjectDiscovery };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.HordeDynamicObjectDiscovery = api;

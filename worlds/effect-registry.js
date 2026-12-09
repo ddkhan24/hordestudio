@@ -14,6 +14,7 @@ const shape = (properties, required = Object.keys(properties)) =>
 const technicalEffects = new Map(Object.entries({
     actor_move: list(shape({ actor_id: field('Exact actor ID.'),
         to_location_id: field('Exact mapped destination ID; one adjacent leg for completed movement.'),
+        exit_index: { type: 'integer', minimum: 0, description: 'Index of an explicitly selected authored exit from the current place.' },
         mode: { type: 'string', enum: ['journey', 'teleport'] },
         explore: { type: 'boolean' },
         companion_ids: list(field('Exact accompanying actor ID.')) },
@@ -27,10 +28,20 @@ const technicalEffects = new Map(Object.entries({
         to_state: field('Authored target state.', 80),
         actor_id: field('Exact acting player or NPC ID; defaults to player.') },
     ['target_id', 'to_state'])),
+    contextual_object_introduce: list(shape({ id: field('Engine-authorized contextual object ID.'),
+        name: field('Engine-authorized contextual object name.', 160),
+        location_id: field('Exact current location ID.'),
+        actor_id: field('Exact acting actor ID.'),
+        kind: { type: 'string', enum: ['item', 'interactable'] },
+        state_family: { type: 'string', enum: ['none', 'closure', 'power', 'custom'] } },
+    ['id', 'name', 'location_id', 'actor_id', 'kind', 'state_family'])),
     item_transfer: list(shape({ item_id: field('Exact item ID or owned item name.'),
         from_id: field('Exact actor or location ID.'), to_id: field('Exact actor or location ID.'),
         actor_id: field('Exact acting player or NPC ID; defaults to player.'),
         container_id: field('Exact container ID when placing an item inside it.'),
+        anchor_id: field('Exact local entity ID supporting the placed item.'),
+        relation: { type: 'string', enum: ['on', 'under', 'near'] },
+        from_anchor_id: field('Expected current supporting entity ID, when known.'),
         quantity: { type: 'integer', minimum: 1, maximum: 100 } },
     ['item_id', 'from_id', 'to_id'])),
     item_consume: list(shape({ item_id: field('Exact owned item ID or name.'),
@@ -91,29 +102,9 @@ technicalEffects.get('item_consume').npcAction = {
         item: step.effect.payload.item_id })
 };
 technicalEffects.get('item_introduce').npcAction = {
-    options: ({ npc, world, session, locationId }) => {
-        if (world.gameRules?.dynamicObjectDiscovery?.enabled !== true) return [];
-        const goal = String(session.entityStates?.[npc.id]?.goal || '');
-        const match = goal.match(/\b(?:find|search for|look for|suche nach|finde|suche)\s+(?:a|an|the|eine|einen|ein|der|die|das)?\s*([\p{L}\p{N} -]{3,80})/iu);
-        if (!match) return [];
-        const name = match[1].replace(/\s+(?:in|inside|from|im|in der|aus)\s+.*$/iu, '').trim();
-        if (!name || name.split(/\s+/).length > 5) return [];
-        const local = (world.entities || []).filter(item => item.interactable
-            && (session.entityStates?.[item.id]?.location || item.locationId
-                || item.startLocation) === locationId
-            && ['open', 'removed', 'cleared', 'broken'].includes(
-                session.entityStates?.[item.id]?.interactableState
-                || item.interactable.initialState));
-        if (local.length !== 1) return [];
-        const container = local[0];
-        const slug = name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '_')
-            .replace(/^_+|_+$/g, '').slice(0, 40) || 'object';
-        const id = `discovery_${locationId}_${slug}_${session.turnCount || 1}`.slice(0, 119);
-        return [{ label: `search ${container.name || container.id} for ${name}`,
-            targetId: container.id, payload: { id, name, actor_id: npc.id,
-                location_id: locationId, container_id: container.id, cause: 'discovery' },
-            prerequisites: ['grounded_context', 'open_container', 'universal_check'] }];
-    },
+    // Free goals supply a model-proposed object name. The NPC goal handler
+    // validates it and the shared discovery reducer decides existence.
+    options: () => [],
     event: ({ step }) => ({ type: 'discovery', target_id: step.effect.payload.id,
         item: step.effect.payload.name }),
     satisfied: ({ step, world }) => world.entities?.some(item =>
@@ -153,9 +144,9 @@ technicalEffects.get('knowledge_share').npcAction = {
             && item.sourceObservationId === step.effect.payload.observation_id)
 };
 technicalEffects.get('knowledge_share').eventTypes = ['dialogue'];
-const effectModules = Object.freeze({ item_transfer: 'inventory', item_consume: 'inventory',
-    item_introduce: 'inventory',
-    npc_goal_set: 'livingWorld',
+// Physical object identity and ownership belong to every Living World. The
+// historical inventory module flag remains readable for old saved worlds.
+const effectModules = Object.freeze({ npc_goal_set: 'livingWorld',
     condition_change: 'conditions' });
 function moduleVerdict(effect, modules) {
     const module = effectModules[effect];

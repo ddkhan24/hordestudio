@@ -4,6 +4,10 @@ const linked = typeof module !== 'undefined' && module.exports
     ? require('./linked-world-actions') : root.HordeLinkedWorldActions;
 const registry = typeof module !== 'undefined' && module.exports
     ? require('./effect-registry') : root.HordeEffectRegistry;
+const contextual = typeof module !== 'undefined' && module.exports
+    ? require('./contextual-object-resolution') : root.HordeContextualObjectResolution;
+const lore = typeof module !== 'undefined' && module.exports
+    ? require('../assets/worlds/world-lore') : root.HordeWorldLore;
 
 const GOAL_FIELDS = ['goal', 'goalStatus', 'goalProgress', 'goalDifficulty',
     'goalAutonomy', 'goalMotivation', 'goalSteps', 'goalStepIndex',
@@ -14,6 +18,73 @@ const GOAL_FIELDS = ['goal', 'goalStatus', 'goalProgress', 'goalDifficulty',
     'goalResolvedTurn', 'goalLastAction'];
 const copy = value => value === undefined ? undefined : structuredClone(value);
 const clamp = value => Math.max(0, Math.min(100, Number(value) || 0));
+const objectKey = value => String(value || '').normalize('NFKC').toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const stableHash = value => {
+    let result = 2166136261;
+    for (const char of String(value)) result = Math.imul(result ^ char.charCodeAt(0), 16777619) >>> 0;
+    return result.toString(36);
+};
+// Select only evidence about this goal at the NPC's current place. Authored
+// room prose is visible there; committed events require a direct observation.
+// This is an evidence view for the existing resolver, not another resolver.
+function npcObjectEvidence(npc, world, session) {
+    const state = session.entityStates?.[npc?.id];
+    const locationId = state?.location;
+    if (!locationId || !state?.goal
+        || state.blind === true || state.unconscious === true) return [];
+    const common = new Set(['the', 'and', 'for', 'with', 'from', 'this',
+        'that', 'are', 'der', 'die', 'das', 'den', 'dem', 'des', 'ein',
+        'eine', 'und', 'mit', 'von', 'auf', 'ist']);
+    const words = value => new Set(String(value || '').normalize('NFKC')
+        .toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.filter(word =>
+            !common.has(word)) || []);
+    const goalWords = words(state.goal);
+    const place = (world.locations || []).find(entry => entry.id === locationId);
+    const placeKnowledge = place?.knowledge;
+    if (placeKnowledge?.visibility === 'narrator'
+        || placeKnowledge?.visibility === 'assigned'
+            && !lore?.knowledge(world, npc.id)?.some(fact =>
+                fact.source === `location:${locationId}`
+                && fact.field === 'description')) return [];
+    const witnessed = new Set((state.observations || []).filter(observation =>
+        observation?.sourceType === 'witnessed'
+        && observation.evidenceMode === 'direct' && observation.eventId)
+        .map(observation => String(observation.eventId)));
+    const concealedNames = (world.entities || []).filter(entity =>
+        entity?.properties?.hidden === true || session.entityStates?.[entity.id]?.hidden === true)
+        .map(entity => objectKey(entity.name)).filter(Boolean);
+    const candidates = [];
+    for (const source of contextual.evidence(world, session, locationId)) {
+        if (source.id.startsWith('author_world_')
+            && world.knowledge?.visibility !== 'public') continue;
+        if (source.source === 'event'
+            && !witnessed.has(String(source.id).replace(/^committed_event_/, '')))
+            continue;
+        // A scene seen by the player is not automatically witnessed by an NPC.
+        if (source.source === 'scene') continue;
+        let excerpts;
+        if (source.source === 'event') {
+            let event;
+            try { event = JSON.parse(source.text); } catch { continue; }
+            const label = typeof event.item === 'string' ? event.item : '';
+            const excerpt = label ? `"item":${JSON.stringify(label)}` : '';
+            excerpts = excerpt && source.text.includes(excerpt) ? [excerpt] : [];
+        } else excerpts = source.text.split(/(?<=[.!?…])\s+|\n+/u);
+        for (const excerpt of excerpts) {
+            const text = excerpt.trim();
+            if (!text || text.length > 420) continue;
+            const normalized = objectKey(text);
+            if (concealedNames.some(name => normalized.includes(name))) continue;
+            const overlap = [...words(text)].filter(word => goalWords.has(word)).length;
+            if (!overlap) continue;
+            candidates.push({ id: source.id, source: source.source, text,
+                score: overlap * 100 - text.length / 20 });
+        }
+    }
+    return candidates.sort((a, b) => b.score - a.score)
+        .slice(0, 3).map(({ id, source, text }) => ({ id, source, text }));
+}
 function priorityRuleScore(rules, npc, state, world, session) {
     const now = session.worldClock?.absoluteMinutes;
     const minute = Number.isFinite(now) ? ((now % 1440) + 1440) % 1440 : null;
@@ -255,6 +326,36 @@ function npcGoalOptions(npc, world, session, context = {}) {
                 { actor_id: actor, target_id: exit.doorId, to_state: 'open' },
                 exit.doorId, ['adjacent_door', 'required_item', 'access']);
     }
+    const held = (state.inventory || []).map(entry => {
+        const key = typeof entry === 'string' ? entry : entry?.id || entry?.name;
+        return (world.entities || []).find(item => item.type === 'item'
+            && (item.id === key || item.name === key));
+    }).filter(Boolean).filter((item, index, all) => all.findIndex(other =>
+        other.id === item.id) === index);
+    const localAnchors = (world.entities || []).filter(item => item.type !== 'item'
+        && item.type !== 'npc' && item.id && (session.entityStates?.[item.id]?.location
+            || item.locationId || item.location || item.startLocation) === place
+        && session.entityStates?.[item.id]?.reachable !== false
+        && item.properties?.reachable !== false).slice(0, 4);
+    const presentActors = (world.entities || []).filter(item => item.type === 'npc'
+        && item.id !== actor && session.entityStates?.[item.id]?.location === place)
+        .slice(0, 4);
+    if (session.playerLocation === place) presentActors.push({ id: 'player', name: 'player' });
+    for (const item of held.slice(0, 4)) {
+        add(`put down ${item.name || item.id}`, 'item_transfer',
+            { actor_id: actor, item_id: item.id, from_id: actor, to_id: place },
+            item.id, ['owned', 'reachable']);
+        for (const anchor of localAnchors)
+            add(`place ${item.name || item.id} on ${anchor.name || anchor.id}`,
+                'item_transfer', { actor_id: actor, item_id: item.id,
+                    from_id: actor, to_id: place, anchor_id: anchor.id,
+                    relation: 'on' }, anchor.id, ['owned', 'local_anchor']);
+        for (const recipient of presentActors)
+            add(`give ${item.name || item.id} to ${recipient.name || recipient.id}`,
+                'item_transfer', { actor_id: actor, item_id: item.id,
+                    from_id: actor, to_id: recipient.id }, recipient.id,
+                ['owned', 'recipient_present']);
+    }
     for (const item of world.entities || []) {
         if (item.type !== 'item') continue;
         const itemState = session.entityStates?.[item.id];
@@ -274,6 +375,29 @@ function npcGoalOptions(npc, world, session, context = {}) {
         add(`take ${item.name || item.id}`, 'item_transfer',
             { actor_id: actor, item_id: item.id, from_id: place, to_id: actor },
             item.id, ['observed_local_item', 'reachable', 'unowned']);
+        for (const anchor of localAnchors) if (anchor.id !== (itemState?.anchorId
+            || item.properties?.anchorId))
+            add(`move ${item.name || item.id} onto ${anchor.name || anchor.id}`,
+                'item_transfer', { actor_id: actor, item_id: item.id,
+                    from_id: place, to_id: place, anchor_id: anchor.id,
+                    relation: 'on' }, anchor.id, ['observed_local_item', 'local_anchor']);
+    }
+    for (const entity of (world.entities || []).filter(entry =>
+        entry.type === 'interactable' && entry.id
+        && (session.entityStates?.[entry.id]?.location
+            ?? entry.locationId ?? entry.startLocation) === place
+        && session.entityStates?.[entry.id]?.hidden !== true
+        && entry.properties?.hidden !== true
+        && session.entityStates?.[entry.id]?.reachable !== false
+        && entry.properties?.reachable !== false).slice(0, 8)) {
+        const currentState = session.entityStates?.[entity.id]?.interactableState
+            || entity.interactable?.initialState || 'unknown';
+        for (const transition of (entity.interactable?.transitions || []).filter(entry =>
+            entry.from === currentState).slice(0, 4))
+            add(`set ${entity.name || entity.id} to ${transition.to}`,
+                'interactable_transition', { actor_id: actor,
+                    target_id: entity.id, to_state: transition.to }, entity.id,
+                ['observed_local_object', 'reachable', 'allowed_transition']);
     }
     // Optional NPC metadata belongs to the registered effect. A provider must
     // supply local candidates and a matching event witness; the linked reducer
@@ -298,11 +422,22 @@ function decideNpcGoalStep(npc, world, session, context = {}) {
     const options = npcGoalOptions(npc, world, session, context);
     const pending = state.goalActionProposal;
     if (pending?.goal === state.goal) {
+        if (pending.contextualAuthorization || pending.discoveryRequest)
+            return { label: pending.label, effect: pending.effect,
+                targetId: pending.effect.payload.item_id
+                    || pending.effect.payload.target_id || pending.effect.payload.id,
+                source: pending.source || 'world_agent',
+                contextualAuthorization: pending.contextualAuthorization,
+                discoveryRequest: pending.discoveryRequest };
         const selected = options.find(option => option.effect.type === pending.effect?.type
             && JSON.stringify(option.effect.payload) === JSON.stringify(pending.effect?.payload));
         if (selected) return { ...selected,
             source: pending.source || 'world_agent', reason: pending.reason || '' };
     }
+    if (state.goalLastAction?.goal === state.goal
+        && state.goalLastAction.effect?.type === 'item_transfer'
+        && npcGoalStepSatisfied(npc, { effect: state.goalLastAction.effect },
+            world, session)) return null;
     // Exact named targets offer a deterministic choice without interpreting
     // arbitrary language as a promise of success. Ambiguity waits for the agent.
     const goal = state.goal.normalize('NFKC').toLocaleLowerCase();
@@ -319,9 +454,68 @@ function acceptNpcGoalProposal(npc, proposal, world, session, context = {}) {
     const state = session.entityStates?.[npc?.id];
     if (!state?.goal || !['active', 'waiting'].includes(state.goalStatus)
         || proposal?.goal !== state.goal || proposal?.npc_id !== npc.id) return false;
-    const selected = npcGoalOptions(npc, world, session, context).find(option =>
+    let selected = npcGoalOptions(npc, world, session, context).find(option =>
         option.effect.type === proposal.effect?.type
         && JSON.stringify(option.effect.payload) === JSON.stringify(proposal.effect?.payload));
+    const locationId = state.location;
+    if (!selected && proposal.object_assessment
+        && context.allowObjectEvidence !== false
+        && ['item_transfer', 'interactable_transition'].includes(proposal.effect?.type)) {
+        const assessment = proposal.object_assessment;
+        const allowedEvidence = npcObjectEvidence(npc, world, session);
+        const decision = contextual.resolve(assessment, { input: state.goal,
+            target: assessment.name, world, session, locationId,
+            allowedEvidence });
+        if (decision.status === 'existing') {
+            selected = npcGoalOptions(npc, world, session, context).find(option =>
+                option.effect.type === proposal.effect.type
+                && (proposal.effect.type === 'item_transfer'
+                    ? option.effect.payload.item_id === decision.objectId
+                        && option.effect.payload.to_id === npc.id
+                    : option.effect.payload.target_id === decision.objectId
+                        && option.effect.payload.to_state === assessment.desired_state));
+        } else if (decision.kind === 'item' && decision.status === 'established'
+            && proposal.effect.type === 'item_transfer'
+            && assessment.operation === 'take' && !assessment.desired_state) {
+            selected = { label: String(proposal.label || state.goal).slice(0, 160),
+                effect: { type: 'item_transfer', payload: { actor_id: npc.id,
+                    item_id: decision.objectId, from_id: locationId, to_id: npc.id } },
+                targetId: decision.objectId,
+                contextualAuthorization: { proposal: assessment, input: state.goal,
+                    target: assessment.name, locationId } };
+        } else if (decision.kind === 'interactable' && decision.status === 'established'
+            && proposal.effect.type === 'interactable_transition'
+            && assessment.operation === 'manipulate' && decision.desiredState) {
+            selected = { label: String(proposal.label || state.goal).slice(0, 160),
+                effect: { type: 'interactable_transition', payload: {
+                    actor_id: npc.id, target_id: decision.objectId,
+                    to_state: decision.desiredState } },
+                targetId: decision.objectId,
+                contextualAuthorization: { proposal: assessment, input: state.goal,
+                    target: assessment.name, locationId } };
+        }
+    }
+    if (!selected && proposal.discovery_request && proposal.effect?.type === 'item_introduce') {
+        const request = proposal.discovery_request;
+        const name = String(request.name || '').trim().slice(0, 160);
+        const containerId = String(request.container_id || '');
+        const container = containerId && world.entities?.find(item => item.id === containerId);
+        const local = container && (session.entityStates?.[containerId]?.location
+            ?? container.locationId ?? container.startLocation) === locationId;
+        if (name && name.length >= 2
+            && objectKey(state.goal).includes(objectKey(name))
+            && (!containerId || local)) {
+            const slug = name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '_')
+                .replace(/^_+|_+$/g, '').slice(0, 40) || 'object';
+            const id = `discovery_${stableHash(`${world.id}|${session.id}|${locationId}|${objectKey(name)}|${containerId}`)}_${slug}`
+                .slice(0, 119);
+            selected = { label: String(proposal.label || state.goal).slice(0, 160),
+                effect: { type: 'item_introduce', payload: { id, name,
+                    actor_id: npc.id, location_id: locationId, cause: 'discovery',
+                    ...(containerId ? { container_id: containerId } : {}) } },
+                targetId: id, discoveryRequest: { name, containerId } };
+        }
+    }
     if (!selected) return false;
     const old = state.goalActionProgress;
     if (old?.status === 'blocked'
@@ -329,7 +523,10 @@ function acceptNpcGoalProposal(npc, proposal, world, session, context = {}) {
         && JSON.stringify(old.effect) === JSON.stringify(selected.effect)) return false;
     state.goalActionProposal = { goal: state.goal, effect: selected.effect,
         label: selected.label,
-        source: 'world_agent', reason: String(proposal.reason || '').slice(0, 200) };
+        source: 'world_agent', reason: String(proposal.reason || '').slice(0, 200),
+        ...(selected.contextualAuthorization
+            ? { contextualAuthorization: selected.contextualAuthorization } : {}),
+        ...(selected.discoveryRequest ? { discoveryRequest: selected.discoveryRequest } : {}) };
     state.goalActionProgress = { npcId: npc.id, goal: state.goal,
         effect: selected.effect, actorId: npc.id, targetId: selected.targetId,
         status: 'proposed', key: goalStepKey(npc, selected, world, session) };
@@ -362,7 +559,8 @@ function npcGoalStepSatisfied(npc, step, world, session) {
     if (effect.type === 'actor_move')
         return state.location === payload.to_location_id;
     if (effect.type === 'interactable_transition')
-        return payload.to_state === 'open'
+        return session.entityStates?.[payload.target_id]?.interactableState
+            === payload.to_state || payload.to_state === 'open'
             && session.unlockedExits?.[payload.target_id] === true;
     if (effect.type === 'item_transfer' && payload.to_id === npc.id) {
         const item = world.entities?.find(entry => entry.id === payload.item_id);
@@ -372,6 +570,17 @@ function npcGoalStepSatisfied(npc, step, world, session) {
         ].includes(payload.item_id) || !!item && [
             typeof entry === 'string' ? entry : entry.name
         ].includes(item.name));
+    }
+    if (effect.type === 'item_transfer') {
+        const itemState = session.entityStates?.[payload.item_id];
+        if (world.locations?.some(place => place.id === payload.to_id))
+            return itemState?.location === payload.to_id
+                && Number(itemState.quantity ?? 1) > 0
+                && (!payload.anchor_id || itemState.anchorId === payload.anchor_id);
+        const destination = payload.to_id === 'player'
+            ? session.inventory : session.entityStates?.[payload.to_id]?.inventory;
+        return Array.isArray(destination) && destination.some(entry =>
+            (typeof entry === 'string' ? entry : entry.id) === payload.item_id);
     }
     const satisfied = registry.technicalEffects.get(effect.type)?.npcAction?.satisfied;
     if (typeof satisfied === 'function') return !!satisfied({ npc, step, world, session });
@@ -388,7 +597,8 @@ function inspectNpcGoalStep(npc, step, world, session, turn, context = {}) {
     if (previous?.goal === state.goal && previous.status === 'blocked'
         && previous.key === key && JSON.stringify(previous.effect) === JSON.stringify(step.effect))
         return { ok: false, reason: 'unchanged_blockage', key };
-    if (step.source && !npcGoalOptions(npc, world, session, context).some(option =>
+    if (step.source && !step.contextualAuthorization && !step.discoveryRequest
+        && !npcGoalOptions(npc, world, session, context).some(option =>
         option.effect.type === step.effect?.type
         && JSON.stringify(option.effect.payload) === JSON.stringify(step.effect?.payload)))
         return { ok: false, reason: 'stale_goal_proposal', key };
@@ -493,11 +703,15 @@ function executeNpcGoalStep(npc, step, world, session, context = {}) {
     const location = session.entityStates?.[actor]?.location;
     if (!actor || !location || !payload || typeof payload !== 'object'
         || Array.isArray(payload) || payload.actor_id !== actor
-        || !(['item_transfer', 'interactable_transition', 'actor_move'].includes(effect.type)
+        || !(['item_transfer', 'item_introduce', 'interactable_transition', 'actor_move'].includes(effect.type)
             || !!registry.technicalEffects.get(effect.type)?.npcAction?.event))
         return { ok: false, reason: 'invalid_goal_action' };
+    if (effect.type === 'item_introduce' && (!step.discoveryRequest
+        || payload.cause !== 'discovery' || payload.location_id !== location
+        || payload.id !== step.targetId))
+        return { ok: false, reason: 'invalid_goal_discovery' };
     if (effect.type === 'item_transfer'
-        && (payload.from_id !== location || payload.to_id !== actor))
+        && payload.from_id !== location && payload.from_id !== actor)
         return { ok: false, reason: 'invalid_goal_transfer' };
     if (effect.type === 'actor_move'
         && (payload.mode || payload.companion_ids?.length || !payload.to_location_id))
@@ -511,7 +725,10 @@ function executeNpcGoalStep(npc, step, world, session, context = {}) {
     const event = { id: `${actionId}_event`, action_id: actionId,
         passage_id: passageId, actor_id: actor, status: 'completed' };
     if (effect.type === 'item_transfer') Object.assign(event,
-        { type: 'inventory', action: 'pickup', item: payload.item_id });
+        { type: 'inventory', action: payload.to_id === actor ? 'pickup'
+            : payload.to_id === location ? 'place' : 'give', item: payload.item_id });
+    if (effect.type === 'item_introduce') Object.assign(event,
+        { type: 'discovery', target_id: payload.id, item: payload.name });
     if (effect.type === 'interactable_transition') Object.assign(event,
         { type: 'environment', target_id: payload.target_id, action: payload.to_state });
     if (effect.type === 'actor_move') Object.assign(event,
@@ -523,29 +740,57 @@ function executeNpcGoalStep(npc, step, world, session, context = {}) {
     // Extension metadata may add witness fields, but cannot change provenance.
     Object.assign(event, { id: `${actionId}_event`, action_id: actionId,
         passage_id: passageId, actor_id: actor, status: 'completed' });
+    const authorization = step.contextualAuthorization;
+    const evidence = authorization ? npcObjectEvidence(npc, world, session) : null;
+    if (authorization && (authorization.locationId !== location
+        || !evidence.some(source => source.id === authorization.proposal.evidence_id
+            && source.text.includes(authorization.proposal.evidence_quote))))
+        return { ok: false, reason: 'npc_object_evidence_changed' };
+    const introduction = authorization && ['item_transfer', 'interactable_transition']
+        .includes(effect.type)
+        ? { id: payload.item_id || payload.target_id, name: authorization.proposal.name,
+            location_id: location, actor_id: actor,
+            kind: effect.type === 'item_transfer' ? 'item' : 'interactable',
+            state_family: effect.type === 'item_transfer' ? 'none'
+                : ['open', 'closed'].includes(payload.to_state) ? 'closure'
+                    : ['on', 'off'].includes(payload.to_state) ? 'power' : 'custom' }
+        : null;
+    const introductionEvent = introduction ? { id: `${actionId}_discovery`,
+        action_id: actionId, passage_id: passageId, actor_id: actor,
+        status: 'completed', type: 'discovery', target_id: introduction.id,
+        item: introduction.name } : null;
     const plan = { actions: [{ action_id: actionId, kind: 'physical',
         status: 'resolved', request: String(step.label || effect.type),
-        response_id: passageId, action_effects: { [effect.type]: [payload] } }],
-    events: [event], narrative: [{ id: passageId, action_id: actionId,
+        response_id: passageId, action_effects: { [effect.type]: [payload],
+            ...(introduction ? { contextual_object_introduce: [introduction] } : {}) } }],
+    events: [...(introductionEvent ? [introductionEvent] : []), event],
+    narrative: [{ id: passageId, action_id: actionId,
         text: String(step.label || effect.type) }] };
     const result = linked.executeLinkedActions(plan, world, session,
-        { ...context, requireEffectWitnesses: true });
+        { ...context, requireEffectWitnesses: true,
+            ...(introduction ? { contextualObjectAuthorizations: new Map([
+                [introduction.id, { ...authorization, allowedEvidence: evidence }]]) } : {}) });
     if (effect.type === 'item_introduce' && result.ok
         && result.outcomes.get(actionId) === 'failed')
         return { ok: false, reason: 'discovery_not_found',
             candidate: result.working.prepare() };
     if (!result.ok || result.outcomes.get(actionId) !== 'succeeded'
         || result.verifiedEffects.length !== 1
+        || result.verifiedEffects[0].effects?.length !== (introduction ? 2 : 1)
         || !result.verifiedEvents.some(proof => proof.id === event.id))
         return { ok: false, reason: result.outcomes?.get(actionId) === 'blocked'
-            ? 'goal_action_blocked' : result.errors?.[0]?.reason || 'goal_action_blocked' };
+            ? 'goal_action_blocked' : result.errors?.[0]?.reason || 'goal_action_blocked',
+            detail: result.blockedReasons?.get(actionId)
+                || result.actionFailures?.find(item => item.action_id === actionId)?.reason
+                || result.errors?.[0]?.reason || '' };
     return { ok: true, candidate: result.working.prepare(), event,
         events: result.verifiedEvents };
 }
 const api = { executeNpcGoalStep, npcGoalOptions, decideNpcGoalStep,
     selectNpcGoal, rememberNpcGoal, goalDefinition, evaluateObservationReactions,
     acceptNpcGoalProposal, goalStepKey, inspectNpcGoalStep, recordNpcGoalStep,
-    relevantNpcMemories, goalCompletionProof, npcGoalStepSatisfied };
+    relevantNpcMemories, npcObjectEvidence, goalCompletionProof,
+    npcGoalStepSatisfied };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.HordeNpcGoalActions = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
