@@ -17,3 +17,14 @@ scratch/v18-release-results/
 
 # Optional platform-specific local Node runtime for VH background simulation
 runtime/
+
+# Local speech models, user timelines, and generated development evidence
+.tts/
+worlds/*.liv_world
+worlds/media/
+documentation-reports/
+kokoro_tts_adapter.log
+scratch/*.log
+scratch/**/*.log
+LIVING_WORLDS_*_AUDIT.md
+LIVING_WORLDS_*_REPORT*.md
