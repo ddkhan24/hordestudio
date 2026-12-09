@@ -95,7 +95,7 @@ def main():
         # Boot the actual packaged HTTP handler with fresh config and an OS-
         # assigned port: no user's saved state, browser, or running service.
         code = '''
-import os, pathlib, sys, threading, urllib.request
+import json, os, pathlib, sys, threading, urllib.request
 isolated = pathlib.Path(sys.argv[1])
 pathlib.Path.home = classmethod(lambda cls: isolated)
 os.environ['XDG_CONFIG_HOME'] = str(isolated)
