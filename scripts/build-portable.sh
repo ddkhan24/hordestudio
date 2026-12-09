@@ -5,7 +5,7 @@ set -eu
 # of the public bundle on every Python version and in child processes.
 export PYTHONDONTWRITEBYTECODE=1
 
-VERSION="${1:-18.3.7}"
+VERSION="${1:-18.3.8}"
 case "$VERSION" in
   ''|*[!A-Za-z0-9._-]*) echo "Version must contain only letters, digits, periods, underscores or hyphens." >&2; exit 1 ;;
 esac
@@ -57,6 +57,10 @@ for file in \
   policy-panic-world.js \
   favicon.svg \
   horde_mcp_bridge.py \
+  living_world_storage.py \
+  kokoro_tts_adapter.py \
+  tts_kokoro_worker.py \
+  tts_management.py \
   README.md \
   THIRD_PARTY_NOTICES.md \
   MCP_SETUP.md \

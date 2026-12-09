@@ -10,9 +10,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link id="horde-fonts" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800&display=swap" rel="preload" as="style">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="style.css?v=20261024-release-18-3-7-r2">
-    <link rel="stylesheet" href="virtual_humans/frontend/vh-workspace.css?v=20261024-release-18-3-7-r2">
-<link rel="stylesheet" href="horde-support.css?v=20261024-release-18-3-7-r2">
+    <link rel="stylesheet" href="style.css?v=20261209-v18-3-8">
+    <link rel="stylesheet" href="virtual_humans/frontend/vh-workspace.css?v=20261209-v18-3-8">
+<link rel="stylesheet" href="horde-support.css?v=20261209-v18-3-8">
 </head>
 <body>
 <div id="app">
@@ -393,7 +393,7 @@
 
         <!-- ────────── PIP LOCAL GUIDE ────────── -->
         <section id="manual-view" class="view hidden"><div class="manual-shell">
-            <aside class="manual-sidebar"><span class="vh-eyebrow">HORDE STUDIO</span><h2>Illustrated manual</h2><p class="form-hint">Setup, examples and reference · v18.3.7</p>
+            <aside class="manual-sidebar"><span class="vh-eyebrow">HORDE STUDIO</span><h2>Illustrated manual</h2><p class="form-hint">Setup, examples and reference · v18.3.8</p>
                 <input id="manual-search" class="form-input" type="search" placeholder="Search all guide topics…" aria-label="Search the complete manual">
                 <div class="manual-tools"><button id="manual-index-btn" class="btn btn-ghost" type="button">A–Z index</button><button id="manual-print-btn" class="btn btn-ghost" type="button">Print manual</button></div>
                 <span id="manual-search-count" class="form-hint" aria-live="polite"></span><nav id="manual-toc" class="manual-toc" aria-label="Guide chapters and topics"></nav>
@@ -557,16 +557,22 @@
                                     <div class="world-timeline-menu">
                                         <button class="tool-btn world-timeline-btn" id="world-timeline-btn" type="button" aria-expanded="false" aria-controls="world-timeline-actions">Timeline ▾</button>
                                         <div class="world-timeline-actions" id="world-timeline-actions">
-                                            <button class="tool-btn" id="world-new-session-btn" type="button" title="New World Session">＋ New timeline</button>
-                                            <button class="tool-btn" id="world-rename-session-btn" type="button" title="Rename Current Session">Rename timeline</button>
-                                            <button class="tool-btn" id="world-correct-state-btn" type="button">Correct world state…</button>
+                                            <span class="world-timeline-section">Timeline / Zeitstrang</span>
+                                            <button class="tool-btn" id="world-new-session-btn" type="button" title="Start an independent timeline / Eigenständigen Zeitstrang beginnen">＋ New timeline</button>
+                                            <button class="tool-btn" id="world-rename-session-btn" type="button" title="Rename this timeline / Diesen Zeitstrang umbenennen">Rename timeline</button>
+                                            <span class="world-timeline-section">Files / Dateien</span>
+                                            <button class="tool-btn" id="world-save-file-btn" type="button" title="Save this timeline locally / Diesen Zeitstrang lokal speichern">Save .liv_world file</button>
+                                            <button class="tool-btn" id="world-load-file-btn" type="button" title="Load a local Living World file / Lokale Living-World-Datei laden">Load .liv_world file…</button>
+                                            <button class="tool-btn" id="world-export-file-btn" type="button" title="Export a portable ZIP copy / Portable ZIP-Kopie exportieren">Export timeline ZIP</button>
+                                            <span class="world-timeline-section">World state / Weltzustand</span>
+                                            <button class="tool-btn" id="world-correct-state-btn" type="button" title="Review and correct stored facts / Gespeicherte Fakten prüfen und korrigieren">Correct world state…</button>
                                             <label class="tool-btn" style="display:flex; align-items:center; gap:6px; cursor:pointer;" title="Session override for deterministic background time">
                                                 Away time
                                                 <select id="world-background-time-override" class="tool-select" aria-label="Background time session override">
                                                     <option value="inherit">World default</option><option value="off">Off</option><option value="on">On</option>
                                                 </select>
                                             </label>
-                                            <button class="tool-btn tool-btn-danger" id="world-del-session-btn" type="button" title="Delete Current Session" aria-label="Delete current timeline">Delete timeline</button>
+                                            <button class="tool-btn tool-btn-danger" id="world-del-session-btn" type="button" title="Permanently delete this timeline / Diesen Zeitstrang dauerhaft löschen" aria-label="Permanently delete current timeline">Delete timeline permanently</button>
                                         </div>
                                     </div>
                                 </div>
@@ -578,6 +584,7 @@
                                 </div>
                                 
                                 <button class="tool-btn" id="world-studio-btn" title="Open World in Studio">⚙️ Studio</button>
+                                <button class="tool-btn world-audio-toggle" id="world-audio-toggle" type="button" title="Mute world sounds" aria-label="Mute world sounds" aria-pressed="false">🔊</button>
                                 <button class="tool-btn world-hud-toggle" id="world-hud-toggle" type="button" aria-controls="world-status-panel" aria-expanded="true" title="Show or hide world information">◫ Hide world info</button>
                                 <button class="tool-btn tool-btn-danger" id="world-exit-btn" title="Exit World">✕ Exit</button>
                             </div>
@@ -632,6 +639,7 @@
                     <div class="input-wrap">
                         <div id="world-turn-error" class="world-turn-error hidden" role="alert" aria-live="assertive">
                             <span id="world-turn-error-text"></span>
+                            <button id="world-turn-error-debug" type="button" class="tool-btn" hidden>Versuch · Debug</button>
                             <button id="world-turn-error-dismiss" type="button" aria-label="Dismiss World turn error">✕</button>
                         </div>
                         <div class="input-row">
@@ -651,6 +659,7 @@
                         <button type="button" data-world-status-tab="threads" aria-pressed="false">Threads</button>
                         <button type="button" data-world-status-tab="history" aria-pressed="false">History</button>
                         <button type="button" data-world-status-tab="director" aria-pressed="false">Director</button>
+                        <button type="button" data-world-status-tab="debug" aria-pressed="false">Debug</button>
                     </nav>
                     <!-- Player HUD (Phase 2 RPG Mechanics) -->
                     <!-- World Time & Atmosphere -->
@@ -766,19 +775,45 @@
                     </section>
                     <section class="world-status-section world-insight-section" data-world-panel="director" aria-label="World director">
                         <div class="world-insight-heading"><h3>Director</h3><span id="world-director-version" class="mini-tag">v0</span></div>
-                        <button id="world-lore-debug-btn" type="button" class="btn btn-ghost">World Lore · Author / Debug</button>
+                        <button id="world-lore-debug-btn" type="button" class="btn btn-ghost">World Lore · Author</button>
                         <p class="world-insight-hint">Private author view. See which world changes actually committed, what was rejected, and which people are pursuing goals. This does not change the story.</p>
                         <div id="world-director-health" class="world-history-health" role="status"></div>
-                        <h3 class="world-director-subheading">Recent turn receipts</h3>
-                        <div id="world-director-receipts" class="world-insight-list"></div>
+                        <h3 class="world-director-subheading">World state</h3>
+                        <div id="world-debug-summary" class="world-director-fact"></div>
                         <h3 class="world-director-subheading">Active minds</h3>
                         <div id="world-director-minds" class="world-insight-list"></div>
+                        <h3 class="world-director-subheading">Activity and movement</h3>
+                        <div id="world-director-activity" class="world-insight-list"></div>
+                        <h3 class="world-director-subheading">World development</h3>
+                        <div id="world-director-development" class="world-insight-list"></div>
                         <details class="world-director-details">
                             <summary>Storage maintenance <span>Reclaim redundant old scene snapshots</span></summary>
                             <p class="world-director-fact">Keeps every scene, pre-turn rewind checkpoint, and alternate reroll take. Only older single-take post-turn copies are removed.</p>
                             <button id="world-optimize-snapshots" class="tool-btn" type="button">Optimize older scenes</button>
+                            <button id="world-download-snapshot-backup" class="tool-btn" type="button" hidden>Download pre-optimization backup</button>
                             <p id="world-optimize-snapshots-status" class="world-director-fact" role="status"></p>
                         </details>
+                    </section>
+                    <section class="world-status-section world-insight-section" data-world-panel="debug" aria-label="World debug">
+                        <div class="world-insight-heading"><h3>Debug</h3><span class="mini-tag">Private author view</span></div>
+                        <p class="world-insight-hint">Inspect saved turns and failed attempts. Missing telemetry is shown as unavailable.</p>
+                        <div class="world-debug-filters">
+                            <input id="world-turn-debug-search" class="form-input" type="search" placeholder="Turn ID, NPC ID, error code" aria-label="Search debug turns">
+                            <select id="world-turn-debug-filter" class="form-select" aria-label="Filter debug turns"><option value="all">All</option><option value="failed">Errors</option><option value="warning">Warnings</option><option value="committed">Saved turns</option></select>
+                        </div>
+                        <div id="world-turn-debug-list" class="world-debug-turn-list"></div>
+                        <div id="world-turn-debug-detail" class="world-debug-turn-detail"></div>
+                        <h3 class="world-director-subheading">Technical NPC inspector</h3>
+                        <div class="world-debug-filters">
+                            <input id="world-debug-search" class="form-input" type="search" placeholder="Search NPC name or ID" aria-label="Search NPC name or ID">
+                            <select id="world-debug-location" class="form-select" aria-label="Filter NPC location"><option value="">All locations</option></select>
+                            <select id="world-debug-goal-filter" class="form-select" aria-label="Filter NPC goal"><option value="">All goals</option><option value="active">Active goals</option><option value="blocked">Blocked goals</option></select>
+                        </div>
+                        <div id="world-debug-monitor" class="world-insight-list"></div>
+                        <div id="world-debug-inspector" class="world-insight-list"></div>
+                        <h3 id="world-debug-technical-summary" class="world-director-subheading">Model usage and timing</h3>
+                        <h3 class="world-director-subheading">Recent turn receipts</h3>
+                        <div id="world-director-receipts" class="world-insight-list"></div>
                     </section>
                 </aside>
             </div>
@@ -836,7 +871,7 @@
                         <button class="world-studio-tab" data-tab="w-lore">World Lore</button>
                         <button class="world-studio-tab" data-tab="w-note">Author's Note</button>
                         <button class="world-studio-tab" data-tab="w-ai">AI Config</button>
-                        <button class="world-studio-tab" data-tab="w-hud">HUD, Stats &amp; Quests</button>
+                        <button class="world-studio-tab" data-tab="w-hud">Systems, Stats &amp; Quests</button>
                         <button class="world-studio-tab" data-tab="w-visual-map">World Architect</button>
                         <button class="world-studio-tab" data-tab="w-architect-agent" style="color:var(--accent); font-weight:700;">✦ Architect Agent</button>
                         <button class="world-studio-tab" data-tab="w-builder" style="color:var(--accent); font-weight:700;">✨ AI Builder</button>
@@ -916,6 +951,19 @@
                                 <label class="form-label">Intro Message (optional)</label>
                                 <p class="form-hint" style="margin-bottom:8px;">The exact opening narration shown when a new session begins. Leave empty to let the AI improvise the opening scene.</p>
                                 <textarea id="w-studio-intro" class="form-textarea" rows="6" placeholder="e.g. Rain hammers the tin roof of the way-station as you shake the road dust from your coat. Dusty Hollow has no sheriff tonight — and everyone inside knows it..."></textarea>
+                            </div>
+                            <div class="form-section">
+                                <h3>World voice (Kokoro)</h3>
+                                <p class="form-hint">Optional fallback voice for NPCs without their own voice.</p>
+                                <label><input type="checkbox" id="world-kokoro-enable"> Use Kokoro as the NPC fallback voice</label>
+                                <div id="world-voice-designer"></div>
+                            </div>
+                            <div class="form-section">
+                                <h3>Narrator voice (Kokoro)</h3>
+                                <p class="form-hint">Reads scene descriptions between character dialogue. Configure this independently for each world.</p>
+                                <label><input type="checkbox" id="world-narrator-enable"> Read narration aloud</label>
+                                <p id="world-narrator-hint" class="form-hint"></p>
+                                <div id="world-narrator-designer"></div>
                             </div>
                         </div>
                     </div>
@@ -1062,7 +1110,7 @@
                                 <h2>Items &amp; Objects</h2>
                                 <button id="add-item-btn" class="btn btn-primary">+ New Item</button>
                             </div>
-                            <p>Keep possessions, evidence, equipment and notable objects separate from the cast. Items still use stable canon links.</p>
+                            <p>Authored objects and world instances appear here with their stable IDs. Instances found during play stay in their timeline and do not become catalog definitions.</p>
                         </div>
                         <div class="form-body" id="w-items-list" style="display:flex; flex-direction:column; gap:16px;"></div>
                         <div style="padding: 16px; border-top: 1px solid var(--border); display: flex; justify-content: center;">
@@ -1472,7 +1520,6 @@
                                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" data-rule-module="health"> Health & defeat</label>
                                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" data-rule-module="conditions"> Conditions & injuries</label>
                                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" data-rule-module="checks"> Dice checks</label>
-                                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" data-rule-module="inventory"> Inventory</label>
                                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" data-rule-module="equipment"> Equipment &amp; item bonuses</label>
                                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" data-rule-module="commerce"> Money & commerce</label>
                                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" data-rule-module="quests"> Quest engine</label>
@@ -1500,7 +1547,10 @@
                                         <label style="font-size:0.7rem; opacity:0.7;">Equipment Slots</label>
                                         <input id="w-rules-equipment-slots" class="form-input" placeholder="head, body, main-hand, off-hand, accessory">
                                         <div class="form-hint">Weapons, armor, clothing and tools may add check, stat or skill bonuses while equipped.</div>
-                                        <div class="world-item-library-head"><strong>World item library</strong><button id="w-rules-add-item" class="btn btn-ghost btn-small" type="button">+ New item</button></div>
+                                    </div>
+                                    <div style="grid-column:1/-1;">
+                                        <div class="world-item-library-head"><strong>Reusable item definitions</strong><button id="w-rules-add-item" class="btn btn-ghost btn-small" type="button">+ New item</button></div>
+                                        <p class="form-hint">Optional reusable definitions. Objects discovered during play remain world instances and do not enter this catalog automatically.</p>
                                         <div id="w-rules-item-catalog" class="world-item-catalog"></div>
                                     </div>
                                     <div data-rule-detail="commerce">
@@ -1508,7 +1558,21 @@
                                         <input id="w-rules-currency-name" class="form-input" maxlength="60" placeholder="gold">
                                     </div>
                                 </div>
-                                <div class="form-hint" style="margin-top:10px;">Core movement, memory, world canon, and NPC identity always remain active. Every mechanical module above is optional and can be changed later without deleting its saved data.</div>
+                                <div class="form-hint" style="margin-top:10px;">World Inventory System, movement, memory, world canon, and NPC identity are always active. The listed game mechanics are optional and can be changed later without deleting saved data.</div>
+                            </div>
+
+                            <div class="form-section"><label class="sandbox-toggle-card"><input id="w-universal-checks-enabled" type="checkbox"><span><strong>Enable Rule Checks</strong><small>Enable configurable skill checks, difficulty rules and optional random outcomes for this world.</small></span></label></div>
+                            <div class="form-section"><div class="sandbox-toggle-card"><span><strong>World Inventory System · always active</strong><small>Physical objects, ownership, contextual recognition, and Dynamic Object Discovery use the same persistent world state. World evidence, exclusions, plausibility, and applicable checks still govern discovery.</small></span></div></div>
+                            <div class="form-section">
+                                <div class="world-kernel-card-head"><div><span class="vh-eyebrow">LIVING WORLDS</span><h3>Object rules</h3></div></div>
+                                <p class="form-hint">These rules constrain contextual objects that were not registered in the editor. Existing objects keep their authored behavior.</p>
+                                <div class="world-kernel-config-grid">
+                                    <div><label class="form-label" for="w-object-technology-level">Maximum technology level</label><select id="w-object-technology-level" class="form-select"><option value="0">0 · Preindustrial</option><option value="1">1 · Medieval</option><option value="2">2 · Industrial</option><option value="3">3 · Early electronic</option><option value="4">4 · Contemporary</option><option value="5">5 · Advanced future</option></select></div>
+                                    <div><label class="form-label"><input id="w-object-allow-supernatural" type="checkbox"> Allow supernatural objects</label><label class="form-label"><input id="w-object-allow-ordinary" type="checkbox"> Allow ordinary contextual objects</label></div>
+                                </div>
+                                <label class="form-label" for="w-object-rules-json">Exceptions and exclusions (JSON)</label>
+                                <textarea id="w-object-rules-json" class="form-input" rows="3" spellcheck="false" placeholder='{"exceptions":[],"exclusions":[]}'></textarea>
+                                <div class="form-hint">Each entry needs an id and name; locationId can restrict it to one place.</div>
                             </div>
 
                             <div class="form-section" data-rule-detail="checks">
@@ -1612,6 +1676,15 @@
                             <p>Direct instructions to the DM that are injected near the end of the context.</p>
                         </div>
                         <div class="form-body">
+                            <label class="form-label" for="w-output-language">Narration language</label>
+                            <select id="w-output-language" class="form-select">
+                                <option value="auto">Automatic (browser language)</option>
+                                <option value="en">English</option>
+                                <option value="de">Deutsch</option>
+                                <option value="fr">Français</option>
+                                <option value="es">Español</option>
+                            </select>
+                            <p class="form-hint">Controls World narration and safe movement replies. Automatic uses the browser language, then English if unavailable.</p>
                             <label class="form-label">Note Content</label>
                             <textarea id="w-studio-note" class="form-textarea" rows="10" placeholder="e.g. Narrate with heavy focus on sensory details. Use archaic language. Ensure the player feels constantly watched."></textarea>
                             <p class="form-hint" style="margin-top:12px;">This note is appended to the DM's instructions every turn, giving it high influence over the current narrative style.</p>
@@ -3633,6 +3706,7 @@
                                             <option value="browser">🌐 Browser Web Speech API (Offline)</option>
                                             <option value="openrouter">☁️ Cloud Neural TTS (High Quality)</option>
                                             <option value="local">🖥 Local Neural TTS (OpenAI-compatible)</option>
+                                            <option value="kokoro">🔊 Kokoro Local (ONNX)</option>
                                         </select>
                                     </div>
                                     <div class="form-col" id="cs-openrouter-tts-col" style="display:none;">
@@ -3892,7 +3966,7 @@
             </aside>
             <main class="modal-body settings-content" id="settings-content">
             <div id="settings-search-empty" class="settings-search-empty hidden"><strong>No matching settings</strong><span>Try a provider name, “memory”, “backup” or “ComfyUI”.</span></div>
-            <section class="settings-section active" data-settings-section="models" data-settings-keywords="provider model text chat worlds virtual humans default local self hosted">
+            <section class="settings-section active" data-settings-section="models" data-settings-keywords="provider model text chat worlds virtual humans default local self hosted speech tts audio kokoro vibevoice openedai">
                 <div class="settings-section-head"><span class="settings-section-kicker">Core setup</span><h3>AI &amp; Models</h3><p>Choose the text provider and model inherited across Horde Studio.</p></div>
                 <div class="settings-card">
             <label class="form-label">Default Text Provider</label>
@@ -3913,11 +3987,6 @@
                 <div id="global-default-model-results" class="searchable-dropdown-results hidden" role="listbox"></div>
             </div>
             <p class="form-hint">This catalog follows the provider selected above—even before you save. If the platform does not expose <code>/models</code>, type its exact model ID.</p>
-            <div id="horde-provider-fields" style="display:none; margin-top:12px; padding:12px; background:var(--surface2); border-radius:8px; border:1px solid var(--border);">
-                <label class="form-label" for="global-horde-key">AI Horde API key (optional)</label>
-                <input type="password" id="global-horde-key" class="form-input" autocomplete="off" placeholder="Leave blank for anonymous access">
-                <p class="form-hint">AI Horde uses a generation queue. Choose an available text model above; queue delays count toward the turn timeout.</p>
-            </div>
             <div id="local-provider-fields" style="display:none; margin-top:12px; padding:12px; background:var(--surface2); border-radius:8px; border:1px solid var(--border);">
                 <label class="form-label">Local Server URL</label>
                 <input type="text" id="global-local-url" class="form-input" placeholder="http://localhost:11434/v1">
@@ -3935,7 +4004,45 @@
                 </div>
                 <p class="form-hint" style="margin-top:8px;">Still failing? Hard-refresh (Cmd/Ctrl+Shift+R) — browsers cache the app aggressively.</p>
             </div>
+            <div id="horde-provider-fields" style="display:none; margin-top:12px; padding:12px; background:var(--surface2); border-radius:8px; border:1px solid var(--border);">
+                <label class="form-label">Optional AI Horde API key</label>
+                <input type="password" id="global-horde-key" class="form-input" placeholder="Anonymous key is used when blank">
+                <p class="form-hint">Queued text generation at <code>aihorde.net</code>. The browser checks offline state before submission, waits up to 90 seconds and never falls back to another provider.</p>
+            </div>
                 </div>
+            <section class="mcp-settings-card" aria-labelledby="kokoro-settings-title">
+                <div class="mcp-settings-head"><div><span class="vh-eyebrow">Local speech</span><h3 id="kokoro-settings-title">Text-to-Speech</h3></div></div>
+                <label class="form-label" for="tts-provider">TTS system</label>
+                <select id="tts-provider" class="form-select"><option value="none">No TTS</option><option value="kokoro">Kokoro TTS</option><option value="ming">Ming 3.0 TTS</option><option value="local">Local Neural TTS (OpenAI-compatible)</option></select>
+                <div id="tts-provider-status" class="form-hint" role="status"></div>
+                <div id="local-provider-tts-settings" hidden>
+                    <label class="form-label" for="global-local-tts-url">Server Base URL</label>
+                    <input id="global-local-tts-url" class="form-input" value="http://127.0.0.1:8000/v1" placeholder="http://127.0.0.1:8000/v1">
+                    <label class="form-label" for="global-local-tts-key" style="margin-top:8px;">API Key (optional)</label>
+                    <input id="global-local-tts-key" type="password" class="form-input" placeholder="usually not needed">
+                    <p class="form-hint">Connect an existing local server implementing <code>POST /v1/audio/speech</code>. Horde Studio does not install or remove this external server.</p>
+                    <button id="test-local-tts-btn" class="btn btn-ghost" type="button" style="margin-top:10px;">Test local TTS server</button>
+                    <div id="local-tts-result" class="form-hint" aria-live="polite"></div>
+                </div>
+                <div id="kokoro-provider-settings">
+                <label class="form-label" for="kokoro-device">Processing device</label>
+                <select id="kokoro-device" class="form-select"><option value="cpu">CPU</option><option value="gpu">GPU (CUDA)</option></select>
+                <p class="form-hint">GPU mode requires a working CUDAExecutionProvider. There is no silent CPU fallback.</p>
+                <button id="test-kokoro-btn" class="btn btn-ghost" type="button">Check Kokoro status</button>
+                <div id="kokoro-status" class="form-hint" role="status">Not checked yet.</div>
+                <button id="install-kokoro-btn" class="btn btn-ghost" type="button">Install Kokoro</button>
+                <button id="uninstall-kokoro-btn" class="btn btn-ghost" type="button">Uninstall</button>
+                <label class="form-label"><input id="delete-kokoro-profiles" type="checkbox"> Also delete saved Kokoro voice profiles</label>
+                </div>
+                <div id="ming-provider-settings" hidden>
+                    <label class="form-label" for="ming-model">Ming model</label>
+                    <select id="ming-model" class="form-select"><option value="0.5b">Ming 3.0 0.5B</option><option value="tiny">Ming 3.0 Tiny</option></select>
+                    <div id="ming-install-status" class="form-hint" role="status"></div>
+                    <button id="install-ming-btn" class="btn btn-ghost" type="button">Install selected model</button>
+                    <button id="uninstall-ming-btn" class="btn btn-ghost" type="button">Uninstall</button>
+                    <label class="form-label"><input id="delete-ming-profiles" type="checkbox"> Also delete saved Ming profiles and reference recordings</label>
+                </div>
+            </section>
             </section>
 
             <section class="settings-section" data-settings-section="accounts" data-settings-keywords="connections credentials api keys openrouter gptproto nanogpt nvidia nim aws bedrock custom headers security remember maps google places geography">
@@ -4988,51 +5095,47 @@
 
 <!-- New Session Setup Modal -->
 <div id="world-session-zero-overlay" class="modal-bg hidden">
-    <div class="modal modal-md session-zero-modal" style="max-width:900px;">
+    <div class="modal modal-md session-zero-modal" role="dialog" aria-modal="true" aria-labelledby="session-zero-title" style="max-width:900px;">
         <div class="modal-hd">
-            <h2>🎬 New Session Setup</h2>
+            <h2 id="session-zero-title">🎬 New Session Setup</h2>
             <button id="close-session-zero-btn" class="modal-close" type="button" title="Close without saving" aria-label="Close new session setup without saving">✕</button>
         </div>
         <div class="modal-body">
-            <p class="form-hint" style="margin-bottom:16px;">Choose exactly who you are before the world is initialized. The selected Persona and Starting Life become the source for your home, household, routine and initial social circle.</p>
+            <p class="form-hint" style="margin-bottom:16px;">Choose who you play. Your starting place and any existing ties are shown before the first turn.</p>
             <div id="sz-persona-section" class="session-persona-panel">
                 <div>
-                    <label class="form-label">Player Persona for this timeline</label>
+                    <label class="form-label" for="sz-persona-select">Character Selection</label>
                     <select id="sz-persona-select" class="form-select"></select>
-                    <p class="form-hint">This selection is saved on this timeline. Changing the global active Persona later will not silently replace it.</p>
+                    <p class="form-hint">A world character keeps their authored identity and ties. Your own Persona starts at the world's default location. A Starting Life supplies its own role and situation.</p>
                 </div>
-                <div id="sz-persona-preview" class="session-persona-preview">No Persona selected. The Starting Life will be the only identity source.</div>
-                <label id="sz-life-seed-option" class="sandbox-toggle-card session-life-seed-option">
-                    <input id="sz-life-seed-enabled" type="checkbox">
-                    <span><strong>Enrich my starting life with AI (optional)</strong><small>Generate additional home, household, social connections and routines from your Persona and Starting Life. Uses your model, may cost credits and can add up to 45 seconds before play. Your authored world and existing relationships work without this.</small></span>
-                </label>
-                <div id="sz-life-seed-status" class="form-hint"></div>
+                <div id="sz-persona-preview" class="session-persona-preview">Choose a character source.</div>
             </div>
+            <section id="sz-starting-situation" class="session-role-summary" aria-live="polite"></section>
             <div id="sz-origin-section" class="form-section hidden">
-                <label class="form-label">Who are you in this world?</label>
-                <p class="form-hint">This is a real starting position, not a cosmetic class: it changes your home, possessions, status, allegiances, duties and opening situation.</p>
+                <label class="form-label">Starting Life</label>
+                <p class="form-hint">Choose an authored life. This sets your start, possessions, status, ties and obligations.</p>
                 <div id="sz-origin-list" class="session-origin-list"></div>
             </div>
             <div id="sz-role-section" class="form-section hidden">
                 <div class="session-role-heading">
-                    <div><span class="vh-eyebrow">YOUR ROLE</span><h3>Make this life yours</h3></div>
+                    <div><span class="vh-eyebrow">CHARACTER CUSTOMIZATION</span><h3>Make this character yours</h3></div>
                     <span id="sz-points-status" class="mini-tag"></span>
                 </div>
                 <div class="session-zero-grid">
-                    <div class="form-col"><label class="form-label">Public identity</label><input id="sz-public-identity" class="form-input" maxlength="240" placeholder="How this world knows you"></div>
-                    <div class="form-col"><label class="form-label">Starting reputation</label><input id="sz-reputation" class="form-input" maxlength="240" placeholder="Unknown, respected, notorious…"></div>
+                    <div class="form-col"><label class="form-label" for="sz-public-identity">Public identity</label><input id="sz-public-identity" class="form-input" maxlength="240" placeholder="How this world knows you"></div>
+                    <div class="form-col"><label class="form-label" for="sz-reputation">Public reputation <span class="form-hint">Narrative context for NPC reactions</span></label><input id="sz-reputation" class="form-input" maxlength="240" placeholder="Unknown, respected, notorious…"></div>
                 </div>
                 <div id="sz-attribute-list" class="session-role-options"></div>
                 <div class="session-role-columns">
-                    <div><label class="form-label">Skills</label><div id="sz-skill-list" class="session-role-options"></div></div>
-                    <div><label class="form-label">Perks &amp; flaws</label><div id="sz-trait-list" class="session-role-options"></div></div>
-                    <div><label class="form-label">Starting equipment</label><div id="sz-equipment-list" class="session-role-options"></div></div>
+                    <div id="sz-skill-section"><label class="form-label">Skills</label><div id="sz-skill-list" class="session-role-options"></div></div>
+                    <div id="sz-trait-section"><label class="form-label">Perks &amp; flaws</label><div id="sz-trait-list" class="session-role-options"></div></div>
+                    <div id="sz-equipment-section"><label class="form-label">Starting equipment</label><div id="sz-equipment-list" class="session-role-options"></div></div>
                 </div>
                 <div id="sz-role-summary" class="session-role-summary"></div>
             </div>
-            <div class="session-zero-grid">
+            <details class="session-story-preferences"><summary>Story Preferences <small>Optional · shapes the narration</small></summary><div class="session-zero-grid">
                 <div class="form-col">
-                    <label class="form-label">Tone</label>
+                    <label class="form-label" for="sz-tone">Tone</label>
                     <select id="sz-tone" class="form-select">
                         <option value="">DM's choice</option>
                         <option>Grim & serious</option>
@@ -5044,7 +5147,7 @@
                     </select>
                 </div>
                 <div class="form-col">
-                    <label class="form-label">Story Focus</label>
+                    <label class="form-label" for="sz-focus">Story Focus</label>
                     <select id="sz-focus" class="form-select">
                         <option value="">DM's choice</option>
                         <option>Exploration & discovery</option>
@@ -5055,7 +5158,7 @@
                     </select>
                 </div>
                 <div class="form-col">
-                    <label class="form-label">Pacing</label>
+                    <label class="form-label" for="sz-pacing">Pacing</label>
                     <select id="sz-pacing" class="form-select">
                         <option value="">DM's choice</option>
                         <option>Slow burn — let scenes breathe</option>
@@ -5065,13 +5168,15 @@
                 </div>
             </div>
             <div class="form-section" style="margin-top:14px;">
-                <label class="form-label">Anything else? (optional)</label>
+                <label class="form-label" for="sz-notes">Anything else? (optional)</label>
                 <textarea id="sz-notes" class="form-textarea" rows="3" placeholder="Themes you want tonight, things to avoid, a thread to pick up..."></textarea>
             </div>
+            </details>
+            <section id="sz-session-summary" class="session-role-summary" aria-live="polite"></section>
         </div>
         <div class="modal-ft modal-ft-row">
             <span id="sz-save-status" class="session-zero-save-status" aria-live="polite"></span>
-            <button id="sz-skip-btn" class="btn btn-ghost">Skip</button>
+            <button id="sz-skip-btn" class="btn btn-ghost hidden">Cancel</button>
             <button id="sz-begin-btn" class="btn btn-primary" style="flex:1;">Begin Adventure</button>
         </div>
     </div>
@@ -5254,7 +5359,7 @@
 
 <template id="room-bgm-template">
 <details class="room-bgm-panel" open><summary>Ambience / BGM</summary>
-<div id="bgmDropzone" style="border:2px dashed #555;padding:12px;text-align:center;cursor:pointer;border-radius:6px;margin:6px 0;">Drop an audio file here or click<br><small>.ogg.mp3.wav.flac -> assets/bgm/</small></div>
+<div id="bgmDropzone" style="border:2px dashed #555;padding:12px;text-align:center;cursor:pointer;border-radius:6px;margin:6px 0;">Datei hierher ziehen oder klicken<br><small>.ogg.mp3.wav.flac -> assets/bgm/</small></div>
 <input id="bgmFileInput" type="file" accept=".ogg,.mp3,.wav,.flac,audio/*" hidden>
 <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><label style="flex:1 1 180px">Quelle: <input id="roomBgmSrc" type="text" style="width:100%"></label><label style="display:flex;align-items:center;gap:5px">Vol: <input id="roomBgmVol" type="range" min="0" max="1" step="0.05" value="0.4" style="width:100px"><output id="roomBgmVolValue" for="roomBgmVol">40%</output></label><label><input id="roomBgmLoop" type="checkbox" checked> Loop</label></div>
 <div id="bgmCurrent" style="margin-top:6px;font-size:11px;opacity:.8"></div>
@@ -5373,54 +5478,65 @@
 
 <script src="boot-diagnostics.js"></script>
 <script src="presets.js"></script>
-<script src="assets/worlds/bundled-content.js?v=20261024-release-18-3-7-r2"></script>
-<script src="policy-panic-world.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="labs-needle.js?v=20261024-release-18-3-7-r2" data-horde-needle-adapter="true"></script>
-<script src="labs-embedded.js?v=20261024-release-18-3-7-r2"></script>
-<script src="labs-core.js?v=20261024-release-18-3-7-r2"></script>
-<script src="labs-tasks.js?v=20261024-release-18-3-7-r2"></script>
-<script src="horde-handbook.js?v=20261024-release-18-3-7-r2"></script>
-<script src="horde-manual.js?v=20261024-release-18-3-7-r2"></script>
-<script src="pip-knowledge.js?v=20261024-release-18-3-7-r2"></script>
-<script src="pip-assistant.js?v=20261024-release-18-3-7-r2"></script>
-<script src="labs-guide.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="help-system.js?v=20261024-release-18-3-7-r2"></script>
-<script src="labs-ui.js?v=20261024-release-18-3-7-r2"></script>
-<script src="rpg-mechanics.js?v=20261024-release-18-3-7-r2"></script>
-<script src="multiplayer-engine.js?v=20261024-release-18-3-7-r2"></script>
-<script src="multiplayer.js?v=20261024-release-18-3-7-r2"></script>
-<script src="video-worlds.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-conversation-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-activity-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-world-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-simulation-core.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-embodiment-library.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-embodiment-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-cognition-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-mind-library.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-mind-engine.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/engine/vh-life-schema.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh2-horde-integration.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh-workspace.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh-assistant-ui.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh-setup-ui.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="virtual_humans/frontend/vh-page-builder.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="bundled-humans.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="human-package.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="large-archive.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="assets/worlds/world-lore.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="assets/worlds/world-lore-ui.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/model-client.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/working-state.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/effect-registry.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/linked-world-actions.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/scene-ledger.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/scene-draft.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/turn-context.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/horde-client.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="worlds/background-sim.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="assets/worlds/map-editor.js?v=20261024-release-18-3-7-r2"></script>
-    <script src="app.js?v=20261024-release-18-3-7-r2"></script>
+<script src="assets/worlds/bundled-content.js?v=20261209-v18-3-8"></script>
+<script src="policy-panic-world.js"></script>
+    <script src="labs-needle.js?v=20261209-v18-3-8" data-horde-needle-adapter="true"></script>
+<script src="labs-embedded.js?v=20261209-v18-3-8"></script>
+<script src="labs-core.js?v=20261209-v18-3-8"></script>
+<script src="labs-tasks.js?v=20261209-v18-3-8"></script>
+<script src="horde-handbook.js?v=20261209-v18-3-8"></script>
+<script src="horde-manual.js?v=20261209-v18-3-8"></script>
+<script src="pip-knowledge.js?v=20261209-v18-3-8"></script>
+<script src="pip-assistant.js?v=20261209-v18-3-8"></script>
+<script src="labs-guide.js?v=20261209-v18-3-8"></script>
+    <script src="help-system.js?v=20261209-v18-3-8"></script>
+<script src="labs-ui.js?v=20261209-v18-3-8"></script>
+<script src="rpg-mechanics.js?v=20261209-v18-3-8"></script>
+<script src="multiplayer-engine.js?v=20261209-v18-3-8"></script>
+<script src="multiplayer.js?v=20261209-v18-3-8"></script>
+<script src="video-worlds.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-conversation-engine.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-activity-engine.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-world-engine.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-simulation-core.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-embodiment-library.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-embodiment-engine.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-cognition-engine.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-mind-library.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-mind-engine.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/engine/vh-life-schema.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/frontend/vh2-horde-integration.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/frontend/kokoro-voice-designer.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/frontend/kokoro-world-bridge.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/frontend/ming-world-bridge.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/frontend/vh-workspace.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/frontend/vh-assistant-ui.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/frontend/vh-setup-ui.js?v=20261209-v18-3-8"></script>
+    <script src="virtual_humans/frontend/vh-page-builder.js?v=20261209-v18-3-8"></script>
+    <script src="bundled-humans.js?v=20261209-v18-3-8"></script>
+    <script src="human-package.js?v=20261209-v18-3-8"></script>
+    <script src="large-archive.js?v=20261209-v18-3-8"></script>
+    <script src="assets/worlds/world-lore.js?v=20261209-v18-3-8"></script>
+    <script src="assets/worlds/world-lore-ui.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/model-client.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/working-state.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/effect-registry.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/universal-checks.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/dynamic-object-discovery.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/contextual-object-resolution.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/linked-world-actions.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/resolved-intent.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/perception.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/npc-goal-actions.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/scene-ledger.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/scene-draft.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/turn-binding.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/turn-context.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/horde-client.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/world-time.js?v=20261209-v18-3-8"></script>
+    <script src="worlds/background-sim.js?v=20261209-v18-3-8"></script>
+    <script src="assets/worlds/map-editor.js?v=20261209-v18-3-8"></script>
+    <script src="app.js?v=20261209-v18-3-8"></script>
 <dialog id="manual-image-dialog" class="manual-dialog"><button class="btn btn-ghost" data-close-manual-dialog type="button">Close</button><div><img id="manual-large-image" alt=""></div></dialog>
 <dialog id="manual-index-dialog" class="manual-dialog"><button class="btn btn-ghost" data-close-manual-dialog type="button">Close</button><h2>Alphabetical index</h2><div id="manual-index-list" class="manual-index-list"></div></dialog>
 <div id="manual-print" class="manual-print"></div>
