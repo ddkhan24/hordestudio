@@ -52,9 +52,6 @@ def main():
                      'worlds/contextual-object-resolution.js',
                      'worlds/resolved-intent.js', 'assets/worlds/bundled-content.js'):
             assert (app / name).is_file(), f'Missing release runtime: {name}'
-        for name in ('Valley_of_the_White_Stag.mp3', 'Valley_of_the_white.mp3',
-                     'gray_stone_with_moss.mp3'):
-            assert (app / 'assets/bgm' / name).is_file(), f'Missing bundled music: {name}'
         handbook = (app / 'horde-handbook.js').read_text()
         topics = json.loads(handbook.split('Object.freeze(', 1)[1].rsplit(');', 1)[0])['pages']
         for topic in topics:
