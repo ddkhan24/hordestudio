@@ -5095,51 +5095,47 @@
 
 <!-- New Session Setup Modal -->
 <div id="world-session-zero-overlay" class="modal-bg hidden">
-    <div class="modal modal-md session-zero-modal" style="max-width:900px;">
+    <div class="modal modal-md session-zero-modal" role="dialog" aria-modal="true" aria-labelledby="session-zero-title" style="max-width:900px;">
         <div class="modal-hd">
-            <h2>🎬 New Session Setup</h2>
+            <h2 id="session-zero-title">🎬 New Session Setup</h2>
             <button id="close-session-zero-btn" class="modal-close" type="button" title="Close without saving" aria-label="Close new session setup without saving">✕</button>
         </div>
         <div class="modal-body">
-            <p class="form-hint" style="margin-bottom:16px;">Choose exactly who you are before the world is initialized. The selected Persona and Starting Life become the source for your home, household, routine and initial social circle.</p>
+            <p class="form-hint" style="margin-bottom:16px;">Choose who you play. Your starting place and any existing ties are shown before the first turn.</p>
             <div id="sz-persona-section" class="session-persona-panel">
                 <div>
-                    <label class="form-label">Player Persona for this timeline</label>
+                    <label class="form-label" for="sz-persona-select">Character Selection</label>
                     <select id="sz-persona-select" class="form-select"></select>
-                    <p class="form-hint">This selection is saved on this timeline. Changing the global active Persona later will not silently replace it.</p>
+                    <p class="form-hint">A world character keeps their authored identity and ties. Your own Persona starts at the world's default location. A Starting Life supplies its own role and situation.</p>
                 </div>
-                <div id="sz-persona-preview" class="session-persona-preview">No Persona selected. The Starting Life will be the only identity source.</div>
-                <label id="sz-life-seed-option" class="sandbox-toggle-card session-life-seed-option">
-                    <input id="sz-life-seed-enabled" type="checkbox">
-                    <span><strong>Enrich my starting life with AI (optional)</strong><small>Generate additional home, household, social connections and routines from your Persona and Starting Life. Uses your model, may cost credits and can add up to 45 seconds before play. Your authored world and existing relationships work without this.</small></span>
-                </label>
-                <div id="sz-life-seed-status" class="form-hint"></div>
+                <div id="sz-persona-preview" class="session-persona-preview">Choose a character source.</div>
             </div>
+            <section id="sz-starting-situation" class="session-role-summary" aria-live="polite"></section>
             <div id="sz-origin-section" class="form-section hidden">
-                <label class="form-label">Who are you in this world?</label>
-                <p class="form-hint">This is a real starting position, not a cosmetic class: it changes your home, possessions, status, allegiances, duties and opening situation.</p>
+                <label class="form-label">Starting Life</label>
+                <p class="form-hint">Choose an authored life. This sets your start, possessions, status, ties and obligations.</p>
                 <div id="sz-origin-list" class="session-origin-list"></div>
             </div>
             <div id="sz-role-section" class="form-section hidden">
                 <div class="session-role-heading">
-                    <div><span class="vh-eyebrow">YOUR ROLE</span><h3>Make this life yours</h3></div>
+                    <div><span class="vh-eyebrow">CHARACTER CUSTOMIZATION</span><h3>Make this character yours</h3></div>
                     <span id="sz-points-status" class="mini-tag"></span>
                 </div>
                 <div class="session-zero-grid">
-                    <div class="form-col"><label class="form-label">Public identity</label><input id="sz-public-identity" class="form-input" maxlength="240" placeholder="How this world knows you"></div>
-                    <div class="form-col"><label class="form-label">Starting reputation</label><input id="sz-reputation" class="form-input" maxlength="240" placeholder="Unknown, respected, notorious…"></div>
+                    <div class="form-col"><label class="form-label" for="sz-public-identity">Public identity</label><input id="sz-public-identity" class="form-input" maxlength="240" placeholder="How this world knows you"></div>
+                    <div class="form-col"><label class="form-label" for="sz-reputation">Public reputation <span class="form-hint">Narrative context for NPC reactions</span></label><input id="sz-reputation" class="form-input" maxlength="240" placeholder="Unknown, respected, notorious…"></div>
                 </div>
                 <div id="sz-attribute-list" class="session-role-options"></div>
                 <div class="session-role-columns">
-                    <div><label class="form-label">Skills</label><div id="sz-skill-list" class="session-role-options"></div></div>
-                    <div><label class="form-label">Perks &amp; flaws</label><div id="sz-trait-list" class="session-role-options"></div></div>
-                    <div><label class="form-label">Starting equipment</label><div id="sz-equipment-list" class="session-role-options"></div></div>
+                    <div id="sz-skill-section"><label class="form-label">Skills</label><div id="sz-skill-list" class="session-role-options"></div></div>
+                    <div id="sz-trait-section"><label class="form-label">Perks &amp; flaws</label><div id="sz-trait-list" class="session-role-options"></div></div>
+                    <div id="sz-equipment-section"><label class="form-label">Starting equipment</label><div id="sz-equipment-list" class="session-role-options"></div></div>
                 </div>
                 <div id="sz-role-summary" class="session-role-summary"></div>
             </div>
-            <div class="session-zero-grid">
+            <details class="session-story-preferences"><summary>Story Preferences <small>Optional · shapes the narration</small></summary><div class="session-zero-grid">
                 <div class="form-col">
-                    <label class="form-label">Tone</label>
+                    <label class="form-label" for="sz-tone">Tone</label>
                     <select id="sz-tone" class="form-select">
                         <option value="">DM's choice</option>
                         <option>Grim & serious</option>
@@ -5151,7 +5147,7 @@
                     </select>
                 </div>
                 <div class="form-col">
-                    <label class="form-label">Story Focus</label>
+                    <label class="form-label" for="sz-focus">Story Focus</label>
                     <select id="sz-focus" class="form-select">
                         <option value="">DM's choice</option>
                         <option>Exploration & discovery</option>
@@ -5162,7 +5158,7 @@
                     </select>
                 </div>
                 <div class="form-col">
-                    <label class="form-label">Pacing</label>
+                    <label class="form-label" for="sz-pacing">Pacing</label>
                     <select id="sz-pacing" class="form-select">
                         <option value="">DM's choice</option>
                         <option>Slow burn — let scenes breathe</option>
@@ -5172,13 +5168,15 @@
                 </div>
             </div>
             <div class="form-section" style="margin-top:14px;">
-                <label class="form-label">Anything else? (optional)</label>
+                <label class="form-label" for="sz-notes">Anything else? (optional)</label>
                 <textarea id="sz-notes" class="form-textarea" rows="3" placeholder="Themes you want tonight, things to avoid, a thread to pick up..."></textarea>
             </div>
+            </details>
+            <section id="sz-session-summary" class="session-role-summary" aria-live="polite"></section>
         </div>
         <div class="modal-ft modal-ft-row">
             <span id="sz-save-status" class="session-zero-save-status" aria-live="polite"></span>
-            <button id="sz-skip-btn" class="btn btn-ghost">Skip</button>
+            <button id="sz-skip-btn" class="btn btn-ghost hidden">Cancel</button>
             <button id="sz-begin-btn" class="btn btn-primary" style="flex:1;">Begin Adventure</button>
         </div>
     </div>

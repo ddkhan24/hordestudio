@@ -415,6 +415,20 @@ function context(world, { locationId, npcIds = [], query = '', budget = 8000, se
     // turn. The active place card below contains authoritative local exits;
     // the engine's separate location manifest supplies nearby travel options.
     const compactPlaces = places.map(r => ({ id: r.id, name: r.name, kind: r.kind }));
+    const liveContents = place => {
+        const authored = session?.sceneItemSeeds?.[place.id]
+            ? [] : list(place.data.items || place.data.contents)
+                .map(item => typeof item === 'string' ? item : item?.name || item?.id)
+                .filter(Boolean);
+        const current = list(world.entities).filter(item => item.type === 'item'
+            && (Object.hasOwn(session?.entityStates?.[item.id] || {}, 'location')
+                ? session.entityStates[item.id].location
+                : item.locationId || item.location || item.startLocation || item.homeLocation)
+                === place.id
+            && Number(session?.entityStates?.[item.id]?.quantity ?? item.quantity ?? 1) > 0)
+            .map(item => item.name || item.id);
+        return [...new Set([...authored, ...current])].slice(0, 12);
+    };
     const packet = { version: VERSION, locationId, narrator: [], npcKnowledge: Object.fromEntries(npcIds.map(id => [id, []])),
         placeIndex: compactPlaces,
         npcPlaces: Object.fromEntries(npcIds.map(id => [id, compactPlaces.filter(p => placeAwareness(world, id, p.id, session, p.kind).known).map(p => p.id)])),
@@ -424,8 +438,7 @@ function context(world, { locationId, npcIds = [], query = '', budget = 8000, se
             access: Object.fromEntries(npcIds.map(id => [id, session?.placeAccessGrants?.[r.id]?.[id]
                 ? { ok: true, reason: 'Durable game permission' } : access(world, id, r.id, r.kind)])),
             description: r.id === locationId ? String(r.data.description || '').slice(0, 900) : '', appearance: r.id === locationId ? String(r.data.appearance || r.data.visualDescription || '').slice(0, 500) : '',
-            contents: r.id === locationId ? [...new Set([...list(r.data.items || r.data.contents).map(x => typeof x === 'string' ? x : x?.name || x?.id).filter(Boolean),
-                ...list(world.entities).filter(item => item.type === 'item' && (item.locationId || item.location || item.startLocation || item.homeLocation) === r.id).map(item => item.name || item.id)])].slice(0, 12) : [] })),
+            contents: r.id === locationId ? liveContents(r) : [] })),
         selection: { reason: 'Current place, hierarchy, adjacent places, named NPCs and query terms', omitted: 0,
             omittedPlaces: Math.max(0, allPlaces.length - places.length), omittedConnections: places.reduce((n, r) => n + Math.max(0, list(r.data.exits).length - 24), 0), budget } };
     while (packet.places.length > 1 && JSON.stringify(packet).length > budget * 0.65) { packet.places.pop(); packet.selection.omittedPlaces++; }
