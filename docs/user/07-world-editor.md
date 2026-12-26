@@ -1,0 +1,153 @@
+# World Editor
+
+[← Manual contents](README.md)
+
+## Locations, regions and connected exits
+
+
+World Studio > Locations shows compact location cards and regions. Use + Location for an actual playable place, and + Region to organize larger maps. Open a location card to edit its full simulation and visual record.
+Name locations clearly and choose an appropriate type: room/interior, building, street/path, yard/outdoor, area or transit hub. Use a parent/region relationship to express containment, and explicit exits to express movement. Being in the same region does not create a route by itself.
+For each exit, choose an existing destination, travel time and any condition or one-way rule. If players should return, author the reverse connection or use the relevant bidirectional control. Check that names and target references remain consistent after renaming.
+Cross-region travel links actual departure and arrival locations. You can author transport such as walking, train or starship, along with route name, minutes, cost and one-way behavior. A decorative map line or prose mention is not enough.
+Use World Architect to inspect the graph visually. Run World Audit after deleting or moving locations. Test every essential exit in a fresh timeline, including locked/unlocked routes and return journeys.
+
+**Example**
+
+Museum lobby <-> East gallery: walk, 1 minute.
+Museum lobby <-> Harbour cafe: walk, 8 minutes.
+East gallery is inside the museum; the cafe is a separate building.
+
+![Author places and exits in World Editor.](screens/world-editor-locations.webp)
+
+*Author places and exits in World Editor.*
+
+## People, knowledge and NPC schedules
+
+
+World Studio > People defines persistent NPCs. Add a stable identity, personality, appearance, current/default place and relevant knowledge. A public description introduces the person; private facts and beliefs belong in the appropriate knowledge/authoring fields.
+Use authored relationships and affiliations when they matter. Avoid making every NPC know all hidden World facts. Distinguish what Jo saw from what Jo suspects. NPC identity remains active even when optional RPG modules are off.
+NPC Schedules assigns recurring activity/location rules. Confirm that referenced places exist and the schedule makes sense with travel. Enable NPC Schedules in the applicable World controls when you want schedule-driven movement.
+In play, inspect the present cast and state after time advances. A person may leave because their schedule changed, not because the narrator forgot them. Test a short time interval and a crossing of a scheduled boundary.
+For large worlds, develop one coherent region at a time. A hundred shallow NPC names are harder to debug than a small cast with valid locations, knowledge and relationships.
+
+**Example**
+
+Jo Patel - museum coordinator. Public: efficient, raincoat still damp. Knowledge: the gallery was intact at 08:30; the delivery driver arrived at 08:45. Private uncertainty: Jo has not checked the loading entrance.
+
+![People and entities in World Editor.](screens/world-editor-entities.webp)
+
+*People and entities in World Editor.*
+
+## Items, equipment and commerce
+
+
+World Studio > Items creates authored item cards. Use them when possession, equipment, bonuses, requirements or trade needs a structured rule. Give each item a stable ID, readable name and clear description.
+HUD, Stats & Quests controls Inventory, Equipment & item bonuses, Money & commerce and equipment slots. A tool can add a check, stat or skill bonus while equipped; an item in the inventory is not necessarily equipped.
+Choose a currency stat/name for commerce. Keep health, money and XP out of ability checks unless you deliberately intend them as check stats. Starting Lives can provide possessions; new item definitions do not automatically grant them to every existing player.
+During play, verify acquisitions, consumption, equipment and purchases in the HUD or inventory. Do not rely only on narration that says "you now have the key." Check the canonical result and any relevant receipt.
+Legacy text inventories still work, but item cards are the right place for real bonuses and requirements. Start with one key and one useful tool, test pickup/use, then add shops, prices and complex equipment.
+
+**Example**
+
+Conservation kit: practical tools for examining a frame. Add a small examination bonus only if the appropriate equipment/check modules are enabled.
+Gallery key: opens the staff entrance; define the actual access condition separately.
+
+![Items and commerce editing controls.](screens/world-editor-items.webp)
+
+*Items and commerce editing controls.*
+
+## Factions, lore and private information
+
+
+World Studio > Factions describes organizations and power groups. Define their purpose, relationships and relevant places. Use factions when affiliations or society consequences matter, not simply as another text block to repeat the narrator.
+Global Lore holds setting knowledge. Separate established truth from a person's belief and from information the player has discovered. A hidden faction goal should remain hidden until the story provides evidence.
+Author's Note is a compact direction for narration, with depth/frequency controls where provided. Use it for current tone or pacing. Avoid instructions that contradict the actual clock, location, inventory or quest state.
+Living society and political systems can connect factions to territory, legitimacy, conflict and obligations. Start with authored foundations before enabling procedural growth. A generated development should fit the existing map and powers.
+Test with a player who does not know the secrets. Ask an ordinary question and confirm the narrator does not disclose every private record. In multiplayer, only the sanitized visible transcript and permitted room metadata are shared with guests.
+
+![Factions editing controls.](screens/world-editor-factions.webp)
+
+*Factions editing controls.*
+
+## Starting Lives and sandbox society
+
+
+World Studio > Sandbox defines Starting Lives and optional society simulation. A Starting Life can change the opening place, role, title, possessions, stats, faction, reputation, duties and opening scene.
+Create one starting role first, save the World, then start a New timeline to test it. An existing timeline keeps the life it began with. An obligation is story context; add a tracked starting quest separately if it needs progress and rewards.
+Society switches cover settlement food/wealth/safety/unrest, politics and succession, conflict/war, law/reputation, seasons/harvest and procedural growth. Choose an appropriate scale and calendar, then write principles that explain what can change.
+Enable only the systems relevant to your setting. A small museum mystery may need no kingdom politics. A medieval sandbox needs settlements, powers, geography and plausible seasonal pressure before procedural developments become useful.
+Inspect changed state after time advances. Keep a clean template export and a tested campaign backup before making large society-rule changes. Optional modules can be changed without deleting their saved data, but their absence changes what is enforced during play.
+
+**Example**
+
+Starting Life: Visiting researcher. Start at Museum lobby, modest funds, a notebook and examination skill. Obligation: help catalogue the loan collection. Add a separate tracked quest if that obligation needs rewards.
+
+![Starting life and sandbox society controls.](screens/world-editor-sandbox.webp)
+
+*Starting life and sandbox society controls.*
+
+## Choose mechanical depth and HUD modules
+
+
+Open HUD, Stats & Quests. Choose a rule pack or customize the modules individually. Off / Pure Narrative is a good first test; Light adds selected everyday mechanics; Full RPG enables a broader rules set. Mystery and Adventure offer other starting configurations.
+Player stats, health/defeat, conditions, checks, inventory, equipment, commerce, quests, relationship scores, NPC schedules and off-screen simulation are optional modules. Core movement, memory, world canon and NPC identity stay active.
+HUD visibility is separate from rule enforcement. Hiding a module does not mean its rules are disabled. Likewise, an attractive displayed value is not automatically an ability-check modifier.
+Define custom stats with stable internal IDs, display names, initial values, min/max and color. A maximum of 0 means uncapped. Mark only appropriate abilities Usable in checks, and choose a supported roll formula/direction.
+Choose the vital/health stat and fail-forward or lethal defeat behavior deliberately. Lethal mode can produce a timeline game over. You can pause/restore optional mechanics from World Play > More > Mechanics without deleting saved character data.
+
+## Dice checks, skills, perks and flaws
+
+
+HUD, Stats & Quests > Check engine controls resolution mode, base die, stat modifier, difficulty, roll visibility and critical minimum/maximum behavior.
+Automatic resolution lets the engine roll. Player-roll mode lets the DM request a canonical check and stop before the result; the Roll button resolves that exact check, persists it across rerolls, then asks the DM to narrate the authoritative outcome. Rerolling prose is not a new chance to roll the same check.
+Per-stat mechanics lets each usable stat define its formula. Older direct/ability modes remain for compatibility; do not assume a money value of 100 means a +100 roll bonus. Resource stats usually should not be usable in checks.
+World-specific Skills, Perks and Flaws belong to this World, not the reusable persona. Enter one record per line in the displayed format and set the starting point budget. Progression is optional.
+Test one easy and one hard check before a long campaign. Inspect the die, modifier, difficulty and outcome. Explain requirements through canonical rules and item/skill configuration rather than hoping the narrator enforces a paragraph consistently.
+
+**Example**
+
+Capability format:
+Examination | Inspect objects and notice restoration details | 1 | 2
+Local contact | Knows museum staff | 2 | 1
+Outsider | Unfamiliar with town customs | 1 | -1
+
+## Quests, consequences and the clock
+
+
+Starting Quests are objectives granted to each new timeline. Add a clear goal and define the supported progress/reward conditions. Existing timelines are not changed by editing the template's starting list. Rewards occur on completion, not when the quest is created.
+The clock has starting hour/minute, minutes per turn and a weekday/day-count configuration. Travel and other actions can affect time. Check the actual HUD after an action rather than assuming every utterance advances exactly one identical interval.
+Persistent consequences record injuries, social fallout, legal trouble, losses and discoveries when enabled. Configure maximum active records and escalation/decay defaults deliberately. A severe unresolved outcome can worsen; minor outcomes can fade according to the configured rules.
+Avoid a tracked quest with no achievable objective or an impossible dependency. For a first World, use one clue-discovery goal and test its completion in a fresh timeline.
+NPC schedules and off-screen developments share the evolving world. After a long wait or journey, inspect people, place, quests and consequences together. If something is wrong, correct the specific current state and preserve a backup; do not try to fix every system through narration alone.
+
+**Example**
+
+Starting quest: Inspect the empty frame. Make the required discovery achievable in East gallery.
+Consequence example: Trespassing reported - a recorded legal/social outcome, with a clear resolution rather than indefinite vague suspicion.
+
+## AI Config, scene compiler and repair policy
+
+
+World Studio > AI Config selects the DM model and scene-compiler options. Leave the model blank to follow Settings; choosing a model intentionally pins this World.
+The one-call scene compiler sends a compact authoritative scene packet instead of the whole world. Its location budget prioritizes the current, adjacent and explicitly referenced places. Local mechanics still resolve locally.
+Memory retrieval can use the canonical ledger without embedding calls, or semantic archives with extra background calls. Choose the canonical route for a simple first setup. Semantic memory needs a working compatible embedding configuration.
+Missing receipt policy controls uncertain canon changes. Adaptive repairs likely changes; Always repair can add requests; Never repair freezes uncertain state. A narrative success may therefore be unconfirmed state under the selected policy. Inspect records after important actions.
+The optional Background World Agent runs after responses when future momentum is low. It proposes grounded off-screen developments and cannot move, harm or reward your player. The local kernel can advance known schedules/consequences without an API request.
+Use a model that follows the structured tool contract. If text looks good but state changes fail, inspect the receipt/repair policy and model behavior before enabling more agents.
+
+![World AI Config controls.](screens/world-editor-ai.webp)
+
+*World AI Config controls.*
+
+## Visual presentation and consistent art
+
+
+World Studio > Visuals enables optional presentation. Existing/imported worlds remain Classic until enabled. Recommended Experience can choose Classic Reader or Cinematic; Allow players to switch view preserves a player choice.
+Set art style and an Art Bible / Prompt Appendix for consistency. Define era, palette, materials, costume and camera language. Upload or generate location art, portraits and a map skin through the relevant media controls.
+A map skin is decorative beneath the live map. It cannot add an exit or change a route. Background darkness and narrative panel opacity control readability; inspect a scene with both bright and dark art.
+Choose the image provider/model separately from the DM text model. Refresh the compatible catalog or enter an exact supported ID. Do not treat an image-model recommendation in the interface as a guarantee of price or availability.
+Uploaded/generated images are normalized, deduplicated and embedded in World exports/full backups. Inspect export warnings and restored assets. Switch back to Classic when performance, contrast or accessibility suffers; the simulation state does not depend on the cinematic skin.
+
+**Example**
+
+Art bible: Coastal museum in overcast daylight, muted navy and warm wood, documentary realism, practical clothing. Keep gallery architecture consistent. No decorative text labels in generated room art.

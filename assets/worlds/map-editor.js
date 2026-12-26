@@ -139,14 +139,25 @@
         if (handle.includes('s')) bottom = clamp(bottom + delta.y, top + 32, layout.height);
         return { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top };
     }
+    function connectionLock(link) {
+        const exit = link?.entries?.find(e => e.exit?.lockState === 'locked' || e.exit?.requiredItem)?.exit
+            || link?.entries?.find(e => typeof e.exit === 'object')?.exit || {};
+        return { lockable: exit.lockable === true || !!(exit.requiredItem || exit.allowCheckUnlock || exit.lockState === 'locked'),
+            key: exit.lockKeyItem || exit.requiredItem || '',
+            locked: exit.doorInitialState === 'locked' || exit.lockState === 'locked' || !!exit.requiredItem,
+            allowCheckUnlock: exit.lockAllowCheckUnlock ?? exit.allowCheckUnlock === true };
+    }
     function setConnectionLock(world, link, settings) {
-        const lockable = settings.lockable === true;
+        const physicalDoor = settings.lockable === true;
+        const lockable = physicalDoor;
         const key = lockable ? String(settings.key || '').trim().slice(0, 160) : '';
-        if (lockable && !key && !settings.allowCheckUnlock) throw new Error('Enter a key/item or allow an unlock check.');
         for (const entry of link.entries) {
             const exit = typeof entry.exit === 'string' ? { text: entry.exit } : entry.exit;
             entry.from.exits[entry.index] = exit;
             // Keep ID, direction, travel costs and all unrelated exit properties.
+            exit.physicalDoor = physicalDoor;
+            if (physicalDoor) exit.doorInitialState = settings.locked ? 'locked' : 'open';
+            else delete exit.doorInitialState;
             exit.lockable = lockable;
             exit.lockKeyItem = key;
             exit.lockState = lockable && settings.locked ? 'locked' : 'unlocked';
@@ -316,22 +327,25 @@
             const link = links.find(l => l.key === state.selected.key); if (!link) return;
             inspector.hidden = false;
             inspector.append(el('strong', '', `${locById.get(link.sourceId)?.name} ↔ ${locById.get(link.targetId)?.name}`));
-            const exit = link.entries.find(e => e.exit?.lockState === 'locked' || e.exit?.requiredItem)?.exit
-                || link.entries.find(e => typeof e.exit === 'object')?.exit || {};
+            const config = connectionLock(link);
             function check(label, checked) { const wrapper = el('label'); const input = el('input'); input.type = 'checkbox'; input.checked = checked; wrapper.append(input, document.createTextNode(label)); inspector.append(wrapper); return input; }
-            const lockable = check('Lockable', exit.lockable || !!(exit.requiredItem || exit.allowCheckUnlock || exit.lockState === 'locked'));
+            const lockable = check('Lockable', config.lockable);
             const keyLabel = el('label', '', 'Key / item');
-            const key = el('input', 'form-input'); key.maxLength = 160; key.value = exit.requiredItem || exit.lockKeyItem || ''; key.setAttribute('aria-label', 'Key / item');
+            const key = el('input', 'form-input'); key.maxLength = 160; key.value = config.key; key.setAttribute('aria-label', 'Key / item');
             const list = el('datalist'); list.id = 'world-map-key-items'; key.setAttribute('list', list.id);
             (world.entities || []).filter(e => e.type === 'item').forEach(item => { const o = el('option'); o.value = item.name; list.append(o); });
             keyLabel.append(key, list); inspector.append(keyLabel);
-            const locked = check('Locked initially', exit.lockState === 'locked' || !!exit.requiredItem || !!exit.allowCheckUnlock);
-            const checkUnlock = check('Unlock check allowed', exit.lockAllowCheckUnlock ?? exit.allowCheckUnlock === true);
-            const enable = () => { key.disabled = locked.disabled = checkUnlock.disabled = !lockable.checked; }; lockable.onchange = enable; enable();
+            const locked = check('Locked initially', config.locked);
+            const checkUnlock = check('Can unlock with a check', config.allowCheckUnlock);
+            const enable = () => {
+                key.disabled = locked.disabled = checkUnlock.disabled = !lockable.checked;
+            };
+            lockable.onchange = enable; enable();
             button('Save connection', () => transaction(() => setConnectionLock(world, link, {
-                lockable: lockable.checked, key: key.value, locked: locked.checked, allowCheckUnlock: checkUnlock.checked
+                lockable: lockable.checked, key: key.value,
+                locked: locked.checked, allowCheckUnlock: checkUnlock.checked
             }), true), inspector);
-            inspector.append(el('small', '', 'The lock and key apply to this connection in both directions. Existing game states are preserved.'));
+            inspector.append(el('small', '', 'Door state, lock and key apply in both directions. Existing game states are preserved.'));
         }
         const nodeElements = new Map(), pathElements = new Map();
         function draw() {
@@ -494,6 +508,6 @@
         }
         return { layout, svg, links };
     }
-    root.HordeMapEditor = { connections, geometry, normalize, remap, merge, boundary, routePoints, along, nearest, resize, setConnectionLock, history, render };
+    root.HordeMapEditor = { connections, connectionLock, geometry, normalize, remap, merge, boundary, routePoints, along, nearest, resize, setConnectionLock, history, render };
     if (typeof module !== 'undefined') module.exports = root.HordeMapEditor;
 })(globalThis);

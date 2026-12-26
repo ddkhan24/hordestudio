@@ -1496,8 +1496,7 @@ body {
     .world-directory-grid { grid-template-columns: 1fr 1fr; padding: 10px; }
     .modal.world-record-modal { width: 100vw; height: 100dvh; border-radius: 0; }
     .world-record-body { padding: 14px; }
-    .world-record-body .studio-card > div[style*="grid-template-columns: 1fr 1fr"],
-    .world-record-body .loc-society-seed { grid-template-columns: minmax(0, 1fr) !important; }
+    .world-record-body .studio-card > div[style*="grid-template-columns: 1fr 1fr"] { grid-template-columns: minmax(0, 1fr) !important; }
     .world-record-body .ent-create-group { width: 100%; }
     .world-record-footer span { display: none; }
     .world-record-footer .btn { width: 100%; }
@@ -4507,7 +4506,7 @@ input[type=number].form-input::-webkit-inner-spin-button {
 .world-debug-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; margin: 10px 0; }
 .world-debug-filters .form-input { grid-column: 1 / -1; }
 .world-debug-filters .form-input, .world-debug-filters .form-select { min-width: 0; }
-.world-debug-npc { width: 100%; text-align: left; cursor: pointer; }
+.world-debug-npc { width: 100%; text-align: left; cursor: pointer; color: var(--text); }
 .world-debug-npc[aria-pressed="true"] { border-color: var(--accent); }
 .world-debug-npc strong, .world-debug-npc span { display: block; }
 .world-debug-inspector-section { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface2); overflow-wrap: anywhere; }

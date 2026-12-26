@@ -1,5 +1,7 @@
 **
 !horde_mcp_bridge.py
+!living_world_storage.py
+!tts_management.py
 !virtual_humans/
 !virtual_humans/**
 !world-packs/

@@ -2,13 +2,11 @@
  * No DOM, provider calls, storage access or global application state.
  * Extracted from app.js; keep new simulation rules in this module. */
 var VHWorldEngine = typeof module === 'object' && module.exports ? require('./vh-world-engine') : globalThis.VHWorldEngine;
+var HordeValueShapes = typeof module === 'object' && module.exports
+    ? require('../../infrastructure/utilities/value-shapes.js') : globalThis.HordeValueShapes;
 
 function isPlainObject(value) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-    const proto = Object.getPrototypeOf(value);
-    // Object literals can cross a browser iframe, worker, or test VM boundary,
-    // where their realm's Object.prototype is not reference-equal to ours.
-    return proto === null || Object.prototype.toString.call(value) === '[object Object]';
+    return HordeValueShapes.isPlainObject(value);
 }
 
 function livingClamp(value, min, max) {

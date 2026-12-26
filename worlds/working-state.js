@@ -340,7 +340,7 @@ function assertWorldModelInvariants(world, session, candidate) {
             (location.exits || []).map(exit => exit?.doorId).filter(Boolean)));
         for (const [doorId, opened] of Object.entries(candidate.session.unlockedExits || {}))
             if (opened !== (session.unlockedExits || {})[doorId]
-                && (opened !== true || !doorIds.has(doorId)))
+                && (![true, 'closed', 'locked'].includes(opened) || !doorIds.has(doorId)))
                 reject(`invalid_door_state:${doorId}`);
     }
     if (dirty.has('relation')) {
