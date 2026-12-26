@@ -248,9 +248,10 @@ function playerIntentErrors(input, actions, spans, context) {
                 && event.status === 'completed')))
             errors.push({ reason: 'missing_player_pickup_proof', detail: `actions.${index}.effects.item_transfer`,
                 item_id: itemMatches[0].id, request });
-        const destinationPhrase = act.travel
+        const travelAct = act.travel || action.kind === 'travel';
+        const destinationPhrase = travelAct
             ? act.body.match(/\b(?:to|into|through|in|nach|zu|zum|zur|durch|in\s+den|in\s+die)\s+(.+)$/iu)?.[1] || '' : '';
-        const namedPlaces = act.travel
+        const namedPlaces = travelAct
             ? mentions(destinationPhrase || act.body, 'location') : [];
         const otherPlaces = namedPlaces.filter(place => place.id !== context.playerLocation);
         const destinations = otherPlaces.length ? otherPlaces : namedPlaces;

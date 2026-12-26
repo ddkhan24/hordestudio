@@ -1,4 +1,5 @@
 node_modules/
+.venv/
 __pycache__/
 *.py[cod]
 .env
@@ -15,19 +16,21 @@ scratch/verify_*.py
 scratch/v18-marketing-results/
 scratch/v18-release-results/
 
+# Local documentation snapshot
+/docs-pre-consolidation-20261026-172149/
+
 # Optional platform-specific local Node runtime for VH background simulation
 runtime/
 
-# Local speech models, user timelines, and generated development evidence
-.tts/
-worlds/*.liv_world
-worlds/media/
-documentation-reports/
-kokoro_tts_adapter.log
-scratch/*.log
-scratch/**/*.log
-LIVING_WORLDS_*_AUDIT.md
-LIVING_WORLDS_*_REPORT*.md
+# Downloaded local speech models, environments and generated caches
+/.tts/
+# Disposable integration-test database and process state
+/scratch/tts-test-config/
 
-# User-provided background music stays local
-assets/bgm/
+# Private Living World timelines and shared media (the worlds directory also
+# contains tracked JavaScript engine modules).
+/worlds/*.liv_world
+/worlds/media/
+
+# Generated manual Living Worlds audit runs; retain locally, not in Git
+/scratch/living-world-manual-*/

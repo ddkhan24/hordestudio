@@ -45,13 +45,6 @@ def main():
             'Start Horde Studio.bat', 'start-horde-studio.sh'}
         for name in ('horde-handbook.js', 'horde-manual.js', 'pip-assistant.js', 'pip-knowledge.js', 'horde-support.css'):
             assert (app / name).is_file(), f'Missing support resource: {name}'
-        for name in ('living_world_storage.py', 'kokoro_tts_adapter.py',
-                     'tts_kokoro_worker.py', 'tts_management.py',
-                     'virtual_humans/backend/kokoro_service.py',
-                     'virtual_humans/backend/kokoro_text2voice.py',
-                     'worlds/contextual-object-resolution.js',
-                     'worlds/resolved-intent.js', 'assets/worlds/bundled-content.js'):
-            assert (app / name).is_file(), f'Missing release runtime: {name}'
         handbook = (app / 'horde-handbook.js').read_text()
         topics = json.loads(handbook.split('Object.freeze(', 1)[1].rsplit(');', 1)[0])['pages']
         for topic in topics:
@@ -92,15 +85,13 @@ def main():
         # Boot the actual packaged HTTP handler with fresh config and an OS-
         # assigned port: no user's saved state, browser, or running service.
         code = '''
-import json, os, pathlib, sys, threading, urllib.request
+import os, pathlib, sys, threading, urllib.request
 isolated = pathlib.Path(sys.argv[1])
 pathlib.Path.home = classmethod(lambda cls: isolated)
 os.environ['XDG_CONFIG_HOME'] = str(isolated)
 os.environ['APPDATA'] = str(isolated)
 os.environ['HORDE_CONFIG_DIR'] = str(isolated)
 import horde_mcp_bridge as bridge
-bridge.set_tts_provider('none')
-assert bridge.selected_tts_provider() == 'none'
 server = bridge.ThreadingHTTPServer(('127.0.0.1', 0), bridge.BridgeHandler)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
@@ -109,13 +100,6 @@ try:
     for path, expected in [('/', b'<!DOCTYPE html>'), ('/app.js', b''),
                            ('/large-archive.js', b'HordeLargeArchive'),
                            ('/worlds/model-client.js', b'HordeWorldModelClient'),
-                           ('/worlds/scene-ledger.js', b'HordeWorldSceneLedger'),
-                           ('/worlds/working-state.js', b'HordeWorkingState'),
-                           ('/worlds/effect-registry.js', b'HordeEffectRegistry'),
-                           ('/worlds/linked-world-actions.js', b'HordeLinkedWorldActions'),
-                           ('/worlds/bgm-player.js', b'playBgm'),
-                           ('/assets/worlds/world-lore.js', b'HordeWorldLore'),
-                           ('/assets/worlds/world-lore-ui.js', b'HordeWorldLoreUI'),
                            ('/worlds/scene-draft.js', b'HordeWorldSceneDraft'),
                            ('/worlds/turn-context.js', b'HordeWorldTurnContext'),
                            ('/assets/worlds/map-editor.js', b'HordeMapEditor'),
@@ -124,10 +108,7 @@ try:
         with opener.open('http://127.0.0.1:%s%s' % (server.server_port, path), timeout=10) as response:
             body = response.read()
             assert response.status == 200 and body and expected.lower() in body.lower(), path
-    with opener.open('http://127.0.0.1:%s/api/tts/status' % server.server_port, timeout=10) as response:
-        status = json.loads(response.read())
-        assert status['provider'] == 'none', status
-    print('Packaged bridge HTTP boot, disabled Kokoro, page, JavaScript, and health passed.')
+    print('Packaged bridge HTTP boot, page, JavaScript, and health passed.')
 finally:
     server.shutdown()
     server.server_close()

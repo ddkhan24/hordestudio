@@ -23,8 +23,8 @@ const fieldsByKind = {
 const id = value => typeof value === 'string' && /^[a-zA-Z][a-zA-Z0-9_-]{0,119}$/.test(value);
 const referenceKey = value => String(value || '').normalize('NFKC').toLocaleLowerCase().trim();
 // Resolve a name only when the authored reference set has one canonical ID.
-// A compound place name may be addressed by its final word (Schuppen for
-// Geräteschuppen); this never creates a place or authorizes a movement.
+// A compound place name may be addressed by its final word (shed for
+// toolshed); this never creates a place or authorizes a movement.
 function uniqueReference(value, entries, suffix = false) {
     const key = referenceKey(value);
     if (!key) return { id: null };
@@ -172,6 +172,56 @@ function normalizeProposal(proposal, context = {}) {
         .map(step => {
         if (!object(step)) return step;
         const originalIndex = proposal.steps.indexOf(step);
+        const activeAddressee = Array.isArray(context.activeAddresseeIds)
+            && context.activeAddresseeIds.length === 1
+            && id(context.activeAddresseeIds[0]) ? context.activeAddresseeIds[0] : '';
+        const source = String(step.source_quote || '').trim();
+        // A short, actorless follow-up in an ongoing one-to-one dialogue is
+        // addressed speech. The saved receipt supplies only the addressee ID;
+        // no previous message text is sent to a model for this decision.
+        const selfDirected = /^(?:ich\b|i\b|je\b|yo\b)|\b(?:mich|mir|myself|me\s+myself|moi-même)\b/iu
+            .test(source);
+        const addressedImperative = /^(?:sit|stand|kneel|wait|come|go|turn|put\s+on|setz\w*|steh\w*|knie\w*|warte\w*|komm\w*|geh\w*|dreh\w*)\b|^(?:sofort|auf\s+den|nein\s*[,!]|now\b|on\s+the\b|no\s*[,!])/iu
+            .test(source);
+        const namedAddress = (context.references || []).some(person => person?.type === 'npc'
+            && person.id !== activeAddressee && [person.name,
+                ...(Array.isArray(person.aliases) ? person.aliases : [])].some(label => {
+                if (typeof label !== 'string' || !label.trim()) return false;
+                const escaped = label.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                return new RegExp(`^${escaped}\\s*[,：:]`, 'iu').test(source);
+            }));
+        if (activeAddressee && source.length <= 100 && !selfDirected && !namedAddress
+            && ((!step.actor_id && ['appearance', 'activity', 'gesture', 'other'].includes(step.kind))
+                || step.actor_id === 'player' && addressedImperative
+                    && ['appearance', 'activity'].includes(step.kind)))
+            step = { source_quote: step.source_quote, kind: 'speech',
+                target_ids: [activeAddressee], utterance: step.source_quote,
+                social_purpose: 'action_request',
+                ...(step.depends_on ? { depends_on: step.depends_on } : {}) };
+        else if (activeAddressee && ['speech', 'question'].includes(step.kind)
+            && !step.target_ids?.length && !step.recipient_id && !namedAddress)
+            step = { ...step, target_ids: [activeAddressee] };
+        // A vocative is an address to a person, not a physical action by the
+        // player. This uses only authored names/aliases and punctuation, so it
+        // does not depend on the language of the requested action.
+        if (['appearance', 'activity', 'gesture', 'other'].includes(step.kind)) {
+            const source = String(step.source_quote || '').trim();
+            const people = (context.references || []).filter(person =>
+                person?.type === 'npc' && id(person.id));
+            const addressed = new Set();
+            for (const person of people) for (const label of [person.name,
+                typeof person.name === 'string' ? person.name.trim().split(/\s+/u)[0] : '',
+                ...(Array.isArray(person.aliases) ? person.aliases : [])]) {
+                if (typeof label !== 'string' || !label.trim()) continue;
+                const escaped = label.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                if (new RegExp(`^${escaped}\\s*[,：:]`, 'iu').test(source))
+                    addressed.add(person.id);
+            }
+            if (addressed.size === 1) step = { source_quote: step.source_quote,
+                kind: 'speech', target_ids: [...addressed], utterance: step.source_quote,
+                social_purpose: 'action_request',
+                ...(step.depends_on ? { depends_on: step.depends_on } : {}) };
+        }
         if (step.kind === 'other' && typeof step.source_quote === 'string') {
             const attireCue = /\b(?:put\s+on|wear|dress\s+in|change\s+into|don|equip|trage|ponte|ponerse|vístete|vistete|vestir|indossa)\s+(.+)|\b(?:zieh(?:e|st|t)?|kleide(?:st)?|metti)\s+(.+?)\s+(?:an|addosso)\b/iu.exec(step.source_quote);
             if (attireCue) {
@@ -608,6 +658,10 @@ function validate(intent, context = {}) {
         else cursor = at + step.source_quote.length;
         if (step.actor_id !== undefined && (!id(step.actor_id) || !references.has(step.actor_id)))
             fail('unknown_intent_actor', index);
+        // A player's description or request never commits an autonomous NPC
+        // action. NPC decisions use the goal/scene path and its own witnesses.
+        if (step.actor_id && step.actor_id !== 'player')
+            fail('unconfirmed_npc_actor', index);
         if (step.target_ids !== undefined) {
             if (!Array.isArray(step.target_ids) || step.target_ids.length > 8)
                 fail('unknown_intent_target', index);
