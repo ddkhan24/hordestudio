@@ -48,6 +48,8 @@ Intro: Rain taps the lobby windows. Jo points toward the east gallery. "The fram
 
 ## Bundled Worlds
 
+See [NPC relationships, favors and competing goals](world-social-life.md) to try a dispute in each starter World.
+
 These are already present in **Worlds**. Open a card to read its premise before selecting **Enter World** or editing a copy.
 
 | World | What you will find | Good first action |

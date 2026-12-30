@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium, launchOptions } = require('./browser_runtime').browserRuntime();
 const assert = require('node:assert/strict');
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(process.env.HORDE_TEST_APP || path.resolve(__dirname, '..'));
 const { spawn } = require('node:child_process');
 const fixtureServer = `
 from pathlib import Path
@@ -21,7 +21,11 @@ server = ThreadingHTTPServer(('127.0.0.1', 0), bridge.BridgeHandler)
 print(server.server_port, flush=True)
 server.serve_forever()
 `;
-const prices = { 'deepseek/deepseek-v4-flash': [0.12, 0.25], 'aion-labs/aion-2.0': [1, 2] };
+// Keep the historical pair as the default. Scripts can opt into the other
+// approved models without adding provider calls to existing tests.
+const defaults = ['deepseek/deepseek-v4-flash', 'aion-labs/aion-2.0'];
+const prices = { [defaults[0]]: [0.12, 0.25], [defaults[1]]: [1, 2],
+    'deepseek/deepseek-v4.1-flash': [0.18, 0.65], 'google/gemma-4-31b-it': [0.15, 0.4] };
 const [mode, directory, script] = process.argv.slice(2);
 if (mode !== '--live' || !directory || !script || process.stdin.isTTY) throw Error('See instructions at top of file');
 const job = JSON.parse(fs.readFileSync(script, 'utf8'));
@@ -31,11 +35,16 @@ if (selected) {
     job.runs = job.runs.filter(run => run.name === selected);
     assert(job.runs.length, 'Unknown scenario');
 }
-const scenarios = job.runs.map(run => run.model ? [run] : Object.keys(prices).map(model => ({
+const models = job.models ?? defaults;
+assert(Array.isArray(models) && models.length > 0 && models.length <= 2
+    && new Set(models).size === models.length && models.every(model => Object.hasOwn(prices,model)),
+    'Choose one or two approved models');
+const scenarios = job.runs.map(run => run.model ? [run] : models.map(model => ({
     ...run, name: run.name + '/' + model, model
 })));
 const reportDir = fs.realpathSync(directory);
-assert(!reportDir.startsWith(root + path.sep) && reportDir !== root);
+for (const app of [root, path.resolve(__dirname, '..')])
+    assert(!reportDir.startsWith(app + path.sep) && reportDir !== app);
 const budgetFile = path.join(reportDir, 'usage.json');
 const reportFile = path.join(reportDir, path.basename(script, '.json') + '-run.json');
 assert(!fs.existsSync(reportFile));
@@ -237,6 +246,8 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                 const handlers=(s.turnEvents||[]).filter(e=>e.committed&&e.actor_id==='player'&&e.type==='inventory'&&e.item_id);
                 const witnesses=Object.fromEntries(handlers.map(e=>[e.item_id,e.witnessed_by||[]]));
                 return {at:s.playerLocation,minute:getWorldTimeData(w,s).currentTotalMinutes,turn:s.turnCount,
+                    social:Object.fromEntries(Object.entries(s.entityStates).filter(([,state])=>state.socialLife)
+                        .map(([id,state])=>[id,state.socialLife])),bonds:s.npcRelationships,
                     version:s.worldStateVersion,added:s.history.length-count,source:last?.roomAction||last?.stateSource||s.lastTurnStateSource,
                     impression:document.querySelector(s.history.length === count
                         ? '#world-room-action-feedback .world-room-impression'
@@ -253,7 +264,8 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             log(name,run.turns.length,current.at,current.minute,current.source,current.calls.map(c=>[c.status,c.finish,c.blocked?'guard':''].join('/')).join(','),current.error.slice(0,100),current.text.slice(0,105),budget.charged.toFixed(4));
             record();
             const fail = detail => run.errors.push('Turn ' + run.turns.length + ' failed. ' + detail);
-            if (current.error || current.source === 'frozen_no_receipt'
+            if (current.error || /action was not saved|World turn was not saved/i.test(current.feedback)
+                || current.source === 'frozen_no_receipt'
                 || current.added > 0 && current.audit?.resolvedIntentFallback) {
                 fail(current.error.slice(0, 200) || 'Invalid interpretation or frozen turn.');
                 break;
@@ -265,7 +277,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             }
             if (input === '@reload' && run.turns.length > 1) {
                 const prior = run.turns.at(-2);
-                for (const field of ['at','minute','turn','press','quest','door','inventory','names','actorStates','placements','witnesses','lives','custody','stock','issues'])
+                for (const field of ['at','minute','turn','press','quest','door','inventory','names','actorStates','placements','witnesses','lives','social','bonds','custody','stock','issues'])
                     try { assert.deepEqual(current[field],prior[field]); }
                     catch { fail('Reload changed ' + field); }
             }

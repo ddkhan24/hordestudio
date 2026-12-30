@@ -30,6 +30,8 @@ Browser World definitions live in `worlds/bundled/` (with the existing root `pol
 
 ## World simulation and narration
 
+The [NPC social playtest](../worlds/NPC_SOCIAL_LIFE.md) covers relationship changes, memory, travel and disputes. Keep personal experiences on `session.entityStates[id].socialLife`. A shared score belongs in `session.npcRelationships`. Send only the speaker's relevant evidence to the dialogue writer. Run the offline social audits after changing a World definition or an NPC action.
+
 The [resident playtest](../worlds/RPG_SIMULATION.md) covers the RPG layer. Keep one physical record per item instance. Rebuild `HordeRpgSimulation.ledger(world, session)` after a commit from `entityStates` and inventory entries. A holder owns the item while travelling, even when their room is null. Use `reachable` on the current working state for preconditions inside multi-step actions. Use the player projection for public labels. Keep the raw object index, private motivations, remote positions and resident plans out of the narrator's scene.
 
 Author routines in `actionRules.residents[npcId]`. `choose` evaluates local evidence and returns a single proposed step. `advance` tracks the decision and break timer on `entityStates[npcId].rpgLife`. Movement and transfers still run through `executeNpcGoalStep` and the linked reducer. Routines may never certify scripted goal completion. `turnEvents` records confirmed events for recall and diagnostics. It is bounded, so a missing old observation does not imply that an item disappeared.

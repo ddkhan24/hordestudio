@@ -199,6 +199,51 @@ function dialogueLine(reply, person, input, language) {
     const takes = [...new Set([chosen, reply.spare, reply.quote])].filter(take =>
         typeof take === 'string' && take.trim() && take.length <= 500 && !input.includes(take.trim())
         && !isWritingNote(take) && !/[{}<>\r\n]/u.test(take));
+    if (role.socialMemory?.observedOnly) {
+        const { subject, memoryLine } = role.socialMemory;
+        const noun = subject.toLowerCase().split(' ').at(-1);
+        return takes.flatMap(line => line.split(/(?<=[.!?])\s+/u)).find(line =>
+            line.toLowerCase().includes(noun) && /\b(?:argu\w*|disagree\w*|quarrel\w*|squabbl\w*|disput\w*|row|at odds)\b/iu.test(line)
+            && !/\b(?:we|you|my|wanted|needed|because|for the|took|got|gave|picked|won|lost|used|I argued|mine|why|faces|shoved|grabbed|stood aside|stepped back)\b/iu.test(line)) || memoryLine;
+    }
+    if (role.socialMemory?.memoryLine) {
+        const { item, intention, exchange, memoryLine } = role.socialMemory;
+        const keywords = (intention.toLowerCase().match(/[\p{L}]{4,}/gu) || [])
+            .filter(word => !['that','with','from','before','after','until','when','while','into'].includes(word));
+        const noun = item.toLowerCase().split(' ').at(-1);
+        const candidates = takes.flatMap(take => {
+            // Keep a complete grounded answer when the take tails off into
+            // speculation, or starts by addressing the player with a compliment.
+            const sentences = take.split(/(?<=[.!?])\s+/u);
+            return [sentences.slice(0,2).join(' '), sentences.slice(-2).join(' '),
+                ...sentences, ...take.split(/;\s+/u).slice(1), take.split(/(?:, | — |—)(?:but |and |so )?(?:I |I['’]ll |it['’]s )?(?:still|intend|already|kept thinking)\b/iu)[0]
+                    .replace(/([^.!?])$/u,'$1.')];
+        });
+        const askingWhy = /\bwhy did you (?:want|need)\b/iu.test(input);
+        const reasons = [];
+        const plausible = candidates.filter(line => {
+            const answer = line.toLowerCase();
+            const words = new Set(answer.match(/[\p{L}]+/gu));
+            const matches = keywords.filter(word => words.has(word));
+            if (!matches.length || matches.length < 2 && !answer.includes(noun)
+                && !/\b(?:it|that|one)\b/iu.test(line)) return false;
+            if (/\b(?:you|your|yours|still|sitting there|right now|now on|you['’]ve|intend to put|will put|going to put)\b/iu.test(line)) return false;
+            if (/\b(?:called|rang|phoned|signed(?! off\b)|sealed|approved|paid for|sent|pitched|used|lit|saved|managed|kept|stayed|handed|gave|finished|delivered|already|still there|got it done|you took)\b/iu.test(line)) return false;
+            // Keep a complete answer to a motive question even if the speaker
+            // doesn't recount the dispute. Never infer custody from wanting it.
+            if (askingWhy && matches.length >= 2 && /^[^.!?]*[.!?]?$/u.test(line)
+                && /^(?:I(?:['’]ve)? (?:want(?:ed)?|need(?:ed)?|meant|hoped|was hoping|gotta)|(?:need(?:ed)?|wanted) (?:it|to|the)|to \p{L}+)\b/iu.test(line)
+                && !/\b(?:but|and|then|now|they|he|she|we|won|lost|first|took|got|grabbed|put|placed|left|owned|stood|argu\w*|disagree\w*)\b/iu.test(line))
+                reasons.push(line);
+            if (exchange.startsWith('We')) {
+                if (/\b(?:stood aside|stepped (?:back|aside)|backed off|yielded|gave way|let (?:me|them|him|her) go|didn['’]t argue|no argument)\b/iu.test(line)) return false;
+                return /\b(?:argu\w*|row|fight|fought|disagree\w*|tussl\w*|quarrel\w*|disput\w*|clashed|butted heads|words|wouldn['’]t budge|object\w*|contested|both wanted|had a (?:real )?go at it)\b/iu.test(line);
+            }
+            return exchange.startsWith('They') ? /\b(?:let me|my turn|stood aside|stepped (?:back|aside)|gave way|I (?:got|went) first|backed off|yielded)\b/iu.test(line)
+                : /\b(?:I (?:let|stepped|stood|backed|yielded)|their turn|they (?:got|went) first)\b/iu.test(line);
+        });
+        return plausible[0] || reasons[0] || memoryLine;
+    }
     if (role.displayedByPlayer && !role.objectMemory) {
         // A visible crack establishes nothing about who caused it or when.
         // Keep a character's judgement even if a take invents a backstory.
@@ -208,6 +253,10 @@ function dialogueLine(reply, person, input, language) {
             const item = role.displayedByPlayer.name.toLowerCase();
             for (const take of takes) {
                 const sentence = take.split(/(?<=[.!?])\s+|[—;]/u)[0].trim();
+                if (/^not for (?:this|that|it)[.!]?$/iu.test(sentence)) return sentence;
+                const flaw = /^not for (?:a |an )?([\p{L}-]+)(?: like that)?[.!]?$/iu.exec(sentence);
+                if (flaw && ['hairline','crack','chip','scratch','dent'].includes(flaw[1].toLowerCase())
+                    && role.displayedByPlayer.detail?.toLowerCase().includes(flaw[1].toLowerCase())) return sentence;
                 const verdict = sentence.split(/\s+(?:for|because|since|when|if|unless|but|that was)\s+/iu)[0].trim();
                 if (/^(?:no(?:pe)?\b[,.!]?\s*)?(?:no (?:charge|debt)|nothing|that['’]s nothing|you (?:don['’]t|do not) owe (?:me|us)(?: (?:anything|a thing))?|you owe (?:me )?nothing|we['’]re (?:even|square)|keep your money|i['’]m not charging you|you['’]re (?:fine|good))[.!]?$/iu.test(verdict)) {
                     const subject = sentence.slice(verdict.length).toLowerCase().replace(/^ for (?:the )?/u, '').replace(/[.!]$/u, '');
@@ -297,7 +346,7 @@ function chooseLine(reply, person, input, language, role) {
     const witnessedPlacement = role.nearby?.length === 1 ? role.nearby[0].witnessedPlacement : undefined;
     const evidence = [role.introductionName, role.name, role.description, role.activity, input,
         ...(role.nearby || []).flatMap(item => [item.name, item.position, item.state]),
-        ...role.knowledge.map(k => k.text), ...role.topics.map(t => t.reply)].filter(Boolean).join(' ').toLowerCase();
+        ...(role.socialMemory?.facts || []), ...role.knowledge.map(k => k.text), ...role.topics.map(t => t.reply)].filter(Boolean).join(' ').toLowerCase();
     const evidenceWords = new Set(evidence.match(/[\p{L}\p{N}]+/gu));
     const basis = spoken(reply.basis).toLowerCase().match(/\p{L}{4,}/gu)?.filter(word => evidenceWords.has(word)) || [];
     function risk(quote) {
@@ -368,7 +417,28 @@ function matchesPosition(prose, focus) {
     if (!position) return !/\b(?:rests?|sits?|lies?|stands?) (?:on|under|inside|at|beside)\b/u.test(lower);
     const [relation, ...target] = position.split(' ');
     const spot = target.join(' ').replace(/^the /u, '');
-    return lower.includes(relation + ' ' + spot) || lower.includes(relation + ' the ' + spot);
+    const words = lower.replace(/\bonto\b/gu,'on').replace(/\binto\b/gu,'in')
+        .replace(/[^\p{L}\p{N}'’\-]+/gu,' ');
+    const targetWords = spot.replace(/[^\p{L}\p{N}'’\-]+/gu,' ').trim();
+    return ['','the ','a ','an '].some(article => (' ' + words + ' ').includes(' ' + relation + ' ' + article + targetWords + ' '));
+}
+
+// An optional impression must agree with the end of a witnessed transfer.
+// At pickup there is no evidence here for the old surface. A placement
+// exposes the real spatial relation, including containers and undersides.
+function matchesHandling(prose, handling) {
+    const lower = prose.toLowerCase();
+    const noun = handling.item.toLowerCase().split(/\s+/u).at(-1);
+    if (!lower.includes(noun)) return false;
+    if (handling.action === 'pickup') {
+        // "Under the handle" can be a recorded flaw on the cup. Distinguish
+        // that detail from an invented origin such as "from the counter".
+        const detail = String(handling.detail || '').toLowerCase();
+        const relation = /\b(?:from|off|out of|on|under|onto|beside|inside|into|back to)\s+(?:(?:an?|the|its|their)\s+)?[\p{L}-]+/giu;
+        return !/\b(?:sets? down|puts? down|drops?|leaves?)\b/iu.test(prose)
+            && !(lower.match(relation) || []).some(phrase => !detail.includes(phrase));
+    }
+    return !handling.position || matchesPosition(prose,handling);
 }
 
 function roomRequest(model, language, input, world, session, view, facts, action = '') {
@@ -400,6 +470,8 @@ function roomRequest(model, language, input, world, session, view, facts, action
             // shelves and another person's possessions are not that place.
             evidence.people = [];
             evidence.objects = evidence.objects.filter(item => item.name === evidence.focus?.name);
+            if (action === 'place' && evidence.focus && evidence.objects.length === 1)
+                evidence.focus.position = evidence.objects[0].position;
             evidence.fixtures = [];
             evidence.scene = '';
             evidence.avoidRepeating = [];
@@ -430,7 +502,9 @@ function roomRequest(model, language, input, world, session, view, facts, action
         }
     }
     const craft = evidence.handling
-        ? 'Describe only the witnessed transfer in one sentence. Identify the actor by the supplied label. At pickup, the item ends in their hands. At placement, it ends on the given support. Use one listed detail. Do not explain its history or add new lighting. No extra gestures, prop, sound, dialogue or explanation.'
+        ? 'Describe only the witnessed transfer in one sentence. Identify the actor by the supplied label. For a pickup, describe the object already in their hands. Omit the starting point. For placement, use the supplied position and exact spatial relation. Use one listed detail. Do not explain its history or add new lighting. No extra gestures, prop, sound, dialogue or explanation.'
+        : action === 'place' && evidence.focus?.position
+        ? 'Show the object at rest in one sentence. Name the object and its exact position from focus. Use one listed detail. Omit the person who placed it, movement, backstory and any other surface.'
         : evidence.focus && (action === 'look' || action === 'travel')
         ? 'Zoom in on focus. Name the object and its supplied position in ordinary prose. Use only its listed material, detail and surroundings. If position is blank, leave its support unspecified. A single sentence is enough. No other people, sounds, props, signs, damage, additions or invented history. Keep the object still.'
         : action && action !== 'look'
@@ -460,7 +534,7 @@ function observation(raw, world, view, fallback = view.description) {
     return pov.redactNarration(world, view, kept || fallback);
 }
 
-const api = Object.freeze({ isWritingNote, quietLook, quietCraft, sensoryRequest, roomRequest, matchesPosition, observation, style, voice, direction, sceneCraft, speechCraft, speaker, conversation, addressedQuestion, listeners, dialogueLine, dialogueDraft, displayReply });
+const api = Object.freeze({ isWritingNote, quietLook, quietCraft, sensoryRequest, roomRequest, matchesPosition, matchesHandling, observation, style, voice, direction, sceneCraft, speechCraft, speaker, conversation, addressedQuestion, listeners, dialogueLine, dialogueDraft, displayReply });
 root.HordeWorldNarration = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

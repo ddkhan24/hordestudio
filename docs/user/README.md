@@ -15,6 +15,7 @@ Start with [Installation and first run](01-installation.md), then [Navigation an
 - [World Editor](07-world-editor.md)
 - [World Architect and AI Builder](08-world-architect.md)
 - [World gameplay and simulation](09-world-gameplay.md)
+  - [NPC relationships, favors and competing goals](world-social-life.md)
   - [Linnet Reach walkthrough and both endings](world-linnet-reach.md)
 - [Virtual Humans Studio](10-virtual-humans-studio.md)
 - [Virtual Humans 2](11-virtual-humans-2.md)

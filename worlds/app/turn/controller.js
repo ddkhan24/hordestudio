@@ -31,8 +31,9 @@ async function narrateRoomAction(world, session, action, result, signal, lastDes
             : item.reachable && item.roomId === session.playerLocation)) {
             const entity = view.entities.find(e => e.id === item.id);
             facts.handling = { actor: actor.name, action: transfer.action, item: item.name,
-                detail: entity.properties?.visibleDescription,
-                support: item.anchorId && view.entities.find(e => e.id === item.anchorId)?.name };
+                detail: entity.playerDescription || entity.properties?.visibleDescription,
+                position: transfer.action === 'place' && facts.room
+                    ? HordeWorldSceneControls.placement(entity, facts.room, session) : '' };
         }
     }
     if (lastDescription) facts.previous.push(lastDescription);
@@ -65,8 +66,11 @@ async function narrateRoomAction(world, session, action, result, signal, lastDes
     if (!response.ok || signal.aborted || !choice || choice.finish_reason === 'length' || choice.message?.tool_calls) return '';
     const raw = ports.scrubNarrativeArtifacts(HordeWorldModelClient.contentText(choice.message?.content));
     const prose = HordeWorldNarration.observation(raw.replace(/\*([^*\n]+)\*/gu, '$1'), view, scene, '');
-    if (focus && ['look', 'travel'].includes(action.kind) && ports.worldOutputLanguage(world) === 'en'
-        && !HordeWorldNarration.matchesPosition(prose, focus)) return '';
+    if (ports.worldOutputLanguage(world) === 'en') {
+        if (facts.handling && !HordeWorldNarration.matchesHandling(prose, facts.handling)) return '';
+        if (focus && ['look', 'travel', 'place'].includes(action.kind)
+            && !HordeWorldNarration.matchesPosition(prose, focus)) return '';
+    }
     return prose.length >= 12 && prose.length <= 680 && !result.includes(prose)
         && prose !== lastDescription && !scene.people.some(person => person.description === prose) ? prose : '';
 }
@@ -384,8 +388,22 @@ async function executeWorldTurn(commandOrReroll = null) {
                 headers: { ...(0, __hordeExtractPorts_____.authHeaders)(), 'Content-Type': 'application/json',
                     ...(0, __hordeExtractPorts_____.attributionHeaders)() } });
             if (!result.response.ok) throw HordeWorldModelClient.responseError(result.response, result.data);
-            return HordeWorldTurnContext.dialogueParagraphs(HordeWorldModelClient.structuredCompletion(result.data),
-                people, input, (0, __hordeExtractPorts_____.worldOutputLanguage)(world));
+            const language = (0, __hordeExtractPorts_____.worldOutputLanguage)(world);
+            const backed = people.length === 1 && language === 'en' && people[0].socialMemory?.memoryLine;
+            if (backed && result.data?.choices?.[0]?.finish_reason === 'length') {
+                turnCallAudit.socialRecall = 'truncated';
+                return HordeWorldTurnContext.dialogueParagraphs({ replies: [{ npc_id: people[0].id,
+                    quote: backed }] }, people, input, language);
+            }
+            const data = HordeWorldModelClient.structuredCompletion(result.data);
+            const paragraphs = HordeWorldTurnContext.dialogueParagraphs(data, people, input, language);
+            if (backed && paragraphs.length) {
+                const said = paragraphs[0].speech?.[0]?.quote;
+                const original = data.replies[0];
+                turnCallAudit.socialRecall = said === backed && ![original.quote,original.spare].includes(said)
+                    ? 'memory' : 'model';
+            }
+            return paragraphs;
         } catch (error) {
             if (controller.signal.aborted) throw error;
             turnCallAudit[kind + 'Error'] = String(error?.message || error).slice(0, 400);
@@ -517,7 +535,8 @@ async function executeWorldTurn(commandOrReroll = null) {
         };
         const simulation = globalThis.HordeRpgSimulation;
         const reading = simulation?.heldReading(view, canonicalSess, input, physical);
-        const localIntent = reading || simulation?.shownQuestion(view, canonicalSess, input);
+        const shown = simulation?.shownQuestion(view, canonicalSess, input);
+        const localIntent = reading || shown || globalThis.HordeNpcSocial?.question(view, canonicalSess, input);
         const body = { model: canonicalWorld.model || (0, __hordeExtractPorts_____.state).globalSettings.defaultModel,
             stream: false, max_tokens: Math.min(2400, Math.max(900, String(input || '').length * 2)), temperature: 0.1,
             response_format: { type: 'json_schema', json_schema: {
@@ -547,7 +566,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             error.code = 'WORLD_INTENT_CONTEXT_LIMIT';
             throw error;
         }
-        if (localIntent) turnCallAudit.intentSource = reading ? 'held_document' : 'held_object_question';
+        if (localIntent) turnCallAudit.intentSource = reading ? 'held_document' : shown ? 'held_object_question' : 'social_question';
         else turnCallAudit.intentInterpretationCalls = (turnCallAudit.intentInterpretationCalls || 0) + 1;
         const failClosed = (reason, stage = 'semantic') => {
             const error = new Error(`World intent ${stage} validation failed: ${reason}. Your input has been preserved.`);
@@ -2095,6 +2114,7 @@ async function executeWorldTurn(commandOrReroll = null) {
     if (isReroll) spokenTo = conversationBeforeTick(sess.history.at(-3));
     if (spokenTo) addressedNpcIds.add(spokenTo.person.id);
     const turnNpcPriority = { deferNpcDepartureIds: addressedNpcIds,
+        travelling: !!turnSnapshot?.session && turnSnapshot.session.playerLocation !== sess.playerLocation,
         fromMinute: turnSnapshot?.session?.worldClock?.absoluteMinutes };
     if (command !== 'init' && !resolvedIntentSafeFallback)
         (0, __hordeExtractPorts_____.syncNPCSchedules)(world, sess, turnNpcPriority);

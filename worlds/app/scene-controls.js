@@ -576,7 +576,7 @@ async function execute(ports, world, session, action) {
         }
         if (minutes || movement) {
             const prior = new Set((session.turnEvents || []).map(event => event.id));
-            ports.runLivingWorldTick(world, session, { fromMinute: before });
+            ports.runLivingWorldTick(world, session, { fromMinute: before, travelling: !!movement });
             ports.syncNPCSchedules(world, session);
             if (!movement && source !== 'engine_sparring') {
                 const notes = root.HordeWorldPlayerView.waitNotes(view, session, prior, o.scene);
@@ -699,6 +699,46 @@ function render(ports, sourceWorld, sourceSession, world, session) {
         const group = row(person.name);
         for (const entry of topics) button(group, 'Ask about ' + entry.topic, topicAction(entry));
         if (spar) button(group, 'Spar with ' + person.name, { kind: 'spar', id: person.id });
+    }
+    if (root.HordeNpcSocial?.enabled(world) && !fighting) {
+        // Offer a question only after a witnessed exchange. The suggestion
+        // contains the player's label and fills the composer without sending.
+        const seen = new Set();
+        const events = (session.turnEvents || []).filter(e => e?.type === 'social'
+            && e.location_id === o.location.id && e.status === 'completed' && e.committed === true
+            && e.witnessed_by?.includes('player')).slice(-6).reverse();
+        for (const event of events) {
+            const item = world.entities.find(n => n.id === event.item && n.type === 'item');
+            if (!item || seen.has(item.id) || !item.name || item.hidden || item.secret || item.visible === false) continue;
+            const people = o.scene.people.filter(person => person.reachable
+                && [event.actor_id,event.target_id].includes(person.id));
+            if (!people.length) continue;
+            seen.add(item.id);
+            const group = row(item.name, event.action === 'contested'
+                ? 'You saw a disagreement over this.' : 'You saw someone step aside.');
+            for (const person of people) {
+                const who = person.knownName || 'the ' + person.name.replace(/^(?:an?|the) /iu,'')
+                    .replace(/^./u,c => c.toLowerCase());
+                const prompt = 'I ask ' + who + ', “Why did you want the ' + item.name + '?”';
+                if (root.HordeRpgSimulation?.addressee(world,session,prompt)?.id !== person.id) continue;
+                const ask = document.createElement('button');
+                ask.type = 'button';
+                ask.className = 'tool-btn';
+                ask.textContent = 'Ask ' + who;
+                ask.classList.add('world-social-question');
+                ask.title = 'Draft a question about ' + item.name;
+                ask.disabled = !canAct;
+                ask.onclick = () => {
+                    const input = document.getElementById('world-user-input');
+                    if (!input.value.trim()) {
+                        input.value = prompt;
+                        input.dispatchEvent(new Event('input',{ bubbles:true }));
+                    }
+                    input.focus();
+                };
+                group.append(ask);
+            }
+        }
     }
     if (o.held.length) {
         const group = row('Place a carried item');

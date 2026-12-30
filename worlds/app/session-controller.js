@@ -609,6 +609,8 @@ function openNpcDossier(npcId, { director = false } = {}) {
     const goalAutonomy = ['paused', 'low', 'medium', 'high'].includes(entState.goalAutonomy) ? entState.goalAutonomy : 'medium';
     const relationships = Object.entries(sess.npcRelationships || {}).filter(([key]) => key.split('|').includes(npc.id));
 
+    const socialNotes = globalThis.HordeNpcSocial?.notes(world, sess, npc.id,
+        id => world.entities.find(row => row.id === id)?.name || 'someone') || [];
     title.textContent = `${npc.name} · Director`;
     content.innerHTML = `
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
@@ -621,6 +623,8 @@ function openNpcDossier(npcId, { director = false } = {}) {
         ${npc.description ? `<p style="font-size:0.85rem; color:var(--text-2); margin-bottom:12px;">${(0, __hordeExtractPorts__.escapeHTML)(npc.description)}</p>` : ''}
         <details class="world-director-details">
             <summary>Director notes & controls <span>May reveal private motives and engine state</span></summary>
+            ${socialNotes.length ? '<h4>Social plans and memories</h4>' + socialNotes.map(line =>
+                '<p class="world-director-fact">' + (0, __hordeExtractPorts__.escapeHTML)(line) + '</p>').join('') : ''}
             ${entState.relationshipToPlayer ? `<p class="world-director-fact">Relationship to player: ${(0, __hordeExtractPorts__.escapeHTML)(entState.relationshipToPlayer)}</p>` : ''}
             ${entState.currentActivity ? `<p class="world-director-fact">Current activity: ${(0, __hordeExtractPorts__.escapeHTML)(entState.currentActivity)}</p>` : ''}
         ${npc.persona ? `<div class="form-section"><label class="form-label">Personality</label><p style="font-size:0.8rem; color:var(--text-2); white-space:pre-wrap;">${(0, __hordeExtractPorts__.escapeHTML)(npc.persona)}</p></div>` : ''}

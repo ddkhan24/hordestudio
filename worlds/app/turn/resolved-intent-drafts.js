@@ -522,6 +522,7 @@ function buildWorldResolvedIntentDraft(world, session, input, rawIntent, bound =
 function worldResolvedIntentPeople(world, beforeSession, afterSession, input, excludedMessageId = null) {
     const scene = globalThis.HordeWorldPlayerView?.scene(world, afterSession);
     const byId = new Map(scene?.people.map(person => [person.id, person]));
+    const socialLabels = globalThis.HordeNpcSocial?.publicLabels(scene);
     const controls = globalThis.HordeWorldSceneControls;
     const nearby = scene && controls?.visibleObjects?.((0, __hordeExtractPorts__.worldForSession)(world, afterSession), afterSession, scene, input);
     const physical = globalThis.HordeRpgSimulation;
@@ -544,7 +545,9 @@ function worldResolvedIntentPeople(world, beforeSession, afterSession, input, ex
                 npcState.goalSteps?.[npcState.goalStepIndex || 0]].filter(Boolean).join(' ');
             const sees = globalThis.HordeWorldPerception?.canSeeHere(world, afterSession, npc);
             const memory = physical?.objectMemory(world, afterSession, npc, input, index);
+            const socialMemory = globalThis.HordeNpcSocial?.recollection(world, afterSession, npc, input, socialLabels);
             return { id: npc.id, name: perceived?.name || npc.name,
+                ...(socialMemory ? { socialMemory } : {}),
                 ...(sees && displayed ? { displayedByPlayer: { name: displayed.name, detail: displayed.detail } } : {}),
                 ...(memory ? { objectMemory: memory } : {}),
                 ...(nearby?.length && sees

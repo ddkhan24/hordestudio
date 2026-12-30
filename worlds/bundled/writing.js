@@ -62,6 +62,8 @@ const notes = {
     },
     cedar_station: {
         style: 'Close, quiet sound design. Attend to distance, interruption and materials the player can actually hear or touch. Leave unexplained sounds unexplained.',
+        cs_otis: 'Short questions. Count the work a risk creates. A dry punchline if anybody mistakes care for fuss.',
+        cs_ren: 'Repeat a single word when annoyed. Weigh the cost to the people waiting at the far end.',
         cs_samira: 'A working sound engineer. Clips a sentence to keep an ear free. Dry when somebody mishandles gear. If asked about sound, give a small listening test instead of a lecture. Leave unexplained sounds open.'
     },
     linnet_reach: {
@@ -70,6 +72,7 @@ const notes = {
         lr_ivo: 'Careful with procedural verbs. When something matters, translates them into plain consequences.',
         lr_tessa: 'Asks what actually failed. Amused by the distance between a theory and a working repair.',
         lr_jun: 'Offers a small practical kindness while talking around anything embarrassing.',
+        lr_nell: 'Think in distances and directions. Quick, practical, impatient with explanations that leave a job undone.',
         lr_lena: 'Checks directions and vantage points. Will correct an impressive story with a small physical fact.',
         lr_ada: 'Soft, neighborly, specific about who bears a cost. Drops the softening words when people become numbers.',
         lr_sil: 'Thinks in river directions. Short, concrete, literal even when invited to speculate.'

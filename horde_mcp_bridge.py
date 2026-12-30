@@ -416,6 +416,8 @@ STATIC_FILES = {
     "/worlds/dynamic-object-discovery.js": ("worlds/dynamic-object-discovery.js", "text/javascript"),
     "/worlds/contextual-object-resolution.js": ("worlds/contextual-object-resolution.js", "text/javascript"),
     "/worlds/rpg-simulation.js": ("worlds/rpg-simulation.js", "text/javascript"),
+    "/worlds/bundled/social.js": ("worlds/bundled/social.js", "text/javascript"),
+    "/worlds/npc-social.js": ("worlds/npc-social.js", "text/javascript"),
     "/worlds/linked-world-actions.js": ("worlds/linked-world-actions.js", "text/javascript"),
     "/worlds/perception.js": ("worlds/perception.js", "text/javascript"),
     "/worlds/npc-goal-actions.js": ("worlds/npc-goal-actions.js", "text/javascript"),

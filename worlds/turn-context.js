@@ -402,13 +402,15 @@ function dialogueRequest(model, language, playerInput, location, people, directi
                     spare: { type: 'string', maxLength: 250 },
                     beat: { type: 'string', maxLength: 180 }
                 } } } } };
-    return { model, stream: false, max_tokens: Math.min(1800, 650 + people.length * 180), temperature: 0.66,
+    const social = people.length === 1 && people[0].socialMemory;
+    const request = { model, stream: false, max_tokens: Math.min(1800, 650 + people.length * 180), temperature: 0.66,
         response_format: { type: 'json_schema', json_schema: { name: 'world_dialogue_reply_v1', schema } },
         messages: [{ role: 'system', content: `Write brief, distinct in-character replies to the player’s latest words. ${language}
 Return one JSON object {"replies":[{"npc_id":"supplied ID","basis":"copy one relevant fact exactly or leave empty","quote":"only the words spoken","spare":"a tighter alternative line","beat":""}]}. One reply per person. No markup, quoted stage directions or extra quotation marks. The UI supplies the speaker.
 ${HordeWorldNarration.speechCraft}
 Nearby is visible now. If given answerPosition, lead with that exact position in both takes, with no other landmark. Knowledge is past, oldest first. When witnessedPlacement is true, you saw the player put it there. When false, point it out but admit you missed the placement. Seeing a pickup does not prove a later placement. If sawPlacement is supplied answer that yes/no question in at most six words. No excuses for what you missed.
 displayedByPlayer is the item the player is showing you right now. It stays in their hand. Answer directly with a decision or opinion. Give no history, age, origin, previous owner or cause of damage. Do not assume purchases, orders, prices, or anything owed. If asked about payment without evidence of a sale, answer in a single short sentence in each take. Leave out the reason. In spare, answer the question in six words or fewer without giving a reason. objectMemory belongs to you. If holding, you have it. If lastPlaced, tell them exactly where YOU left it, naming both the support and place in both takes. You cannot see whether it is still there.
+socialMemory.facts are your own experiences in time order. For a question about one, answer from those facts in your own voice. Use the object name and your own reason in both takes. Keep an argument distinct from a handover. You can say who stepped aside, but never guess who ended up with something. Keep other people's names private. Let your stance color the line without stating a score. Never invent a debt, a promise or the other person's purpose.
 Conversation tells you what was said. Your last claim is never proof of itself. When asked how you know, use only a personal observation from knowledge, a visible detail from nearby or an explicit fact from topics. If there is none, walk the claim back in your own voice. Do not invent who read, handled, saw or signed a document.
 Read playerInput as the latest line. Respond as the speaker in first person. In conversation, self is you and player is the person addressing you. First copy a short phrase from the evidence into basis. Use it as the ONLY concrete premise of the line. A my_action is something I did myself. Anything I was told is hearsay. If challenged, account for the last thing I actually said. Was it a guess, personal experience or something I heard? Admit the difference. No invented incident to prove a point.
 For an open question, volunteer one preference or practical judgment about something right here. Put the personality in the phrasing, the price of an answer, or the part that goes unsaid. Keep the facts small. No extra witnesses, names, numbers, dates, evidence, customers, transactions or events. No new actions by the player. Use direction, persona and voice as private acting notes. Topics are the speaker’s own lines and may be paraphrased when relevant.
@@ -416,6 +418,19 @@ Give a second take in spare. Express the same answer in the speaker’s voice us
 When introductionName is given, introduce yourself naturally with that name (in English, start with “I’m”). Otherwise keep your name private. Leave beat empty by default. When the delivery changes the meaning, beat may contain one short, visible or audible detail of the voice or facial expression, in third person present. No names, thoughts, prop handling or gestures with objects.` },
         { role: 'user', content: JSON.stringify({ playerInput, location, direction,
             people: people.map(person => HordeWorldNarration.speaker(person, playerInput)) }) }] };
+    if (social) {
+        // A compact request keeps the model on this speaker's experience and
+        // leaves reasoning models enough room to finish their structured line.
+        const person = HordeWorldNarration.speaker(people[0], playerInput);
+        const { id, voice, persona, socialMemory, conversation } = person;
+        const { memoryLine, ...evidence } = socialMemory;
+        request.messages = [{ role: 'system', content: `Write brief, distinct in-character dialogue. ${language}
+One JSON object {"replies":[{"npc_id":"given id","basis":"one fact","quote":"your spoken reply","spare":"shorter reply","beat":""}]}.
+Return exactly ONE array entry for the supplied speaker. The player is a bystander. The other participant is a third person, never the player. Use they or them. Show some character. Use contractions and a personal turn of phrase. Avoid repeating the evidence word for word. Do not address the player as the participant. Answer in first person. Use socialMemory only. Let voice and stance shape the phrasing. Use only the supplied public label in about if asked who. Never guess someone's name. For questions about favors use iOweAFavor and theyOweMeAFavor for the current balance. Speak only of the other person in these facts. Omit thoughts of others and stage directions. One or two sentences. If observedOnly is true, you watched two other people argue. In that case state just what you saw them arguing over, including the object, in a single sentence. Avoid guessing their reasons or who won. If given an item, mention it and what you WANTED it for. Tell them whether you argued or who stood aside. In both takes, keep intentions in the future or conditional. Keep any confirmed past action in the past. Answer about the social exchange. Avoid predictions or plans for the object. Do not add a result, a previous incident or a current position. A concession alone proves no transfer. Use the same facts in both takes.` },
+        { role: 'user', content: JSON.stringify({ playerInput, people: [{ id, voice: voice || persona?.slice(0,220),
+            socialMemory: evidence, conversation: conversation?.slice(-2) }] }) }];
+    }
+    return request;
 }
 
 function dialogueBeat(value, person, language) {
@@ -435,7 +450,12 @@ function dialogueParagraphs(data, people, input, language) {
     const replies = Array.isArray(data?.replies) ? data.replies : [];
     return people.flatMap(person => {
         const matches = replies.filter(item => item?.npc_id === person.id);
-        if (matches.length !== 1 || typeof matches[0].quote !== 'string') return [];
+        // Some providers return a second take as another array entry.
+        // In a single, evidence-bound recollection, ignore duplicate takes
+        // by that speaker. An unexpected identity still invalidates it.
+        const repeated = person.socialMemory?.memoryLine && people.length === 1;
+        if (repeated && matches.length !== replies.length) return [];
+        if ((!repeated && matches.length !== 1) || typeof matches[0]?.quote !== 'string') return [];
         const line = root.HordeWorldNarration?.dialogueLine(matches[0], person, input, language) ?? matches[0].quote.trim();
         let quote = line.replace(/^(?:“(.+)”|"(.+)"|„(.+)“|«(.+)»)$/u, '$1$2$3$4').trim();
         if (!quote || quote.length > 500 || input.includes(quote) || root.HordeWorldNarration?.isWritingNote(quote)

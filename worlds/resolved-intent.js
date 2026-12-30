@@ -246,6 +246,11 @@ function normalizeProposal(proposal, context = {}) {
         originalIndexes.set(next, originalIndex);
         if (next.kind === 'travel' && !next.destination_id && id(step.target_id))
             next.destination_id = step.target_id;
+        // A follow-up observation can refer to the scene as a whole.
+        // Gemma sometimes emits an empty string for this optional field.
+        // Action targets and nonempty references still pass normal validation.
+        if (next.kind === 'observation' && typeof next.target_id === 'string' && !next.target_id.trim())
+            delete next.target_id;
         // Some providers use the NPC list field for one observed object.
         // Only a registered non-person is eligible for this conversion.
         if (next.kind === 'observation' && !next.target_id && Array.isArray(next.target_ids)

@@ -228,6 +228,7 @@ function runLivingWorldTick(world, sess, options = {}) {
     const turn = Math.max(1, parseInt(sess.turnCount) || 1);
     const time = (0, __hordeExtractPorts_.getWorldTimeData)(world, sess);
     const rpg = globalThis.HordeRpgSimulation;
+    const social = modules.relationships && globalThis.HordeNpcSocial?.enabled(world) ? globalThis.HordeNpcSocial : null;
     const population = (0, __hordeExtractPorts_.sessionNpcs)(world, sess);
     const residents = world.actionRules?.residents && rpg
         ? population.filter(npc => rpg.profile(world, npc.id)) : [];
@@ -364,6 +365,7 @@ function runLivingWorldTick(world, sess, options = {}) {
     const advanceNpcGoals = (simulationMinute, simulationStep, intervalStart) => {
         if (simulateNeeds) tickNpcVitals(world, sess, residents, simulationMinute);
         const npcIndex = (0, __hordeExtractPorts_.buildNpcLocationIndex)(world, sess);
+        const spent = new Set();
         const advanceNpc = (npc, view) => {
         const entState = sess.entityStates?.[npc.id];
         if (!entState || !(0, __hordeExtractPorts_.isNpcActive)(entState)) return;
@@ -420,6 +422,24 @@ function runLivingWorldTick(world, sess, options = {}) {
                 view, from, to, { npcId: npc.id, session: sess });
             const step = rpg.advance(view, sess, npc, simulationMinute, path, modules.inventory !== false);
             return executeStep(step, 0, false, true);
+        }
+        if (arrival?.socialVisit) {
+            if (social && entState.socialLife?.visit && arrival.destinationId && social.available(view, sess, npc))
+                return executeStep(social.walking(npc.id,arrival.destinationId), 0, false, true);
+            return;
+        }
+        if (social && !arrival && entState.socialLife?.plan
+            && !(npc.goalActionSteps?.length && !['completed', 'failed', 'abandoned'].includes(entState.goalStatus))
+            && !options.deferNpcDepartureIds?.has(npc.id)) {
+            const proposal = modules.inventory !== false && social.action(view, sess, npc, simulationMinute);
+            if (proposal) return executeStep(proposal, 0, false, true);
+            const visit = social.visit(view, sess, npc, simulationMinute, (from, to) =>
+                (0, __hordeExtractPorts_.findWorldTravelPath)(view, from, to, { npcId: npc.id, session: sess }));
+            if (visit) return executeStep(visit, 0, false, true);
+            if (social.spendTime(world, sess, npc, simulationMinute)) {
+                spent.add(npc.id);
+                return;
+            }
         }
         if (arrival?.routineStep) return resident ? actRoutine() : undefined;
         if (!arrival && resident && (!entState.goal
@@ -552,7 +572,8 @@ function runLivingWorldTick(world, sess, options = {}) {
                     npc.id, originLocation, destinationId, { explore: step.effect.payload.explore }, startMinute);
                 if (route.ok && route.travelTime > simulationMinute - startMinute) {
                     entState.journey = { originId: originLocation, destinationId, source: 'goal_leg',
-                        ...(routine ? { routineStep: true } : { goal: entState.goal }), path: [originLocation, destinationId], progressIndex: 0,
+                        ...(step.source === 'social_visit' ? { socialVisit: true }
+                            : routine ? { routineStep: true } : { goal: entState.goal }), path: [originLocation, destinationId], progressIndex: 0,
                         legTravelMinutes: [route.travelTime], departureMinute: startMinute,
                         arrivalMinute: startMinute + route.travelTime };
                     entState.lastKnownLocation = originLocation;
@@ -577,6 +598,10 @@ function runLivingWorldTick(world, sess, options = {}) {
                         (0, __hordeExtractPorts_.worldExitLegacySealed)(candidateSession, exit, candidateWorld)
                 });
             if (!result?.ok) {
+                if (step.source === 'social_visit')
+                    return social.stopVisit(entState, simulationMinute, result?.reason || 'route_closed');
+                if (step.source === 'social')
+                    return social.failed(sess, npc.id, simulationMinute, result?.reason || 'action_unavailable');
                 if (routine) {
                     entState.rpgLife.blocked = result?.reason || 'action_unavailable';
                     return;
@@ -610,7 +635,11 @@ function runLivingWorldTick(world, sess, options = {}) {
                         source: 'item_consume' }, npcSimulationDebug(world, sess, 'health', simulationMinute));
             }
             let completion;
-            if (routine) {
+            if (step.source === 'social_visit') {
+                social.reached(state,simulationMinute);
+            } else if (step.source === 'social') {
+                social.committed(world, sess, npc.id, simulationMinute, result.event);
+            } else if (routine) {
                 state.rpgLife.lastEvent = result.event?.id;
                 state.rpgLife.minute = simulationMinute;
                 state.rpgLife.blocked = '';
@@ -833,6 +862,11 @@ function runLivingWorldTick(world, sess, options = {}) {
                     const listener = sess.entityStates?.[option.effect.payload.recipient_id];
                     const source = sess.entityStates?.[speakerId]?.observations?.find(item =>
                         item.id === option.effect.payload.observation_id);
+                    if (social) {
+                        const peer = conversationSpeakers.get(option.effect.payload.recipient_id);
+                        if (!peer || !social.allowedToShare(sess,speakerId,peer.id)
+                            || !social.available(world,sess,speaker) || !social.available(world,sess,peer)) continue;
+                    }
                     if (!source || (listener?.observations || []).some(item =>
                         item.originObservationId === (source.originObservationId || source.id)
                         || item.sourceObservationId === source.id || item.id === source.id)) continue;
@@ -886,6 +920,9 @@ function runLivingWorldTick(world, sess, options = {}) {
                 if (delivered) break;
             }
         }
+        social?.tick(world, sess, simulationMinute, [...conversationSpeakers.values()],
+            { spent, inventory: modules.inventory !== false,
+                playerPresent: !options.travelling || simulationMinute === time.currentTotalMinutes });
     };
     // A handoff in a busy district can take several distinct actions during
     // one short wait. Bound the extra work for overnight jumps and keep the
@@ -896,7 +933,7 @@ function runLivingWorldTick(world, sess, options = {}) {
     const targetNpcMinute = time.currentTotalMinutes;
     if (targetNpcMinute > previousNpcMinute) {
         const savedClock = structuredClone(sess.worldClock);
-        const fineUntil = previousNpcMinute + (residents.length ? 120 : fineSteps ? 10 : 0);
+        const fineUntil = previousNpcMinute + (residents.length ? 120 : fineSteps ? 10 : social && !sess.lastSocialMinute ? 3 : 0);
         const nextMinute = minute => Math.min(targetNpcMinute, minute + (minute < fineUntil ? 1 : 10));
         const firstMinute = previousNpcMinute > 0 || residents.length && options.fromMinute === 0 ? nextMinute(previousNpcMinute) : targetNpcMinute;
         let intervalStart = previousNpcMinute || (options.fromMinute === 0 ? 0 : Math.max(0,
@@ -921,8 +958,9 @@ function runLivingWorldTick(world, sess, options = {}) {
     // overwritten — drift only owns relationships it created (autoManaged).
     // Rooms containing the player are skipped: on-screen bonds are played out,
     // not simulated.
-    let relationshipCount = 0;
-    if (!clockCatchUpOnly && modules.relationships) {
+    let relationshipCount = social ? Object.values(sess.npcRelationships || {})
+        .filter(row => row.lastChangedTurn === turn).length : 0;
+    if (!clockCatchUpOnly && modules.relationships && !social) {
         npcIndex.forEach((npcIds, locationId) => {
             if (npcIds.length < 2 || locationId === sess.playerLocation) return;
             for (let a = 0; a < npcIds.length - 1; a++) {
@@ -1016,7 +1054,8 @@ function runLivingWorldTick(world, sess, options = {}) {
     // A catch-up pass only adds events; it must not erase the turn's tallies.
     Object.assign(sess.livingWorldActivity, clockCatchUpOnly ? {
         turn,
-        events: (sess.livingWorldActivity.events || 0) + eventCount
+        events: (sess.livingWorldActivity.events || 0) + eventCount,
+        ...(social ? { relationships: relationshipCount } : {})
     } : {
         turn,
         events: eventCount,
@@ -1119,7 +1158,7 @@ function getLivingWorldPrompt(world, sess, presentNPCs = []) {
         }
     }
     const presentIds = new Set(presentNPCs.map(npc => npc.id));
-    const relevantRelationships = (modules.relationships ? Object.entries(sess.npcRelationships) : []).filter(([key]) =>
+    const relevantRelationships = (modules.relationships && !globalThis.HordeNpcSocial?.enabled(world) ? Object.entries(sess.npcRelationships) : []).filter(([key]) =>
         key.split('|').some(id => presentIds.has(id))).slice(0, 8);
     if (relevantRelationships.length) {
         lines.push(`Relevant NPC relationships: ${relevantRelationships.map(([key, rel]) => {

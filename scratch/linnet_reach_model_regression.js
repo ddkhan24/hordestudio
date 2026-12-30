@@ -19,6 +19,16 @@ const settings = { kind: 'resolvedIntent', provider: 'openrouter',
 const flash = { model: 'deepseek/deepseek-v4-flash', max_tokens: 900 };
 const aion = { model: 'aion-labs/aion-2.0', max_tokens: 900 };
 assert.equal(worldRequestSettings(flash, settings).reasoning.effort, 'none');
+for (const suffix of ['', '-1017', '-1214', ':nitro']) {
+    const v41 = { model: 'deepseek/deepseek-v4.1-flash' + suffix, max_tokens: 830 };
+    assert.equal(worldRequestSettings(v41, { ...settings, kind:'dialogueReply' }).reasoning.effort,'none');
+    assert.equal(worldRequestSettings(v41, { ...settings, provider:'custom' }),v41);
+    assert.equal(worldRequestSettings(v41, { ...settings, reasoning:true, kind:'main' }),v41);
+    const explicit = { ...v41, reasoning: { effort: 'high' } };
+    assert.equal(worldRequestSettings(explicit, settings),explicit);
+}
+const pro = { model:'deepseek/deepseek-v4.1-pro', max_tokens:830 };
+assert.equal(worldRequestSettings(pro, settings),pro);
 assert.equal(worldRequestSettings(aion, settings).reasoning.effort, 'minimal');
 assert.equal(worldRequestSettings(aion, settings).max_tokens, 4096);
 assert.equal(worldRequestSettings(aion, { ...settings, outputLimit: 1024 }).max_tokens, 1024);
@@ -133,6 +143,20 @@ assert.doesNotMatch(JSON.stringify(registry.currentInteractables), /envelope|Wit
 session.entityStates.lr_press = { interactableState: 'protected review' };
 assert.match(read('I check the dispatch slot again.'), /sealed receipt.*No second notice/);
 assert.equal(read('I check the press and leave.', [], [{ kind: 'observation' }, walk]), '');
+const follow = 'I check the dispatch slot again. Could a second notice go out?';
+for (const blank of ['', '   ']) {
+    const reread = proposal([
+        { kind:'observation', source_quote:'I check the dispatch slot again.', target_id:'lr_press' },
+        { kind:'observation', source_quote:'Could a second notice go out?', target_id:blank }
+    ], follow);
+    assert.equal(reread.steps[0].target_id,'lr_press');
+    assert(!Object.hasOwn(reread.steps[1],'target_id'));
+    assert.deepEqual(intent.validate(reread,{ input:follow, references }).errors,[]);
+    assert.match(read(follow,[],reread.steps),/sealed receipt.*No second notice/);
+    const open = 'I open it.';
+    const invalid = proposal([{kind:'interaction', operation:'open', target_id:blank, source_quote: open}],open);
+    assert(intent.validate(invalid,{input:open, references}).errors.length);
+}
 const held = [{ id: 'lr_flood_ledger', owner_id: 'player' }];
 assert.match(read('I compare the signed Flood Ledger entries.', held), /signed times do not match/);
 assert.doesNotMatch(read('I compare the signed Flood Ledger entries.', []), /signed times do not match/);

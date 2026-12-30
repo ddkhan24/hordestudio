@@ -100,6 +100,20 @@ for (const action of ['look', 'travel']) {
     assert(!writing.matchesPosition('A card peeks out from under the box.', evidence.focus));
     assert.doesNotMatch(JSON.stringify(evidence), /Rowena|Hidden key|Secret killer/);
 }
+const pickup = { item:'Green Cup', action:'pickup' };
+assert(writing.matchesHandling('The keeper holds the green cup.', pickup));
+const cracked = { ...pickup,detail:'A hairline crack under the handle.' };
+assert(writing.matchesHandling('A keeper holds a green cup with a crack under the handle.',cracked));
+assert(!writing.matchesHandling('The keeper lifts the cup from under the counter.',cracked));
+assert(!writing.matchesHandling('A keeper holds a green cup from the counter with a crack under the handle.',cracked));
+assert(!writing.matchesHandling('The keeper lifts the green cup from the counter.', pickup));
+const placed = { ...pickup, action:'place', position:'on Washstand' };
+assert(writing.matchesHandling('The cup settles onto the washstand.',placed));
+assert(writing.matchesHandling('A green cup sits on a washstand.',placed));
+assert(!writing.matchesHandling('A cup lies on the washstand shelf.',{...placed,position:'under Washstand'}));
+assert(!writing.matchesHandling('A cup sits on the washstandish box.',placed));
+assert(!writing.matchesHandling('A cup sits on the shelf.',placed));
+assert(writing.matchesHandling('The cup settles into a tin.',{...placed,position:'in Tin'}));
 const finding = { ...person, nearby: [{ name: 'Blue card', position: 'on the ground', witnessedPlacement: false },
     { name: 'Box' }], conversation: [{ role: 'player', text: 'Where did I put the card?' }] };
 const where = 'Where did I put the card?';

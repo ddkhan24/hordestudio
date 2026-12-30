@@ -10,6 +10,7 @@ assert(knowledge.search('World movement travel locations').some(doc=>doc.ch==='W
 for (const [question, topic] of [
     ['Linnet Reach Flood Ledger', 'linnet-reach'],
     ['Cedar Station room actions', 'cedar-station-room-actions'],
+    ['NPC relationships and favors','world-social-life'],
     ['practice bouts and initiative', 'world-practice-bouts']
 ]) assert.equal(knowledge.search(question)[0]?.pageId, topic, question);
 assert(knowledge.search('global embedding model').some(doc=>doc.id==='control:global-embedding-model'));

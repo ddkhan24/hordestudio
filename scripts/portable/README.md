@@ -8,6 +8,7 @@ Open **User manual** below **Pip** in the sidebar for searchable instructions an
 
 - [Set up a provider](docs/user/01-installation.md) for AI replies. You can try the local controls in a starter World before connecting a model.
 - [Create a character and start a chat](docs/user/03-chat.md). Choose a fresh session when you want a separate conversation.
+- [Try a two-minute NPC playtest](docs/user/world-social-life.md). In Aldenmere, watch two people compete for a ferry token, then try intervening.
 - [Explore the starter Worlds](docs/user/06-worlds.md). Enter Cedar Station to try doors, stairs and objects. In Linnet Reach, start with **Look around**. The [walkthrough](docs/user/world-linnet-reach.md) reveals both endings.
 - [Create a Virtual Human](docs/user/10-virtual-humans-studio.md) and [start a life](docs/user/11-virtual-humans-2.md). Check the [photo settings](docs/user/12-images-video.md) before enabling image generation.
 

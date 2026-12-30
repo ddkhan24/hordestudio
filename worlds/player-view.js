@@ -431,8 +431,27 @@ function waitNotes(world, session, prior = null, before = null) {
         const npc = entities.get(event.actor_id);
         if (npc?.type !== 'npc' || isConcealed(event)) continue;
         const label = view.names.get(npc.id) || text(npc.playerLabel) || 'Someone';
-        const subject = subjectOf(label);
-        if (event.type === 'movement' && event.from_location_id !== event.to_location_id) {
+        const article = (person, text) => view.names.has(person.id) || /^(?:an?|the|someone)\b/iu.test(text)
+            ? text : 'the ' + text.replace(/^./u,c => c.toLowerCase());
+        const subject = subjectOf(event.type === 'social' ? article(npc,label) : label);
+        if (event.type === 'social' && event.location_id === here && event.witnessed_by?.includes('player')) {
+            const other = entities.get(event.target_id);
+            if (other?.type !== 'npc') continue;
+            const name = view.names.get(other.id) || other.playerLabel || 'someone';
+            const peer = subjectOf(article(other,name));
+            const object = entities.get(event.item)?.name;
+            const line = {
+                contested: object && subject + ' reaches for the ' + object + '. ' + peer + ' objects.',
+                conceded: object && peer + ' steps back, leaving the ' + object + ' within reach.',
+                repaid: object && peer + ' gestures at the ' + object + '. “Your turn.”',
+                offered: peer + ' makes time for a word. ' + subject + ' nods.',
+                invited: subject + ' asks for a minute. ' + peer + ' nods.',
+                helped: peer + ' stops to listen.',
+                returned: peer + ' stops to listen. “I owed you one.”',
+                refused: subject + ' asks for a minute. ' + peer + ' shakes their head.'
+            }[event.action];
+            if (line) lines.push(line);
+        } else if (event.type === 'movement' && event.from_location_id !== event.to_location_id) {
             moved.add(npc.id);
             if (event.from_location_id === here && event.departure_minute == null) lines.push(subject + ' leaves.');
             if (event.to_location_id === here) lines.push(subject + ' arrives.');

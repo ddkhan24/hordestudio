@@ -339,7 +339,7 @@ function worldRequestSettings(body, { provider, kind, reasoning, contextLimit, o
         return { ...body, reasoning: { effort: 'minimal' },
             ...(body.max_tokens > 0 ? { max_tokens: Math.max(body.max_tokens, extra) } : {}) };
     }
-    if (!/^deepseek\/deepseek-v4-flash(?:[-:]|$)/i.test(body.model)) return body;
+    if (!/^deepseek\/deepseek-v4(?:\.1)?-flash(?:[-:]|$)/i.test(body.model)) return body;
     return { ...body, reasoning: { effort: 'none' } };
 }
 

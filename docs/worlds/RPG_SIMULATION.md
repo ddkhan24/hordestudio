@@ -1,5 +1,7 @@
 # Playing and authoring the RPG simulation
 
+See [NPC relationships, competing goals and memory](NPC_SOCIAL_LIFE.md) to test a disagreement, a missed appointment and the effect of a favor.
+
 ## Try the same scene two ways
 
 Start a fresh **Linnet Reach** timeline at Ferry Square at 5 PM. Keep the default one-minute actions. Finish session setup, then send one line at a time. For dialogue, select a working text model. Movement, waiting, handling registered items and checking Object notes work locally.

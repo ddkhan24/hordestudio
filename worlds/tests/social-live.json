@@ -1,0 +1,584 @@
+{
+  "trace": false,
+  "concurrentPairs": 2,
+  "runs": [
+    {
+      "name": "world_vaelora_living_realm",
+      "worldId": "world_vaelora_living_realm",
+      "focus": "vs_lady_mara",
+      "start": "vs_manor",
+      "steps": [
+        "wait 1 minute",
+        "wait 1 minute",
+        "wait 1 minute",
+        "@reload",
+        "I ask @speaker, “Why did you want the Last Waiver Seal?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.vs_lady_mara.memories.0.itemId": "vs_seal_item"
+        },
+        "3": {
+          "placements.vs_seal_item.1": "vs_seal_stand_1",
+          "issues": []
+        },
+        "5": {
+          "speech.1.speaker": "vs_lady_mara",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "5": {
+          "speaker": "vs_lady_mara",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "world_bellwether_2005",
+      "worldId": "world_bellwether_2005",
+      "focus": "bw_resident_1_a",
+      "start": "bw_home_maple_1_1",
+      "steps": [
+        "wait 1 minute",
+        "wait 1 minute",
+        "wait 1 minute",
+        "@reload",
+        "I ask @speaker, “Why did you want the Prepaid Phone Card?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.bw_resident_1_a.memories.0.itemId": "bw_bennett_item"
+        },
+        "3": {
+          "placements.bw_bennett_item.1": "bw_bennett_stand_0",
+          "issues": []
+        },
+        "5": {
+          "speech.1.speaker": "bw_resident_1_a",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "5": {
+          "speaker": "bw_resident_1_a",
+          "excludes": [
+            "you stood aside",
+            "I called the roofer",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "world_aldenmere",
+      "worldId": "world_aldenmere",
+      "focus": "ent_pip",
+      "start": "loc_square",
+      "steps": [
+        "wait 1 minute",
+        "wait 1 minute",
+        "wait 1 minute",
+        "@reload",
+        "I ask @speaker, “Why did you want the Last Ferry Token?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.ent_pip.memories.0.itemId": "ald_pass_item"
+        },
+        "3": {
+          "placements.ald_pass_item.1": "ald_pass_stand_1",
+          "issues": []
+        },
+        "5": {
+          "speech.1.speaker": "ent_pip",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "5": {
+          "speaker": "ent_pip",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "cedar_station",
+      "worldId": "cedar_station",
+      "focus": "cs_otis",
+      "start": "cs_yard",
+      "steps": [
+        "wait 1 minute",
+        "wait 1 minute",
+        "wait 1 minute",
+        "@reload",
+        "I ask @speaker, “Why did you want the Canvas Rain Cover?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.cs_otis.memories.0.itemId": "cs_cover_item"
+        },
+        "3": {
+          "placements.cs_cover_item.1": "cs_cover_stand_0",
+          "issues": []
+        },
+        "5": {
+          "speech.1.speaker": "cs_otis",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "5": {
+          "speaker": "cs_otis",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "linnet_reach",
+      "worldId": "linnet_reach",
+      "focus": "lr_lena",
+      "start": "lr_lamp",
+      "steps": [
+        "wait 1 minute",
+        "wait 1 minute",
+        "wait 1 minute",
+        "@reload",
+        "I ask @speaker, “Why did you want the Spare Oil Flask?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.lr_lena.memories.0.itemId": "lr_spare_item"
+        },
+        "3": {
+          "placements.lr_spare_item.1": "lr_spare_stand_0",
+          "issues": []
+        },
+        "5": {
+          "speech.1.speaker": "lr_lena",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "5": {
+          "speaker": "lr_lena",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "world_policy_panic_bramble_pike",
+      "worldId": "world_policy_panic_bramble_pike",
+      "focus": "npc_connor",
+      "start": "loc_bullpen",
+      "steps": [
+        "wait 1 minute",
+        "wait 1 minute",
+        "wait 1 minute",
+        "@reload",
+        "I ask @speaker, “Why did you want the Projector Booking Card?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.npc_connor.memories.0.itemId": "bp_booking_item"
+        },
+        "3": {
+          "placements.bp_booking_item.1": "bp_booking_stand_1",
+          "issues": []
+        },
+        "5": {
+          "speech.1.speaker": "npc_connor",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "5": {
+          "speaker": "npc_connor",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "other_world_vaelora_living_realm",
+      "worldId": "world_vaelora_living_realm",
+      "focus": "vs_reeve",
+      "start": "vs_manor",
+      "steps": [
+        "wait 1 min",
+        "@reload",
+        "I ask @speaker, “Why did you want the Last Waiver Seal?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.vs_reeve.memories.0.itemId": "vs_seal_item"
+        },
+        "3": {
+          "speech.1.speaker": "vs_reeve",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "3": {
+          "speaker": "vs_reeve",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "other_world_bellwether_2005",
+      "worldId": "world_bellwether_2005",
+      "focus": "bw_resident_1_y",
+      "start": "bw_home_maple_1_1",
+      "steps": [
+        "wait 1 min",
+        "@reload",
+        "I ask @speaker, “Why did you want the Prepaid Phone Card?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.bw_resident_1_y.memories.0.itemId": "bw_bennett_item"
+        },
+        "3": {
+          "speech.1.speaker": "bw_resident_1_y",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "3": {
+          "speaker": "bw_resident_1_y",
+          "excludes": [
+            "you stood aside",
+            "I called the roofer",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "other_world_aldenmere",
+      "worldId": "world_aldenmere",
+      "focus": "ent_quill",
+      "start": "loc_square",
+      "steps": [
+        "wait 1 min",
+        "@reload",
+        "I ask @speaker, “Why did you want the Last Ferry Token?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.ent_quill.memories.0.itemId": "ald_pass_item"
+        },
+        "3": {
+          "speech.1.speaker": "ent_quill",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "3": {
+          "speaker": "ent_quill",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "other_cedar_station",
+      "worldId": "cedar_station",
+      "focus": "cs_ren",
+      "start": "cs_yard",
+      "steps": [
+        "wait 1 min",
+        "@reload",
+        "I ask @speaker, “Why did you want the Canvas Rain Cover?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.cs_ren.memories.0.itemId": "cs_cover_item"
+        },
+        "3": {
+          "speech.1.speaker": "cs_ren",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "3": {
+          "speaker": "cs_ren",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "other_linnet_reach",
+      "worldId": "linnet_reach",
+      "focus": "lr_nell",
+      "start": "lr_lamp",
+      "steps": [
+        "wait 1 min",
+        "@reload",
+        "I ask @speaker, “Why did you want the Spare Oil Flask?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.lr_nell.memories.0.itemId": "lr_spare_item"
+        },
+        "3": {
+          "speech.1.speaker": "lr_nell",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "3": {
+          "speaker": "lr_nell",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "other_world_policy_panic_bramble_pike",
+      "worldId": "world_policy_panic_bramble_pike",
+      "focus": "npc_prudence",
+      "start": "loc_bullpen",
+      "steps": [
+        "wait 1 min",
+        "@reload",
+        "I ask @speaker, “Why did you want the Projector Booking Card?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "issues": [],
+          "social.npc_prudence.memories.0.itemId": "bp_booking_item"
+        },
+        "3": {
+          "speech.1.speaker": "npc_prudence",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "3": {
+          "speaker": "npc_prudence",
+          "excludes": [
+            "you stood aside",
+            "you stepped aside",
+            "you let me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "bellwether_debtor",
+      "worldId": "world_bellwether_2005",
+      "focus": "bw_resident_2_a",
+      "steps": [
+        "wait 1 minute",
+        "wait 1 minute",
+        "@reload",
+        "I ask @speaker, “Do you owe anyone a favor?”",
+        "@reload"
+      ],
+      "expect": {
+        "2": {
+          "social.bw_resident_2_a.memories.1.kind": "helped"
+        },
+        "4": {
+          "speech.1.speaker": "bw_resident_2_a",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "4": {
+          "speaker": "bw_resident_2_a",
+          "excludes": [
+            "I owe you",
+            "you owe me",
+            "you helped me",
+            "they owe me",
+            "owes me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "bellwether_helper",
+      "worldId": "world_bellwether_2005",
+      "focus": "bw_resident_2_y",
+      "steps": [
+        "wait 1 minute",
+        "wait 1 minute",
+        "@reload",
+        "I ask @speaker, “Who owes you a favor?”",
+        "@reload"
+      ],
+      "expect": {
+        "2": {
+          "social.bw_resident_2_y.memories.1.kind": "helped"
+        },
+        "4": {
+          "speech.1.speaker": "bw_resident_2_y",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "4": {
+          "speaker": "bw_resident_2_y",
+          "excludes": [
+            "I owe you",
+            "you owe me",
+            "you helped me",
+            "I owe them",
+            "I owe the"
+          ]
+        }
+      }
+    },
+    {
+      "name": "bullpen_witness",
+      "worldId": "world_policy_panic_bramble_pike",
+      "focus": "npc_eli",
+      "start": "loc_bullpen",
+      "steps": [
+        "wait 1 minute",
+        "wait 1 minute",
+        "wait 1 minute",
+        "@reload",
+        "I ask @speaker, “What did you see happen with the Projector Booking Card?”",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "social.npc_eli.plan.type": "check_in"
+        },
+        "2": {
+          "social.npc_eli.plan.type": "support"
+        },
+        "3": {
+          "social.npc_eli.memories.2.kind": "helped"
+        },
+        "5": {
+          "speech.1.speaker": "npc_eli",
+          "issues": [],
+          "calls.length": 1,
+          "calls.0.status": 200,
+          "calls.0.finish": "stop"
+        }
+      },
+      "dialogue": {
+        "5": {
+          "speaker": "npc_eli",
+          "contains": [
+            "card"
+          ],
+          "excludes": [
+            "reserve figures",
+            "county account",
+            "I wanted",
+            "I took",
+            "I needed",
+            "we argued"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -2,8 +2,8 @@
 (function (__hordeExtractRoot) {
 function create(__hordeExtractPorts) {
 function normalizeWorldRelationship(raw) {
-    const a = String(raw?.a || raw?.from || '').trim().slice(0, 80);
-    const b = String(raw?.b || raw?.to || '').trim().slice(0, 80);
+    const a = String(raw?.a || raw?.from || raw?.sourceNpcId || '').trim().slice(0, 80);
+    const b = String(raw?.b || raw?.to || raw?.targetNpcId || '').trim().slice(0, 80);
     return {
         a, b,
         label: String(raw?.label || '').trim().slice(0, 80),
@@ -1628,6 +1628,8 @@ function spreadWorldKnowledge(world, npcIndex, sess, turn) {
         : Array.from({ length: (0, __hordeExtractPorts.LIVING_GOSSIP_ROOMS) },
             (_, offset) => rooms[(turn * (0, __hordeExtractPorts.LIVING_GOSSIP_ROOMS) + offset) % rooms.length]);
 
+    const social = globalThis.HordeNpcSocial?.enabled(world) && globalThis.HordeNpcSocial;
+    const eligible = social && new Set(world.entities.filter(n => social.available(world,sess,n)).map(n => n.id));
     let spread = 0;
     for (const [locationId, npcIds] of window) {
         for (const item of circulating) {
@@ -1636,7 +1638,10 @@ function spreadWorldKnowledge(world, npcIndex, sess, turn) {
             for (const listenerId of npcIds) {
                 if (knows.has(listenerId) || item.knownBy.length >= 40) continue;
                 if ((0, __hordeExtractPorts.stableWorldRoll)(`${sess.id}|gossip|${item.id}|${listenerId}|${locationId}|${turn}`) < 0.4) {
-                    const speakerId = npcIds.find(id => knows.has(id));
+                    const speakerId = npcIds.find(id => knows.has(id)
+                        && (!social || eligible.has(id) && eligible.has(listenerId)
+                            && social.allowedToShare(sess,id,listenerId)));
+                    if (!speakerId) continue;
                     item.knownBy.push(listenerId);
                     knows.add(listenerId);
                     if (!Array.isArray(item.transmissions)) item.transmissions = [];

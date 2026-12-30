@@ -360,7 +360,7 @@ function updateCastLabels(world, content, result) {
     return result;
 }
 
-function update(world) {
+function updatePhysical(world) {
     if (world?.id === 'linnet_reach' && root.HordeLinnetReachWorld?.updateInstalled)
         return root.HordeLinnetReachWorld.updateInstalled(world);
     const result = updateGeography(world);
@@ -457,6 +457,14 @@ function update(world) {
     }
     world.bundledContentRevision = 2;
     return updateIntroductions(world, content, result);
+}
+
+function update(world) {
+    const result = updatePhysical(world);
+    const social = typeof module !== 'undefined' && module.exports
+        ? require('../../worlds/bundled/social') : root.HordeBundledSocial;
+    social?.install(world, result);
+    return result;
 }
 
 const api={revision:2,update,worldIds:Object.keys(PLAYABLE_CONTENT)};

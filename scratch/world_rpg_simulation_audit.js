@@ -138,6 +138,10 @@ const displayed = { name: 'the keeper', displayedByPlayer: { name: 'Green Cup', 
 const debt = narration.dialogueLine({ quote: "That's from last winter's frost. Half the shelf cracked. You owe me for the tea.",
     spare: 'No charge for the cup.' }, displayed, 'Do I owe you?', 'en');
 assert.equal(debt, 'No charge for the cup.');
+assert.equal(narration.dialogueLine({quote:'Not for a hairline like that. It was here last winter.'},
+    displayed, 'Does that crack mean I owe you?', 'en'),'Not for a hairline like that.');
+assert.notEqual(narration.dialogueLine({quote:'Not for a dent like that.'},
+    displayed, 'Do I owe you?', 'en'),'Not for a dent like that.');
 assert.equal(narration.dialogueLine({ quote: "You don't owe me for a kiln flaw." }, displayed, 'Do I owe you?', 'en'),
     "You don't owe me.");
 assert.equal(narration.dialogueLine({ quote: "No, that's nothing. These cups take a knock in the damp." },
