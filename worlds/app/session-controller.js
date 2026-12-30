@@ -1035,11 +1035,15 @@ async function commitWorldPlayerStateChange(world, sess, apply) {
     }
     __hordeExtractPorts__.worldMutationInProgress = true;
     try {
+        // A later step or a failed save can roll back a completed objective.
+        // Publish quest and reward notifications only after the whole save.
+        const notices = [];
+        const questOptions = { notify: (message,type) => notices.push([message,type]) };
         const attempt = (0, __hordeExtractPorts__.attemptWorldStateMutation)(world, sess, () => {
-            const result = apply();
+            const result = apply(questOptions);
             if (result !== false) {
                 (0, __hordeExtractPorts__.bumpWorldEpoch)(sess);
-                (0, __hordeExtractPorts__.evaluateQuestProgress)(world, sess);
+                (0, __hordeExtractPorts__.evaluateQuestProgress)(world, sess, questOptions);
             }
             return result;
         }, result => result !== false);
@@ -1053,7 +1057,10 @@ async function commitWorldPlayerStateChange(world, sess, apply) {
             if ((0, __hordeExtractPorts__.state).activeWorldId === world.id && (0, __hordeExtractPorts__.getCurrentWorldSession)() === sess) (0, __hordeExtractPorts__.renderWorldPlayState)();
             return false;
         }
-        if ((0, __hordeExtractPorts__.state).activeWorldId === world.id && (0, __hordeExtractPorts__.getCurrentWorldSession)() === sess) (0, __hordeExtractPorts__.renderWorldPlayState)();
+        if ((0, __hordeExtractPorts__.state).activeWorldId === world.id && (0, __hordeExtractPorts__.getCurrentWorldSession)() === sess) {
+            (0, __hordeExtractPorts__.renderWorldPlayState)();
+            for (const [message,type] of notices) (0, __hordeExtractPorts__.showToast)(message,type);
+        }
         return true;
     } catch (error) {
         (0, __hordeExtractPorts__.showToast)(`World action failed: ${error.message || error}`, 'error');

@@ -1,21 +1,35 @@
 # TinyBrain 3 and World actions
 
-## Try a player action
+## Play with automatic actions
 
-TinyBrain 3 reads short English actions on your device. It identifies what you are trying to do and which words name the target. Worlds checks those words against your current room, exits, inventory and outfit. The same engine that runs room actions checks locks, travel time and ownership. Your selected narrator can describe the result after it is saved.
+TinyBrain 3 reads short English actions on your device. Worlds checks each step against the exits, objects and clothing you can actually use. Your selected narrator can describe the result after the game saves it.
 
-1. Open Labs in the sidebar. Select TinyBrain 3 · Preview, check Enable Labs and leave Worlds selected. Choose Review each suggestion and click Save Labs setup. The first submitted line loads the bundled model.
-2. Start Cedar Station on a fresh timeline. In Session Setup, enable the optional narration of room actions if you want the DM to add prose. With narration off, the engine still reports what happened.
-3. In the Character section, choose Outfit. Save “white shirt, jeans and boots” as your outfit. Send “I take off my shirt.” Choose Take off white shirt beside the composer. Check that jeans and boots remain. Send “I put my shirt back on.” A garment described in text can be put back on. It has no price, stats or independent map position. A real equipped shirt stays in inventory when removed and its equipment bonus stops.
-4. From Rain Platform send “I wander into the Lobby.” Choose Go to Lobby. Check the location, then send “I take the stairs up.” You should reach the Landing. A closed door may open during travel. A locked door still needs its usual key or check.
-5. If a suggestion is wrong, choose Edit or Send as story. Editing the draft cancels the suggestion. Send as story uses your ordinary DM path. A changed timeline or room invalidates the old suggestion. For some short commands where a target is missing or ambiguous, you can edit the line, choose the specific exit or item, or send the line as story.
+1. Open **Labs** in the sidebar and select **TinyBrain 3 · Preview**. Check **Enable Labs** and **Worlds**. Select **Assist with clear actions**, then **Save Labs setup**. The first submitted line loads the bundled model.
+2. For a practice run, open **Cedar Station** on a new timeline. In **Session Setup**, turn on optional room action narration if you want the DM to add prose. Leave it off to play with engine descriptions alone.
+3. In **Character**, open **Outfit** and save “white shirt, jeans and boots”. Start on the **Rain Platform**. Try the lines below in order. Check the room name, clock, outfit and inventory after each line.
+
+### A walk through Cedar Station
+
+1. “I take off my shirt and walk into the Lobby.” You should reach the Lobby wearing jeans and boots. A text-only garment can be worn again. It has no stats, price or map position. Removing an equipped inventory shirt keeps it in your pack and ends its equipment bonus.
+2. “I pick up the blue mug and put it on the worktable.” Check the worktable. The mug should be there, with no extra copy in your pack.
+3. “I put my shirt back on and take the stairs up.” You should reach the Landing wearing the shirt again.
+4. “I go downstairs, then pick up the blue mug and inspect it.” You should return to the Lobby, see the mug in your pack and get a description. Here “it” means the mug you just named.
+5. “I set the blue mug on the worktable and head outside.” On the Rain Platform, reload the game. Return to the Lobby to check the mug. In a living World someone else can move it while you are away.
+
+## When Worlds asks you to choose
+
+Use one destination per step. Name an adjacent room or a clear direction. “I head to the Lobby or the Service Yard” asks for a choice. “I go east to the Lobby” conflicts with the platform map, where east leads to the Service Yard. Choose the exit in World Info or edit the line. **Send as story** hands the text to the regular DM, which can interpret it differently.
+
+A linked action can have two or three steps. Travel, clothing, pickup and placement can be combined. Put an inspection or look around last. Use “it” for an item just picked up or a garment just removed in this line. Avoid using “it” for a thing mentioned several turns back. Choose paid exits separately. Use the usual controls for checks, combat, waiting, decisions and door operations.
+
+If a step fails, Worlds explains which step stopped the sequence and keeps your draft. None of its steps are saved. For example, try putting the mug in a closed cabinet after picking it up. The mug stays where it started. Open the cabinet first or give a different instruction. If you want to stop at the locked door even when you cannot enter, send the walk and entry as separate turns.
 
 ## Choose a mode
 
-Observe only compares proposed actions in the background. It changes nothing about play. Review each suggestion asks before applying a new model interpretation. Existing exact commands and buttons continue to work immediately. Assist with clear actions can carry out short first-person travel, pickup, inspection and clothing actions directly. Other supported proposals still ask for review. Try Review first, especially on an important save.
+**Observe only** is the default. It compares predictions in the background. **Review each suggestion** lets you approve a proposed action or choose **Try 2 steps** or **Try 3 steps**. Editing the draft cancels a pending suggestion. **Assist with clear actions** runs short, high-confidence first-person actions automatically. Exact commands and room buttons continue to work in all three modes. A changed room or timeline invalidates an old suggestion.
 
-In Labs, Recent interpretations shows the last 20 results for this window. Matched compares the chosen action and target with an existing command. Grounded means the model found a target but the original command parser supplied no direct match. Applied means the engine accepted and saved the action, or completed a read-only inspection. Blocked means the rules refused it. Unbound means a safe target was missing. Abstained means the model supplied no usable intent. A score is a model estimate, even when it rounds to 100%.
+The model can get a sentence wrong. It sometimes asks you to clarify ordinary prose, especially a change of mind. Dialogue, long or unsupported input, and unavailable local inference can still reach the regular storyteller. Use the room buttons when a particular outcome matters. Optional narration cannot reverse a saved action.
 
-The model can misread a line. Use short actions, mention one object by name, and give one destination at a time. Spoken dialogue, multiple actions, unsupported languages, uncertain input and worker failures can still go through the regular DM path. That path can make its own interpretation. Use a room button to select a specific exit or object if the result is unclear. The optional description never moves the player or reverses a saved action.
+In **Labs → Recent interpretations**, **Matched** means the model agreed with an existing command. **Grounded** means it found a target where no direct command matched. **Applied** means the engine accepted the action or inspection. **Blocked** means a rule or save stopped it. **Unbound** means it lacked a safe interpretation. **Abstained** means no usable intent was supplied. A score is an estimate even if it rounds to 100%.
 
-Chat, Virtual Humans, Pip and the character and World builders have separate observation switches. Each switch sends the submitted line to a local worker. These switches do not change conversation memory, take photos or run editor actions. No messages are added to a training set. Clearing the log or reloading the page removes the recent labels. Your usual chat and narration providers still receive their ordinary requests.
+Only the latest 20 diagnostic entries are kept in this window. They contain labels and timings without your input text. Reloading clears them. Chat, Virtual Humans, Pip and the builders have separate observation switches. They cannot execute TinyBrain 3 actions. Ordinary chat, saves and narration continue to use your configured storage and providers.

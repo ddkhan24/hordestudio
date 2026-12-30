@@ -129,7 +129,7 @@ function create(buffer) {
         }
         return rows;
     }
-    function classify(mode, text) {
+    function predict(mode, text, split = false) {
         const input = tokenize(text,mode,config,vocab);
         if (!input) return skip('unsupported');
         const rows = encode(input.ids);
@@ -138,7 +138,7 @@ function create(buffer) {
         const label = labels[probs.indexOf(score)];
         if (!(score >= cutoff) || (label !== 'none' && !config.modes[mode].includes(label)))
             return skip('uncertain');
-        const spans = {};
+        const spans = {}, links = [];
         if (label !== 'none') {
             let last = '';
             input.offsets.forEach(([first,end], i) => {
@@ -148,6 +148,10 @@ function create(buffer) {
                     for (let n = 0; n < roles.length; n++) logits[n] += scores[n];
                 }
                 const role = roles[logits.indexOf(Math.max(...logits))];
+                if (role === 'link') {
+                    if (last === 'link') links.at(-1)[1] = i + 1;
+                    else links.push([i, i+1]);
+                }
                 if (role && role !== 'outside') {
                     const chunks = spans[role] ||= [];
                     if (last === role) chunks[chunks.length-1] += ' ' + input.words[i];
@@ -156,9 +160,44 @@ function create(buffer) {
                 last = role;
             });
         }
-        return { label, score, spans };
+        if (label !== 'sequence' || !split) return { label, score, spans };
+        // The predicted offsets partition the original tokens. Never ask a
+        // text generator to rewrite the line or fill in missing commands.
+        const unclear = { label:'clarify', score, spans:{} };
+        if (mode !== 'world' || links.length < 1 || links.length > 2) return unclear;
+        const words = input.words;
+        const clauses = [];
+        let cursor = 0;
+        for (const [first,end] of links) {
+            if (!/^(?:,|;|(?:[,.;] )?(?:and|and then|then))$/.test(words.slice(first,end).join(' '))) return unclear;
+            clauses.push(words.slice(cursor,first));
+            cursor = end;
+        }
+        clauses.push(words.slice(cursor));
+        if (clauses.some(part => !part.length || part.length > 17 ||
+            part.some((w,i) => ['and','then','or',',',';'].includes(w) || w === '.' && i !== part.length-1))) return unclear;
+
+        let referent = '';
+        const steps = [];
+        for (const clause of clauses) {
+            // Only an explicitly introduced object in this same line can
+            // supply "it". The World also checks the concrete bound item.
+            const pronoun = clause.includes('it');
+            if (pronoun && (!referent || clause.filter(w => w === 'it').length !== 1)) return unclear;
+            const part = clause.map(w => w === 'it' ? referent : w).join(' ');
+            const line = /^i /u.test(part) ? part : 'i ' + part;
+            const result = predict(mode,line);
+            if (['none','clarify','sequence'].includes(result.label) || result.spans.link) return unclear;
+            const item = result.spans.item;
+            if (pronoun && (!['place','inspect','wear'].includes(result.label) ||
+                item?.length !== 1 || item[0] !== referent)) return unclear;
+            if (['take','remove'].includes(result.label)) referent = item?.length === 1 ? item[0] : '';
+            else if (result.label !== 'travel') referent = '';
+            steps.push({ ...result, text:line, pronoun });
+        }
+        return { label, spans:{}, steps, score:Math.min(score,...steps.map(step => step.score)) };
     }
-    return { classify };
+    return { classify(mode,text) { return predict(mode,text,true); } };
 }
 
 const engine = { create, cutoff };

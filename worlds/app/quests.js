@@ -179,7 +179,7 @@ function formatQuestRewardSummary(quest) {
     return parts.join(' · ');
 }
 
-function grantQuestRewards(world, sess, quest) {
+function grantQuestRewards(world, sess, quest, options = {}) {
     if (!quest || quest.status !== 'completed' || quest.rewardsGranted) return false;
     const modules = (0, __hordeExtractPorts___.normalizeWorldGameRules)(world).modules;
     const rewards = (0, __hordeExtractPorts___.normalizeQuestRewards)(quest.rewards);
@@ -256,7 +256,7 @@ function grantQuestRewards(world, sess, quest) {
     quest.rewardsGranted = true;
     quest.rewardGrantedTurn = sess.turnCount || 1;
     quest.rewardReceipt = receipt.join(' · ') || 'No material reward';
-    if (receipt.length) (0, __hordeExtractPorts___.showToast)(`Quest rewards: ${receipt.join(', ')}`, 'success');
+    if (receipt.length) (options.notify || __hordeExtractPorts___.showToast)(`Quest rewards: ${receipt.join(', ')}`, 'success');
     return true;
 }
 
@@ -331,14 +331,14 @@ function evaluateQuestProgress(world, sess, options = {}) {
             result.changed = true;
             if (quest.status === 'completed') {
                 result.completed.push(quest.id);
-                (0, __hordeExtractPorts___.showToast)(`Quest completed: ${quest.title}`, 'success');
+                (options.notify || __hordeExtractPorts___.showToast)(`Quest completed: ${quest.title}`, 'success');
             } else if (quest.status === 'failed') {
                 result.failed.push(quest.id);
-                (0, __hordeExtractPorts___.showToast)(`Quest failed: ${quest.title}`, 'info');
+                (options.notify || __hordeExtractPorts___.showToast)(`Quest failed: ${quest.title}`, 'info');
             }
         }
         if (JSON.stringify(quest.objectives) !== beforeObjectives) result.changed = true;
-        if ((0, __hordeExtractPorts___.grantQuestRewards)(world, sess, quest)) {
+        if ((0, __hordeExtractPorts___.grantQuestRewards)(world, sess, quest, options)) {
             result.rewardsGranted.push(quest.id);
             result.changed = true;
         }

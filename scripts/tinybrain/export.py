@@ -45,8 +45,8 @@ def export(base, model, run, epoch, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--base', required=True, type=Path)
-    parser.add_argument('--model', default='tiny', choices=CHECKPOINTS)
-    parser.add_argument('--run', default='v3')
-    parser.add_argument('--epoch', type=int, default=4)
+    parser.add_argument('--model', default='mini6', choices=CHECKPOINTS)
+    parser.add_argument('--run', default='auto')
+    parser.add_argument('--epoch', type=int, default=1)
     parser.add_argument('output', type=Path)
     export(**vars(parser.parse_args()))

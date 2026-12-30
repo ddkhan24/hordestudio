@@ -1,0 +1,107 @@
+{
+  "trace": true,
+  "tinyBrain": "assist",
+  "acceptSuggestions": false,
+  "fixtureOutfit": "white shirt, jeans and boots",
+  "models": ["deepseek/deepseek-v4.1-flash", "google/gemma-4-31b-it"],
+  "runs": [
+    {
+      "name": "station-steps",
+      "worldId": "cedar_station",
+      "start": "cs_platform",
+      "narrateActions": true,
+      "steps": [
+        "I head to the Lobby or the Service Yard.",
+        "I go east to the Lobby.",
+        "I take off my shirt and walk into the Lobby.",
+        "@reload",
+        "I pick up the blue mug and put it on the worktable.",
+        "I put my shirt back on and take the stairs up.",
+        "@reload",
+        "I go downstairs, then pick up the blue mug and inspect it.",
+        "I go up to the Rain Platform.",
+        "I set the blue mug on the worktable and head outside.",
+        "@reload"
+      ],
+      "expect": {
+        "1": {"at":"cs_platform","added":0,"brain.outcome":"unbound","calls.length":0,"review":true},
+        "2": {"at":"cs_platform","added":0,"brain.outcome":"unbound","calls.length":0,"review":true},
+        "3": {"at":"cs_lobby","place":"Lobby","outfit":"jeans, boots","added":2,"removed":["white shirt"],"brain.outcome":"applied","calls.length":1,"calls.0.status":200},
+        "5": {"at":"cs_lobby","added":2,"placements.cs_mug.1":"cs_table","brain.outcome":"applied","calls.length":1,"calls.0.status":200},
+        "6": {"at":"cs_landing","place":"Landing","added":2,"outfit":"jeans, boots, white shirt","removed":[],"brain.outcome":"applied","calls.length":1,"calls.0.status":200},
+        "8": {"at":"cs_lobby","added":2,"inventory.0":"cs_mug","brain.outcome":"applied","calls.length":1,"calls.0.status":200},
+        "9": {"at":"cs_lobby","added":0,"brain.outcome":"unbound","calls.length":0,"review":true},
+        "10":{"at":"cs_platform","added":2,"placements.cs_mug.1":"cs_table","brain.outcome":"applied","calls.length":1,"calls.0.status":200}
+      }
+    },
+    {
+      "name":"registry-rollback",
+      "worldId":"linnet_reach",
+      "start":"lr_square",
+      "narrateActions":true,
+      "steps":[
+        "I make my way to Dispatch House and take off my shirt.",
+        "@reload",
+        "I put my shirt on, then go to Council Landing and step into the Registry Room.",
+        "@reload",
+        "I go to Council Landing and look around.",
+        "I put my shirt back on and step into the Registry Room.",
+        "@reload",
+        "I head back.",
+        "I step into the Registry Room or go to Dispatch House."
+      ],
+      "expect":{
+        "1":{"at":"lr_dispatch","outfit":"jeans, boots","removed":["white shirt"],"brain.outcome":"applied","added":2,"calls.length":1,"calls.0.status":200},
+        "3":{"at":"lr_dispatch","outfit":"jeans, boots","removed":["white shirt"],"brain.outcome":"blocked","added":0,"calls.length":0,"review":true},
+        "5":{"at":"lr_council_stairs","place":"Council Landing","added":1,"brain.outcome":"applied","calls.length":1,"calls.0.status":200},
+        "6":{"at":"lr_council_stairs","outfit":"jeans, boots","removed":["white shirt"],"brain.outcome":"blocked","added":0,"calls.length":0,"review":true},
+        "8":{"at":"lr_council_stairs","added":0,"calls.length":0,"review":true},
+        "9":{"at":"lr_council_stairs","added":0,"brain.outcome":"unbound","calls.length":0,"review":true}
+      }
+    },
+    {
+      "name":"world_policy_panic_bramble_pike",
+      "worldId":"world_policy_panic_bramble_pike",
+      "start":"loc_bullpen",
+      "narrateActions":true,
+      "steps":["I head to Reception Lobby or Claims Cave.", "I walk into Reception Lobby and look around.", "@reload"],
+      "expect":{
+        "1":{"at":"loc_bullpen","review":true,"brain.outcome":"unbound","added":0,"calls.length":0},
+        "2":{"at":"loc_reception","brain.outcome":"applied","added":1,"calls.0.status":200}
+      }
+    },
+    {
+      "name":"world_bellwether_2005",
+      "worldId":"world_bellwether_2005",
+      "start":"bw_maple",
+      "narrateActions":true,
+      "steps":["I head to Juniper Lane or Cedar Court.", "I walk into Juniper Lane and look around.", "@reload"],
+      "expect":{
+        "1":{"at":"bw_maple","review":true,"brain.outcome":"unbound","added":0,"calls.length":0},
+        "2":{"at":"bw_maple_juniper_lane","brain.outcome":"applied","added":1,"calls.0.status":200}
+      }
+    },
+    {
+      "name":"world_aldenmere",
+      "worldId":"world_aldenmere",
+      "start":"loc_square",
+      "narrateActions":true,
+      "steps":["I head to Ironvein Forge or Dawnmother Chapel.", "I walk into Ironvein Forge and look around.", "@reload"],
+      "expect":{
+        "1":{"at":"loc_square","review":true,"brain.outcome":"unbound","added":0,"calls.length":0},
+        "2":{"at":"loc_forge","brain.outcome":"applied","added":1,"calls.0.status":200}
+      }
+    },
+    {
+      "name":"world_vaelora_living_realm",
+      "worldId":"world_vaelora_living_realm",
+      "start":"vs_green",
+      "narrateActions":true,
+      "steps":["I head to Barley Field or The Bent Sheaf.", "I walk into Barley Field and look around.", "@reload"],
+      "expect":{
+        "1":{"at":"vs_green","review":true,"brain.outcome":"unbound","added":0,"calls.length":0},
+        "2":{"at":"vs_field","brain.outcome":"applied","added":1,"calls.0.status":200}
+      }
+    }
+  ]
+}

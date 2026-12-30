@@ -1,7 +1,7 @@
 {
   "trace": true,
   "tinyBrain": "assist",
-  "acceptSuggestions": true,
+  "acceptSuggestions": false,
   "fixtureOutfit": "white shirt, jeans and boots",
   "models": ["deepseek/deepseek-v4.1-flash", "google/gemma-4-31b-it"],
   "runs": [

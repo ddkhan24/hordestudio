@@ -52,7 +52,7 @@ Use the [scene continuity walkthrough](WORLDS_CONTINUITY_PLAYTEST.md) when chang
 
 ## Local input interpretation
 
-The [TinyBrain 3 guide](TINYBRAIN_3.md) covers the local model, training workflow, authorizations, worker boundary, World actions and isolated live test. Run the offline model and browser audits when changing the checkpoint, tokenizer, turn handoff or wardrobe. The browser bridge must serve the model bytes without transformation.
+The [TinyBrain 3 guide](TINYBRAIN_3.md) covers the local model, training workflow, authorizations, worker boundary, World actions and isolated live test. Run the gameplay evaluation with `GATE=1`, both TinyBrain browser audits and the engine suite when changing the checkpoint, tokenizer, action binding, turn handoff or wardrobe. Use the isolated live fixtures only for an authorized paid test. The browser bridge must serve the model bytes without transformation.
 
 ## Offline NPC checks
 

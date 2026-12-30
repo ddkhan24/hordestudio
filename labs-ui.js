@@ -93,14 +93,14 @@
         byId('tb3-explain').textContent = ({
             shadow:'Compare predictions in the background. Play stays unchanged.',
             review:'Review new actions beside the composer. Choose the suggestion or send the original line to the DM. Existing commands still work immediately.',
-            assist:'Clear single moves, pickups, inspections and clothing changes can run immediately. Review other suggestions. Ordinary dialogue stays with your DM.'
+            assist:'Run clear actions and up to three linked steps automatically. If any step fails, none are saved. Unclear choices ask for review.'
         })[byId('tb3-policy').value];
         const log = byId('tb3-log');
         log.replaceChildren();
         if (!live.records.length) log.textContent = 'Enable Labs, save, then try “I take off my shirt” while wearing one.';
         for (const row of live.records) {
             const el = document.createElement('div');
-            el.textContent = [row.mode, row.label, row.outcome, row.score ? row.score + '%' : '', row.ms + ' ms'].filter(Boolean).join(' · ');
+            el.textContent = [row.mode, row.count ? row.count+' steps' : row.label, row.outcome, row.score ? row.score + '%' : '', row.ms + ' ms'].filter(Boolean).join(' · ');
             log.append(el);
         }
     }

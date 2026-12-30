@@ -222,7 +222,8 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             else {
                 await page.locator('#world-user-input').fill(input);
                 await page.locator('#world-send-btn').click();
-                if (job.tinyBrain) await page.waitForFunction(()=>!HordeTinyBrain3.snapshot().pending);
+                if (job.tinyBrain) await page.waitForFunction(()=>!HordeTinyBrain3.snapshot().pending
+                    && !document.querySelector('#world-user-input[aria-busy="true"]'));
                 if (job.acceptSuggestions && await page.locator('#world-brain-review').isVisible()) {
                     const suggested = page.locator('#world-brain-review > button:first-child');
                     assert(await suggested.isVisible(), 'Unexpected clarification. Refusing automatic Send as story.');
@@ -272,6 +273,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                     lastEvents:s.turnEvents?.filter(e=>e.turn===s.turnCount).slice(-15)};
             },count));
             if (job.tinyBrain && input !== '@reload') {
+                current.review = await page.locator('#world-brain-review').isVisible();
                 current.brain = await page.evaluate(()=>HordeTinyBrain3.snapshot().records[0]);
                 if (!current.brain || current.brain.mode !== 'world') run.errors.push('Missing local classification');
             }
@@ -279,6 +281,19 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             log(name,run.turns.length,current.at,current.minute,current.source,current.calls.map(c=>[c.status,c.finish,c.blocked?'guard':''].join('/')).join(','),current.error.slice(0,100),current.text.slice(0,105),budget.charged.toFixed(4));
             record();
             const fail = detail => run.errors.push('Turn ' + run.turns.length + ' failed. ' + detail);
+            if (job.tinyBrain === 'assist' && job.trace && input !== '@reload' && !job.acceptSuggestions) {
+                // One optional description follows a successful plan. A
+                // rolled-back or unclear plan must never reach the provider.
+                const applied = current.brain?.outcome === 'applied';
+                if (current.calls.length !== Number(applied)) fail('Unexpected narration request count.');
+                if (applied && current.calls.length) {
+                    const call = current.calls[0];
+                    const facts = JSON.parse(call.messages.at(-1).content);
+                    if (call.status !== 200 || current.review || facts.currentOutfit !== current.outfit
+                        || (!facts.clothingResult && facts.place !== current.place))
+                        fail('Narration did not receive the committed scene.');
+                }
+            }
             if (current.error || /action was not saved|World turn was not saved/i.test(current.feedback)
                 || current.source === 'frozen_no_receipt'
                 || current.added > 0 && current.audit?.resolvedIntentFallback) {

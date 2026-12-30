@@ -2,9 +2,10 @@
 import random
 import re
 import unicodedata
+from gameplay import expand
 
 MODES = ('world', 'chat', 'human', 'help', 'editor')
-ROLES = ['outside', 'place', 'item', 'person', 'surface', 'time']
+ROLES = ['outside', 'place', 'item', 'person', 'surface', 'time', 'link']
 # A target may be a multiword span. Direct commands and reported actions
 # deliberately share nouns, names and verbs across the positive/negative sets.
 TEMPLATES = {
@@ -143,6 +144,7 @@ NEGATIVES['world'] += ('|I remain in my {garment}|{person} takes off their {garm
     '|I should go {dir} soon|I keep walking past the {place}|I can hear voices in the {place}')
 NEGATIVES['help'] += '|tell me about the settings without opening anything|what can I change in settings?|explain my {service} settings'
 
+TEMPLATES['world'].update(sequence='', clarify='')
 LABELS = ['none'] + sorted(set(k for mode in TEMPLATES.values() for k in mode))
 PREFIX = ['','','','please ','now ','then ','okay, ','actually, ','just ','well, ','fine, ','quickly, ','quietly, ']
 SUFFIX = ['','','.','!',' now',' please',' for me',' right now',' if you can',' carefully',' without saying a word',' again',' this time']
@@ -171,6 +173,7 @@ def samples(seed=13):
         data[key]=(domain,key[1],label,roles)
     for d,group in TEMPLATES.items():
         for action,patterns in group.items():
+            if not patterns: continue
             for i in range(1400 if d=="world" else 480):
                 phrase=pick(patterns.split('|'))
                 add(d, action, (pick(PREFIX) if i%3 else '')+phrase+(pick(SUFFIX) if i%2 else ''))
@@ -179,7 +182,15 @@ def samples(seed=13):
         for i in range(5000 if d=='world' else 1100):
             phrase=pick(NEGATIVES[d].split('|'))
             add(d,'none',(pick(PREFIX) if i%2 else '')+phrase+(pick(['','.', ' today',' now', ' again']) if i%3 else ''))
-    for i in range(3100):
-        a,b=rng.sample(list(TEMPLATES['world']),2)
-        add('world','none',pick(TEMPLATES['world'][a].split('|')) + pick([' and then ', ' and ', '; ', '. Then I ']) + pick(TEMPLATES['world'][b].split('|')))
+    def tagged(label, text):
+        parts=[]; roles=[]
+        for bit in re.split(r'(\[\w+=[^\]]+\])',text):
+            tag,lit=bit[1:-1].split('=',1) if bit.startswith('[') else ('outside',bit)
+            if label in ('none','clarify'): tag='outside'
+            w=tokens(lit)
+            parts.extend(w)
+            roles.extend([ROLES.index(tag)]*len(w))
+        key='world',' '.join(parts)
+        if len(parts)<=33: data[key]=('world',key[1],label,roles)
+    expand(tagged,WORDS)
     return list(data.values())

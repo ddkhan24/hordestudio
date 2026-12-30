@@ -82,7 +82,10 @@ server.serve_forever()
             s.inventory.push({ id:'fixture_shirt', name:'Blue Shirt', slot:'body', equipped:true });
             s.equipment = { ...s.equipment, body:'fixture_shirt' };
             world.locations.find(l=>l.id==='cs_platform').name = 'Bedroom';
-            world.locations.find(l=>l.id==='cs_lobby').name = 'Front Yard';
+            const yard = world.locations.find(l=>l.id==='cs_lobby');
+            Object.assign(yard,{name:'Front Yard',mapType:'outdoor'});
+            const exit = world.locations.find(l=>l.id==='cs_platform').exits.find(e=>e.targetLocationId===yard.id);
+            Object.assign(exit,{direction:'out',text:'outside to the Front Yard'});
             renderWorldPlayState();
         });
         const send = async text => {

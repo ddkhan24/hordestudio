@@ -1,7 +1,7 @@
 /* The worker receives one line and a domain. No histories, providers or game objects. */
 'use strict';
-importScripts('engine.js?v=tb3-1');
-const digest = 'f7f4d6b804fe469130149d43bc5d6e81184f8f0f036589b683974784d4f1794c';
+importScripts('engine.js?v=tb3-2');
+const digest = 'd9141e4289083aed5bb58cb1bde3d4cbe21430f1fdd24520700c8fb99aaa1d10';
 async function loadModel() {
     const response = await fetch('model.bin?v=' + digest.slice(0,12), { credentials: 'omit', redirect: 'error' });
     if (!response.ok) throw Error('Model unavailable');

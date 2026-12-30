@@ -416,6 +416,250 @@ async function describeRoomResult(ports, world, session, action, text) {
     }
 }
 
+function inspectHere(view, o, session, action) {
+    const item = [...o.items, ...o.fixtures, ...o.held].find(item => item.id === action.id);
+    if (action.kind === 'inspect' && !item) return '';
+    const state = item && currentState(item, session);
+    const outcome = item?.interactable?.transitions?.find(step => step.explicitChoice && step.to === state);
+    const contents = item && visibleContents(item, o, session);
+    const position = item && (o.held.some(held => held.id === item.id) ? 'carried' : placement(item, o, session));
+    return item ? root.HordeWorldPlayerView.redactNarration(view, o.scene, [item.name, position, outcome?.resultText || item.playerDescription || item.description || item.properties?.visibleDescription, state,
+        contents && root.HordeWorldPlayerView.describeContents(item.name, contents)].filter(Boolean).join(' · '))
+        : look(o, view, session);
+}
+
+function applyRoomAction(ports, world, session, view, o, action, stop) {
+    let message, movement;
+    const withdrawing = action.kind === 'bout' && action.verb === 'withdraw';
+    const before = ports.getWorldTimeData(world, session).currentTotalMinutes;
+    let minutes = world.actionRules?.unified ? Math.max(0, Math.min(60, Math.trunc(Number(world.actionRules.minutes ?? 1) || 0))) : 0;
+    const event = { id: 'direct_' + ((Number(session.worldStateVersion) || 0) + 1),
+        actor_id: 'player', status: 'completed', witnessed_by: ['player'], location_id: session.playerLocation };
+    let source = 'engine_room_action';
+    if (action.kind === 'spar' || action.kind === 'bout') {
+        const existing = session.encounter;
+        const starting = action.kind === 'spar';
+        const partner = o.partners.find(person => person.id === action.id);
+        if (starting && !partner) return stop('That practice partner is unavailable.');
+        if (!starting && !activeBout(session)) return stop('There is no active practice bout.');
+        if (!starting && !withdrawing && !partnerPresent(o, existing))
+            return stop('Your partner is no longer available. Choose Withdraw to finish.');
+        const encounter = root.HordeWorldEncounters;
+        const outcome = starting ? encounter.start({ npcId: partner.id, name: partner.name,
+            locationId: session.playerLocation }, ports.rollSecureDie)
+            : encounter.act(existing, action.verb, ports.rollSecureDie);
+        if (!outcome.ok) return stop(outcome.message);
+        session.encounter = outcome.state;
+        minutes = !starting && !withdrawing && (outcome.state.round > existing.round || outcome.state.status !== 'active') ? 1 : 0;
+        source = 'engine_sparring';
+        message = outcome.text;
+        Object.assign(event, { type: 'sparring', action: starting ? 'start' : action.verb,
+            target_id: outcome.state.npcId, round: outcome.state.round, outcome: outcome.state.status });
+    } else if (action.kind === 'travel') {
+        const routes = o.routes.filter(route => route.target.id === action.locationId
+            && (action.exitIndex == null || route.exitIndex === action.exitIndex)
+            && (action.exit == null || JSON.stringify(action.exit) === JSON.stringify(route.exit)));
+        if (routes.length !== 1) return stop('Choose a single connected exit.', 'invalid_exit');
+        const { target, exit } = routes[0];
+        movement = ports.movePlayerAlongWorldPath(world, session, target, { exit, showTravelToast: false });
+        if (!movement.ok || !movement.moved) return stop(reason(movement), movement.reason);
+        minutes = movement.travelMinutes;
+        ports.rollForScenePopulation(target.id, false);
+        message = 'You move to ' + target.name + '.';
+    } else if (action.kind === 'wear' || action.kind === 'remove') {
+        if (!root.HordeWorldActionBinding.applyClothing(session, o.modules, action))
+            return stop('Your outfit or equipment changed. Check it before trying again.');
+        message = 'You ' + (action.kind === 'wear' ? 'put on ' : 'take off ')
+            + (/^(the|a|an|your|my) /i.test(action.name) ? '' : 'your ') + action.name + '.';
+        source = 'engine_outfit';
+        Object.assign(event, { type:'outfit', outfit:session.outfit, action:action.kind,
+            item:action.name, ...(action.id ? { item_id:action.id } : {}) });
+    } else if (action.kind === 'wait') {
+        minutes = action.minutes;
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
+            return stop('Wait between 1 and 1,440 minutes.');
+        message = 'You wait ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.');
+        source = 'engine_wait';
+        Object.assign(event, { type: 'time', minutes_elapsed: minutes });
+    } else if (action.kind === 'ask') {
+        const entry = o.topics.find(t => t.person.id === action.id && t.topic === action.topic);
+        if (!entry) return stop('That conversation is no longer available.');
+        message = entry.person.name + ' — “' + entry.reply + '”';
+        const learned = root.HordeWorldPlayerView.introducedName(entry.npc, entry.reply);
+        Object.assign(event, { type: 'dialogue', actor_id: entry.person.id, evidence: entry.reply,
+            ...(learned ? { known_name: learned } : {}) });
+    } else {
+        let type, payload, required;
+        if (action.kind === 'transition') {
+            const step = o.transitions.find(t => t.object.id === action.id && t.to === action.to);
+            if (!step) return stop('That choice is no longer available.');
+            type = 'interactable_transition';
+            payload = { target_id: step.object.id, to_state: step.to };
+            required = step.requiredItem;
+            message = step.resultText || (step.verb ? 'You ' + step.verb + ' ' + step.object.name + '.'
+                : 'You set ' + step.object.name + ' to ' + step.to + '.');
+            Object.assign(event, { type: 'environment', target_id: step.object.id, action: step.to });
+            if (step.verb && ['open', 'closed', 'locked'].includes(step.to))
+                event.evidence = 'The player ' + ({ open: 'opened', closed: 'closed', locked: 'locked' })[step.to]
+                    + ' the ' + step.object.name + '.';
+        } else {
+            const take = action.kind === 'take';
+            const item = (take ? o.items : o.held).find(item => item.id === action.id);
+            if (!o.inventory || !item || (!take && action.kind !== 'place')) return stop('That item is out of reach.');
+            const destination = o.destinations.find(d => d.id === (action.destination || '') && d.relation === (action.relation || ''));
+            if (!destination || take && destination.id) return stop('Choose an open container or a surface.');
+            type = 'item_transfer';
+            payload = { item_id: item.id, from_id: take ? session.playerLocation : 'player',
+                to_id: take ? 'player' : session.playerLocation };
+            if (destination.relation === 'in') payload.container_id = destination.id;
+            if (destination.relation === 'on') Object.assign(payload, { anchor_id: destination.id, relation: 'on' });
+            message = take ? 'You take ' + item.name + '.' : 'You put ' + item.name + ' '
+                + (destination.id ? destination.relation + ' ' + o.objects.get(destination.id).name : 'on the ground') + '.';
+            Object.assign(event, { type: 'inventory', action: take ? 'add' : 'drop', item: item.name, target_id: item.id,
+                ...payload });
+            const detail = root.HordeWorldPerception?.observableAction(view, session, event);
+            if (detail) event.evidence = 'The player ' + detail;
+        }
+        let candidate;
+        try {
+            candidate = applyEffect(view, session, type, payload, o.modules,
+                (w, s, exit) => ports.worldExitLegacySealed(s, exit, w), new Set(world.entities.map(entity => entity.id)));
+        } catch (error) {
+            if (error.name !== 'BlockedAction') throw error;
+            const needed = view.entities.find(e => e.id === required)?.name || required;
+            return stop(reason(error, needed), error.reason);
+        }
+        if (!candidate) return stop('That action made no change.');
+        if (event.type === 'inventory' && event.action === 'add') {
+            const split = candidate.session.inventory.at(-1);
+            if (split?.id && candidate.world.entities.some(item => item.id === split.id && item.splitFromId === event.item_id))
+                event.item_id = split.id;
+        }
+        for (const field of ['entityStates', 'inventory', 'unlockedExits']) session[field] = candidate.session[field];
+        const existing = new Set(world.entities.map(entity => entity.id));
+        world.entities.push(...candidate.world.entities.filter(entity => !existing.has(entity.id)));
+    }
+    if (minutes || movement) {
+        session.turnCount++;
+        root.HordeWorldTime.setAbsoluteMinutes(world, session, before + minutes);
+    }
+    if (!movement) {
+        if (event.evidence && ['inventory', 'environment'].includes(event.type)) {
+            // Capture before the clock tick. New arrivals only see the result.
+            event.witnessed_by.push(...(root.HordeWorldPerception?.localWitnesses(view, session, event) || []));
+        }
+        event.evidence ||= message;
+        root.HordeWorldPerception?.perceiveConfirmedEvent(view, session, event);
+    }
+    if (minutes || movement) {
+        const prior = new Set((session.turnEvents || []).map(event => event.id));
+        ports.runLivingWorldTick(world, session, { fromMinute: before, travelling: !!movement });
+        ports.syncNPCSchedules(world, session);
+        if (!movement && source !== 'engine_sparring') {
+            const notes = root.HordeWorldPlayerView.waitNotes(view, session, prior, o.scene);
+            if (notes.length) message += '\n' + notes.join(' ');
+        }
+    }
+    if (source === 'engine_sparring') {
+        if (minutes && activeBout(session)
+            && !partnerPresent(optionsFor(ports, ports.worldForSession(world, session), session), session.encounter)) {
+            session.encounter = root.HordeWorldEncounters.act(session.encounter, 'withdraw', ports.rollSecureDie).state;
+            event.outcome = 'withdrawn';
+            message += ' Your partner leaves and the bout ends.';
+        }
+        message += '\n' + root.HordeWorldEncounters.summary(session.encounter);
+        event.evidence = message;
+    }
+    if (movement) {
+        ports.recordEngineWorldTravel(world, session, movement);
+        const after = optionsFor(ports, ports.worldForSession(world, session), session);
+        message += '\n' + look(after, view, session, false);
+    } else {
+        const scene = { ...ports.buildWorldSceneFrame(world, session), player_location_changed: false };
+        const receipt = { version: 1, turn_id: 'engine_room_' + event.id, summary: message, scene,
+            events: [event], entity_updates: [], state_updates: {} };
+        ports.recordWorldTurnCommit(world, session, { receipt, acceptedEvents: [event], informationalEvents: [],
+            rejectedEvents: [], entityPatches: [], legacyArgs: {}, sceneAssertion: scene }, {}, source);
+    }
+    // Perception above owns NPC observations. Never copy the player's view
+    // into every bystander's memory, especially after a timed movement.
+    ports.addWorldMessage('system', message, { roomAction: action.kind, location: session.playerLocation, witnesses: [],
+        ...(action.kind === 'ask' ? { speechAttributions: [
+            { speaker: event.actor_id, listeners: ['player'], statement: event.evidence }
+        ] } : {}),
+        deferPersist: true, deferEmbedding: true }, session, world);
+    return { message, movement, event };
+}
+
+// All verbs use the same synchronous mutation code, whether the source
+// was a button, a single command or one step of a grounded sequence.
+// The outer transaction owns the save, rollback and any narration.
+function restriction(session, action) {
+    const withdrawing = action.kind === 'bout' && action.verb === 'withdraw';
+    if (activeBout(session) && action.kind !== 'bout') return { message:boutHint };
+    if (!withdrawing && (session.pendingCheck || session.pendingChecks?.length))
+        return { message:'Resolve the pending check first.', reason:'pending_check' };
+    if (!withdrawing && (session.playerState?.status || 'active') !== 'active')
+        return { message:'You cannot act right now.' };
+    return null;
+}
+
+async function executeSequence(ports,world,session,plan) {
+    stopNarrating();
+    const report = text => {
+        const box = document.getElementById('world-room-action-feedback');
+        if (box && ports.getCurrentWorldSession() === session) box.textContent = text;
+    };
+    let failure, last, moved = false, subject;
+    const saved = await ports.commitWorldPlayerStateChange(world,session,questOptions => {
+        for (const [index,step] of plan.steps.entries()) {
+            const stop = (message, reason = 'blocked') => {
+                failure = { ok:false, reason, message:'Step '+(index+1)+' of '+plan.steps.length+' — '+message+' No steps were saved.' };
+                return false;
+            };
+            // Resolve after each tick. The preceding command may have moved
+            // the player, split a stack or allowed an NPC to take the item.
+            const view = ports.worldForSession(world,session);
+            const o = actionOptions(ports,view,session);
+            let hint;
+            const action = root.HordeWorldActionBinding.bind(o,session,step,step.text,message => { hint=message; });
+            if (!action) return stop(hint || 'Choose one reachable target for that action.', 'unbound');
+            if (step.pronoun && !root.HordeWorldActionBinding.sameReferent(action,subject)) return stop('Name the item instead of “it”.','unbound');
+            const issue = restriction(session,action);
+            if (issue) return stop(issue.message,issue.reason);
+            if (action.kind === 'look' || action.kind === 'inspect') {
+                if (index!==plan.steps.length-1 || !last) return stop('Put the inspection last.');
+                const text = inspectHere(view,o,session,action);
+                if (!text) return stop('You cannot see that here.');
+                last = { action, message:text };
+                continue;
+            }
+            const applied = applyRoomAction(ports,world,session,view,o,action,stop);
+            if (!applied) return false;
+            last = { ...applied, action };
+            if (applied.movement) moved = true;
+            if (action.kind === 'take') subject = { id:applied.event.item_id };
+            else if (action.kind === 'remove') subject = action;
+            else if (!applied.movement) subject = null;
+            // Keep intermediate discoveries and pickup objectives even if
+            // the final action leaves the room or sets the item back down.
+            if (index < plan.steps.length-1) ports.evaluateQuestProgress(world,session,questOptions);
+        }
+        return !!last;
+    });
+    if (!saved) {
+        const result = failure || { ok:false, reason:'save_failed', message:'Could not save the sequence. No steps were saved.' };
+        report(result.message);
+        return result;
+    }
+    if (moved && ports.getCurrentWorldSession() === session) ports.playWorldLocationBgm(ports.worldForSession(world,session),session);
+    const inspection = ['look','inspect'].includes(last.action.kind);
+    report(inspection ? last.message : last.message.split('\n')[0]);
+    void describeRoomResult(ports,world,session,last.action,last.message);
+    return { ok:true, linkedTurn:true, text:last.message, steps:plan.steps.length };
+}
+
+
 async function execute(ports, world, session, action) {
     const feedback = document.getElementById('world-room-action-feedback');
     const report = text => {
@@ -442,183 +686,22 @@ async function execute(ports, world, session, action) {
         return { ok: true, text };
     }
     if (action.kind === 'look' || action.kind === 'inspect') {
-        const item = [...o.items, ...o.fixtures, ...o.held].find(item => item.id === action.id);
-        if (action.kind === 'inspect' && !item) return fail('You cannot see that here.');
-        const state = item && currentState(item, session);
-        const outcome = item?.interactable?.transitions?.find(step => step.explicitChoice && step.to === state);
-        const contents = item && visibleContents(item, o, session);
-        const position = item && (o.held.some(held => held.id === item.id) ? 'carried' : placement(item, o, session));
-        const text = item ? root.HordeWorldPlayerView.redactNarration(view, o.scene, [item.name, position, outcome?.resultText || item.playerDescription || item.description || item.properties?.visibleDescription, state,
-            contents && root.HordeWorldPlayerView.describeContents(item.name, contents)].filter(Boolean).join(' · '))
-            : look(o, view, session);
+        const text = inspectHere(view,o,session,action);
+        if (!text) return fail('You cannot see that here.');
         report(text);
         void describeRoomResult(ports, world, session, action, text);
         return { ok: true, text };
     }
-    const withdrawing = action.kind === 'bout' && action.verb === 'withdraw';
-    if (activeBout(session) && action.kind !== 'bout') return fail(boutHint);
-    if (!withdrawing && (session.pendingCheck || session.pendingChecks?.length)) return fail('Resolve the pending check first.', 'pending_check');
-    if (!withdrawing && (session.playerState?.status || 'active') !== 'active') return fail('You cannot act right now.');
+    const issue = restriction(session,action);
+    if (issue) return fail(issue.message,issue.reason);
     let message, movement, failure;
     const saved = await ports.commitWorldPlayerStateChange(world, session, () => {
-        const stop = (text, code) => { failure = fail(text, code); return false; };
-        const before = ports.getWorldTimeData(world, session).currentTotalMinutes;
-        let minutes = world.actionRules?.unified ? Math.max(0, Math.min(60, Math.trunc(Number(world.actionRules.minutes ?? 1) || 0))) : 0;
-        const event = { id: 'direct_' + ((Number(session.worldStateVersion) || 0) + 1),
-            actor_id: 'player', status: 'completed', witnessed_by: ['player'], location_id: session.playerLocation };
-        let source = 'engine_room_action';
-        if (action.kind === 'spar' || action.kind === 'bout') {
-            const existing = session.encounter;
-            const starting = action.kind === 'spar';
-            const partner = o.partners.find(person => person.id === action.id);
-            if (starting && !partner) return stop('That practice partner is unavailable.');
-            if (!starting && !activeBout(session)) return stop('There is no active practice bout.');
-            if (!starting && !withdrawing && !partnerPresent(o, existing))
-                return stop('Your partner is no longer available. Choose Withdraw to finish.');
-            const encounter = root.HordeWorldEncounters;
-            const outcome = starting ? encounter.start({ npcId: partner.id, name: partner.name,
-                locationId: session.playerLocation }, ports.rollSecureDie)
-                : encounter.act(existing, action.verb, ports.rollSecureDie);
-            if (!outcome.ok) return stop(outcome.message);
-            session.encounter = outcome.state;
-            minutes = !starting && !withdrawing && (outcome.state.round > existing.round || outcome.state.status !== 'active') ? 1 : 0;
-            source = 'engine_sparring';
-            message = outcome.text;
-            Object.assign(event, { type: 'sparring', action: starting ? 'start' : action.verb,
-                target_id: outcome.state.npcId, round: outcome.state.round, outcome: outcome.state.status });
-        } else if (action.kind === 'travel') {
-            const routes = o.routes.filter(route => route.target.id === action.locationId
-                && (action.exitIndex == null || route.exitIndex === action.exitIndex)
-                && (action.exit == null || JSON.stringify(action.exit) === JSON.stringify(route.exit)));
-            if (routes.length !== 1) return stop('Choose a single connected exit.', 'invalid_exit');
-            const { target, exit } = routes[0];
-            movement = ports.movePlayerAlongWorldPath(world, session, target, { exit, showTravelToast: false });
-            if (!movement.ok || !movement.moved) return stop(reason(movement), movement.reason);
-            minutes = movement.travelMinutes;
-            ports.rollForScenePopulation(target.id, false);
-            message = 'You move to ' + target.name + '.';
-        } else if (action.kind === 'wear' || action.kind === 'remove') {
-            if (!root.HordeWorldActionBinding.applyClothing(session, o.modules, action))
-                return stop('Your outfit or equipment changed. Check it before trying again.');
-            message = 'You ' + (action.kind === 'wear' ? 'put on ' : 'take off ')
-                + (/^(the|a|an|your|my) /i.test(action.name) ? '' : 'your ') + action.name + '.';
-            source = 'engine_outfit';
-            Object.assign(event, { type:'outfit', outfit:session.outfit, action:action.kind,
-                item:action.name, ...(action.id ? { item_id:action.id } : {}) });
-        } else if (action.kind === 'wait') {
-            minutes = action.minutes;
-            if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
-                return stop('Wait between 1 and 1,440 minutes.');
-            message = 'You wait ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.');
-            source = 'engine_wait';
-            Object.assign(event, { type: 'time', minutes_elapsed: minutes });
-        } else if (action.kind === 'ask') {
-            const entry = o.topics.find(t => t.person.id === action.id && t.topic === action.topic);
-            if (!entry) return stop('That conversation is no longer available.');
-            message = entry.person.name + ' — “' + entry.reply + '”';
-            const learned = root.HordeWorldPlayerView.introducedName(entry.npc, entry.reply);
-            Object.assign(event, { type: 'dialogue', actor_id: entry.person.id, evidence: entry.reply,
-                ...(learned ? { known_name: learned } : {}) });
-        } else {
-            let type, payload, required;
-            if (action.kind === 'transition') {
-                const step = o.transitions.find(t => t.object.id === action.id && t.to === action.to);
-                if (!step) return stop('That choice is no longer available.');
-                type = 'interactable_transition';
-                payload = { target_id: step.object.id, to_state: step.to };
-                required = step.requiredItem;
-                message = step.resultText || (step.verb ? 'You ' + step.verb + ' ' + step.object.name + '.'
-                    : 'You set ' + step.object.name + ' to ' + step.to + '.');
-                Object.assign(event, { type: 'environment', target_id: step.object.id, action: step.to });
-                if (step.verb && ['open', 'closed', 'locked'].includes(step.to))
-                    event.evidence = 'The player ' + ({ open: 'opened', closed: 'closed', locked: 'locked' })[step.to]
-                        + ' the ' + step.object.name + '.';
-            } else {
-                const take = action.kind === 'take';
-                const item = (take ? o.items : o.held).find(item => item.id === action.id);
-                if (!o.inventory || !item || (!take && action.kind !== 'place')) return stop('That item is out of reach.');
-                const destination = o.destinations.find(d => d.id === (action.destination || '') && d.relation === (action.relation || ''));
-                if (!destination || take && destination.id) return stop('Choose an open container or a surface.');
-                type = 'item_transfer';
-                payload = { item_id: item.id, from_id: take ? session.playerLocation : 'player',
-                    to_id: take ? 'player' : session.playerLocation };
-                if (destination.relation === 'in') payload.container_id = destination.id;
-                if (destination.relation === 'on') Object.assign(payload, { anchor_id: destination.id, relation: 'on' });
-                message = take ? 'You take ' + item.name + '.' : 'You put ' + item.name + ' '
-                    + (destination.id ? destination.relation + ' ' + o.objects.get(destination.id).name : 'on the ground') + '.';
-                Object.assign(event, { type: 'inventory', action: take ? 'add' : 'drop', item: item.name, target_id: item.id,
-                    ...payload });
-                const detail = root.HordeWorldPerception?.observableAction(view, session, event);
-                if (detail) event.evidence = 'The player ' + detail;
-            }
-            let candidate;
-            try {
-                candidate = applyEffect(view, session, type, payload, o.modules,
-                    (w, s, exit) => ports.worldExitLegacySealed(s, exit, w), new Set(world.entities.map(entity => entity.id)));
-            } catch (error) {
-                if (error.name !== 'BlockedAction') throw error;
-                const needed = view.entities.find(e => e.id === required)?.name || required;
-                return stop(reason(error, needed), error.reason);
-            }
-            if (!candidate) return stop('That action made no change.');
-            if (event.type === 'inventory' && event.action === 'add') {
-                const split = candidate.session.inventory.at(-1);
-                if (split?.id && candidate.world.entities.some(item => item.id === split.id && item.splitFromId === event.item_id))
-                    event.item_id = split.id;
-            }
-            for (const field of ['entityStates', 'inventory', 'unlockedExits']) session[field] = candidate.session[field];
-            const existing = new Set(world.entities.map(entity => entity.id));
-            world.entities.push(...candidate.world.entities.filter(entity => !existing.has(entity.id)));
-        }
-        if (minutes || movement) {
-            session.turnCount++;
-            root.HordeWorldTime.setAbsoluteMinutes(world, session, before + minutes);
-        }
-        if (!movement) {
-            if (event.evidence && ['inventory', 'environment'].includes(event.type)) {
-                // Capture before the clock tick. New arrivals only see the result.
-                event.witnessed_by.push(...(root.HordeWorldPerception?.localWitnesses(view, session, event) || []));
-            }
-            event.evidence ||= message;
-            root.HordeWorldPerception?.perceiveConfirmedEvent(view, session, event);
-        }
-        if (minutes || movement) {
-            const prior = new Set((session.turnEvents || []).map(event => event.id));
-            ports.runLivingWorldTick(world, session, { fromMinute: before, travelling: !!movement });
-            ports.syncNPCSchedules(world, session);
-            if (!movement && source !== 'engine_sparring') {
-                const notes = root.HordeWorldPlayerView.waitNotes(view, session, prior, o.scene);
-                if (notes.length) message += '\n' + notes.join(' ');
-            }
-        }
-        if (source === 'engine_sparring') {
-            if (minutes && activeBout(session)
-                && !partnerPresent(optionsFor(ports, ports.worldForSession(world, session), session), session.encounter)) {
-                session.encounter = root.HordeWorldEncounters.act(session.encounter, 'withdraw', ports.rollSecureDie).state;
-                event.outcome = 'withdrawn';
-                message += ' Your partner leaves and the bout ends.';
-            }
-            message += '\n' + root.HordeWorldEncounters.summary(session.encounter);
-            event.evidence = message;
-        }
-        if (movement) {
-            ports.recordEngineWorldTravel(world, session, movement);
-            const after = optionsFor(ports, ports.worldForSession(world, session), session);
-            message += '\n' + look(after, view, session, false);
-        } else {
-            const scene = { ...ports.buildWorldSceneFrame(world, session), player_location_changed: false };
-            const receipt = { version: 1, turn_id: 'engine_room_' + event.id, summary: message, scene,
-                events: [event], entity_updates: [], state_updates: {} };
-            ports.recordWorldTurnCommit(world, session, { receipt, acceptedEvents: [event], informationalEvents: [],
-                rejectedEvents: [], entityPatches: [], legacyArgs: {}, sceneAssertion: scene }, {}, source);
-        }
-        // Perception above owns NPC observations. Never copy the player's view
-        // into every bystander's memory, especially after a timed movement.
-        ports.addWorldMessage('system', message, { roomAction: action.kind, location: session.playerLocation, witnesses: [],
-            ...(action.kind === 'ask' ? { speechAttributions: [
-                { speaker: event.actor_id, listeners: ['player'], statement: event.evidence }
-            ] } : {}),
-            deferPersist: true, deferEmbedding: true }, session, world);
+        const applied = applyRoomAction(ports,world,session,view,o,action,(text,code) => {
+            failure = fail(text,code);
+            return false;
+        });
+        if (!applied) return false;
+        ({ message, movement } = applied);
         return true;
     });
     if (!saved) return failure || fail('The action was not saved. Your previous state has been restored.', 'save_failed');
@@ -801,10 +884,13 @@ function render(ports, sourceWorld, sourceSession, world, session) {
 }
 
 let reading = null;
-function ground(ports, world, session, result, text, clarify) {
-    const view = ports.worldForSession(world,session);
+function actionOptions(ports,view,session) {
     const o = optionsFor(ports,view,session);
     o.routes = o.routes.map(route => ({ ...route, direction: ports.getExitDirection(route.exit) }));
+    return o;
+}
+function ground(ports, world, session, result, text, clarify) {
+    const o = actionOptions(ports,ports.worldForSession(world,session),session);
     return root.HordeWorldActionBinding.bind(o, session, result, text, clarify);
 }
 function sameAction(a,b) {
@@ -817,7 +903,9 @@ function clearReview() {
 }
 async function interpret(ports,world,session,input,text,brain) {
     const start = { epoch:session._worldEpoch, version:session.worldStateVersion, source:session.playerLocation };
-    const current = () => ports.getCurrentWorldSession() === session && ports.state.activeWorldId === world.id
+    let edited = false;
+    const cancel = () => { edited = true; };
+    const current = () => !edited && ports.getCurrentWorldSession() === session && ports.state.activeWorldId === world.id
         && ports.state.worlds.find(entry => entry.id === world.id) === world && input.value === text
         && session._worldEpoch === start.epoch && session.worldStateVersion === start.version
         && session.playerLocation === start.source && !ports.worldTurnInProgress && !ports.worldMutationInProgress
@@ -826,58 +914,74 @@ async function interpret(ports,world,session,input,text,brain) {
     const next = { continueTurn:true };
     const stale = { ok:false, reason:'stale_timeline' };
     const generation = brain.snapshot().generation;
-    const result = await brain.read('world',text);
+    input.addEventListener('input', cancel, { once:true });
+    let result;
+    try { result = await brain.read('world',text); }
+    finally { input.removeEventListener('input', cancel); }
     if (generation !== brain.snapshot().generation && brain.snapshot().status !== 'unavailable') return stale;
     if (!current()) { result?.mark('stale'); return stale; }
-    if (!result || result.label === 'none') return next;
-    if (!brain.current(result)) return stale;
+    const binding = root.HordeWorldActionBinding;
+    if (result && !brain.current(result)) return stale;
+    const sequence = binding.plan(result,text);
     let action, clarification;
-    try { action = ground(ports,world,session,result,text, reason => { clarification = reason; }); } catch { return next; }
-    if (!action) {
-        result.mark('unbound');
-        if (!clarification || result.score < .99 || !/^\s*I\s/i.test(text) || text.trim().split(/\s+/).length > 10) return next;
+    if (result && !['none','sequence','clarify'].includes(result.label)) {
+        try { action = ground(ports,world,session,result,text, reason => { clarification = reason; }); }
+        catch { clarification = 'Check the current room before trying that action.'; }
+    }
+    if (!sequence && !action) {
+        if (!clarification && !binding.needsChoice(result,text) && !binding.automaticStep({ ...result,text })) return next;
+        result?.mark('unbound');
+        clarification ||= 'Choose a specific exit or item, edit the steps, or send this as story.';
     }
     const apply = async () => {
         clearReview();
-        if (!current() || !brain.current(result) || !sameAction(action,ground(ports,world,session,result,text))) {
+        if (!current() || !brain.current(result) || (!sequence && !sameAction(action,ground(ports,world,session,result,text)))) {
             result.mark('stale');
             return stale;
         }
-        const outcome = await execute(ports,world,session,action);
-        result.mark(outcome.ok ? 'applied' : 'blocked');
+        const outcome = sequence ? await executeSequence(ports,world,session,sequence)
+            : await execute(ports,world,session,action);
+        result.mark(outcome.ok ? 'applied' : outcome.reason === 'unbound' ? 'unbound' : 'blocked');
         if (outcome.ok && ports.getCurrentWorldSession() === session && input.value === text) {
             input.value = '';
             input.style.height = '';
         }
+        // A rolled-back transaction increments the epoch. Only offer
+        // editing, never send the failed plan down a second execution path.
+        if (sequence && !outcome.ok && ports.getCurrentWorldSession() === session
+            && ports.state.activeWorldId === world.id && input.value === text && brain.current(result))
+            showReview(null,outcome.message,true);
         return outcome;
     };
-    // Wrong turns are costlier than asking. Only short first-person actions with
-    // high scores and an unambiguous reference are eligible for automatic play.
-    const direct = action && result.policy === 'assist' && result.score >= .99
-        && /^\s*\*?I\s/i.test(text) && text.trim().split(/\s+/).length <= 10
-        && !/[,*'’]/.test(text) && !/\b(?:as|while|from|past|overheard|imagine|about|hope|begin|start|stop|decide|was|am|used|will|toward|towards|into my hands)\b/i.test(text)
-        && ['travel','remove','wear','take','inspect'].includes(action.kind);
-    if (direct) return apply();
-    const box = document.getElementById('world-brain-review');
-    if (!box) return next;
-    const button = (label, run) => {
-        const control = document.createElement('button');
-        control.type = 'button';
-        control.className = 'tool-btn';
-        control.textContent = label;
-        control.onclick = run;
-        return control;
-    };
-    const proposal = action ? button(action.description, apply) : document.createElement('span');
-    if (!action) proposal.textContent = clarification;
-    box.replaceChildren(proposal, button('Send as story', () => {
-        clearReview();
-        if (current()) return ports.executeWorldTurn({ type:'unassisted_story' });
-    }), button('Edit', () => { clearReview(); input.focus(); }));
-    box.hidden = false;
-    input.addEventListener('input', clearReview, { once:true });
-    if (action) result.mark('review');
-    return { ok:false, reason:'review' };
+    function showReview(proposal,reason,editOnly = false) {
+        const box = document.getElementById('world-brain-review');
+        if (!box) return { ok:false, reason:'unavailable' };
+        const button = (label, run) => {
+            const control = document.createElement('button');
+            control.type = 'button';
+            control.className = 'tool-btn';
+            control.textContent = label;
+            control.onclick = run;
+            return control;
+        };
+        const first = proposal ? button(proposal,apply) : document.createElement('span');
+        if (!proposal) first.textContent = reason;
+        box.replaceChildren(first);
+        if (!editOnly) box.append(button('Send as story', () => {
+            clearReview();
+            if (current()) return ports.executeWorldTurn({ type:'unassisted_story' });
+        }));
+        box.append(button('Edit', () => { clearReview(); input.focus(); }));
+        box.hidden = false;
+        input.addEventListener('input', clearReview, { once:true });
+        if (proposal) result.mark('review');
+        return { ok:false, reason:'review' };
+    }
+    if (result?.policy === 'assist' && (sequence?.automatic || action && binding.automaticStep({ ...result,text })))
+        return apply();
+    const proposed = sequence ? 'Try '+sequence.steps.length+' steps · '+sequence.steps.map(s=>s.text.replace(/^i /,'')).join(' → ')
+        : action?.description;
+    return showReview(proposed,clarification);
 }
 function submit(ports) {
     const world = ports.state.worlds.find(entry => entry.id === ports.state.activeWorldId);
@@ -918,13 +1022,16 @@ function observeAction(ports,world,session,action,brain,text) {
     try {
         // Snapshot only publicly selectable choices before the original action
         // can mutate the live session. Nothing is applied in the callback.
-        const o = optionsFor(ports,ports.worldForSession(world,session),session);
-        o.routes = o.routes.map(route => ({ ...route, direction:ports.getExitDirection(route.exit) }));
+        const o = actionOptions(ports,ports.worldForSession(world,session),session);
         const before = { playerLocation:session.playerLocation, outfit:session.outfit,
             removedGarments:session.removedGarments, equipment:{...session.equipment},
             inventory:(session.inventory || []).map(item => typeof item === 'string' ? item : {...item}) };
         void brain.read('world',text).then(result => {
             if (!result || !brain.current(result) || result.label === 'none') return;
+            if (result.label === 'sequence' || result.label === 'clarify') {
+                if (!root.HordeWorldActionBinding.plan(result,text)) result.mark('unbound');
+                return;
+            }
             const bound = root.HordeWorldActionBinding.bind(o,before,result,text);
             result.mark(!bound ? 'unbound' : !action ? 'grounded' : sameAction(bound,action) ? 'matched' : 'different');
         }).catch(() => {});

@@ -40,6 +40,39 @@ assert(!bind('I head into the front yard.',{label:'travel',score:.7,spans:{place
 assert(!bind('I take off my shirt ' + 'for now '.repeat(35) + 'but then stop.'));
 assert(!bind('私はシャツを脱ぐ。'));
 assert.equal(JSON.stringify([state,room]),unchanged);
+// Even maximally confident suggestions must be safe under exit reordering,
+// missing direction slots, conflicting words, and prices.
+const travelPrediction = place => ({label:'travel',score:1,spans:{place:[place]}});
+for (const routes of [room.routes, room.routes.slice().reverse()]) {
+    for (const target of routes) {
+        const name = target.target.name;
+        const match = (text, options = routes) => binding.bind({...room,routes:options},state,travelPrediction(name),text);
+        const text = 'I walk to the '+name+'.';
+        assert.equal(match(text).locationId,target.target.id);
+        for (const other of routes.filter(r=>r!==target)) {
+            assert(!match('I go to '+other.target.name+' and '+name+'.'));
+            const heading = ({up:'upstairs',down:'downstairs',out:'outside'})[other.direction] || other.direction;
+            assert(!match('I head '+heading+' to the '+name+'.'));
+        }
+        assert(!match(text,[...routes,route(name,'different',4,'north')]));
+        assert(!match(text,[...routes,{...target,exitIndex:5}]));
+        assert(!match(text,[{...target,exit:{fare:{resourceId:'coin',amount:1}}}]));
+        assert(!match(text,[{...target,exit:{cost:'one ticket'}}]));
+    }
+}
+const misleading = {...room,routes:[route('West Pier','pier',0,'east')]};
+assert(!binding.bind(misleading,state,travelPrediction('west pier'),'I head west to West Pier.'));
+assert.equal(binding.bind(misleading,state,travelPrediction('west pier'),'I head east to West Pier.').locationId,'pier');
+assert(binding.needsChoice({label:'clarify'},'I quickly go that way.'));
+assert(binding.needsChoice({label:'none'},'I hit the stairs going up, or down if someone calls.'));
+assert(!binding.needsChoice({label:'none'},'I ask, “Do we take the stairs up or down?”'));
+const confident = travelPrediction('front yard');
+for (const text of ['I head outside if it is safe.', 'I take Sam to the front yard.', 'I walk past the front yard.',
+    'I go to the front yard instead of home.', 'I go to the front yard when Sam calls.',
+    'I go to the front yard or the office.', 'Sam says “I walk to the front yard”.'])
+    assert(!binding.automaticStep({...confident,text}),text);
+assert(!binding.automaticStep({label:'wait',score:1,text:'I wait 24 hours.',spans:{time:['24 hours']}}));
+assert(!binding.sameReferent({id:'new',name:'Copper cup'},{id:'old',name:'Copper cup'}));
 const outfit = bind('I take off my shirt.');
 assert(binding.applyClothing(state,room.modules,outfit));
 assert.deepEqual(state.removedGarments,['Blue shirt']);

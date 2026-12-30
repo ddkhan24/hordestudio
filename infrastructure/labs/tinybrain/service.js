@@ -43,7 +43,8 @@ function create(ports) {
             clearTimeout(job.timer);
             status = 'ready';
             // Only bounded, non-text diagnostics live past a request. Never persist them.
-            const record = { mode: job.mode, label: result.label, score: Math.round(result.score * 100),
+            const record = { mode: job.mode, label: result.label,
+                ...(result.label === 'sequence' ? { count: result.steps?.length } : {}), score: Math.round(result.score * 100),
                 ms: Math.round(performance.now() - job.start), outcome: result.label === 'none' ? 'abstained' : 'observed' };
             history = [record, ...history].slice(0, 20);
             job.resolve({ ...result, generation, policy, mark(outcome) {
@@ -62,7 +63,7 @@ function create(ports) {
             try {
                 if (!worker) launch();
                 const id = ++nextId;
-                const timer = setTimeout(() => { if (jobs.has(id)) reset(true); }, status === 'ready' ? 1600 : 4500);
+                const timer = setTimeout(() => { if (jobs.has(id)) reset(true); }, status === 'ready' ? 3200 : 6000);
                 jobs.set(id, { mode, start: performance.now(), resolve, timer });
                 worker.postMessage({ id, mode, text });
             } catch { reset(true); resolve(null); }
@@ -74,7 +75,7 @@ function create(ports) {
 }
 if (typeof module === 'object') module.exports = { create };
 else root.HordeTinyBrain3 = create({
-    createWorker: () => new Worker('infrastructure/labs/tinybrain/worker.js?v=tb3-1'),
+    createWorker: () => new Worker('infrastructure/labs/tinybrain/worker.js?v=tb3-2'),
     update: () => root.dispatchEvent(new Event('tinybrain-status'))
 });
 })(globalThis);

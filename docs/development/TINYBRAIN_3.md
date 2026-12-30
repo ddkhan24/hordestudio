@@ -1,35 +1,42 @@
 # TinyBrain 3 · From a player’s sentence to a saved action
 
-**Playtest decision.** Start with **Review each suggestion**. The 23 MB model runs locally. It identifies an action and points to words in the player’s sentence. Worlds decides what those words refer to, checks whether the move is legal and saves the outcome. The narrator can then describe that outcome. See the [player guide](../user/tinybrain-3.md) to try this in Cedar Station.
+**Playtest recommendation.** Use **Assist with clear actions** in a fresh World. Try the [player guide](../user/tinybrain-3.md) for a five-line walk through Cedar Station. People who want to inspect every new interpretation can use Review. Existing Labs settings are preserved.
 
-## Two examples
+## How linked actions work
 
-| Player’s line | Interpretation | What the engine must establish | What survives a reload |
-| --- | --- | --- | --- |
-| “I step outside into the front yard.” | Travel, destination “front yard” | One visible exit leads there. The player can act, the lock and travel rules permit it, and the same timeline is active. | The destination and the engine’s travel result. The HUD, map and the next request read the saved location. |
-| “I take off my shirt.” | Remove, item “shirt” | The current outfit or equipped inventory contains one matching garment. | A real shirt is unequipped, remains in inventory and stops contributing equipment bonuses. A text-only shirt leaves the outfit and appears under removed clothing. |
-| “I brush the dust off my shirt.” | The raw classifier incorrectly predicted removal with two targets. | No unique target. TinyBrain issues no wardrobe operation. | The ordinary story path can still interpret the line. This is a regression case. |
+| Player’s line | Local interpretation | World decision |
+| --- | --- | --- |
+| “I take off my shirt and walk into the Lobby.” | Remove a garment, then travel. | Check the outfit, change it, advance the World, then find a current exit. Save once. |
+| “I go downstairs, then pick up the blue mug and inspect it.” | Travel, take a named item, inspect the same item. | Resolve the mug after arriving. Check the identity of the item actually picked up before inspecting it. |
+| “I go east to the Lobby.” | Direction and destination both matter. | On Rain Platform the east exit leads to Service Yard. Ask for clarification and leave the player in place. |
+| “I put my shirt on, then go to Council Landing and step into the Registry Room.” | Three sequential changes. | Without the required key, restore the original outfit, location, history and clock. Leave the draft available to edit. |
+| “I brush the dust off my shirt.” | An object mentioned in a sentence can be incidental. | The phrase cannot authorize removing a garment. Ordinary storytelling remains available. |
 
-For the two positive examples, the order of operations is the important part.
+1. **Read.** The [worker](../../infrastructure/labs/tinybrain/worker.js) checks the model digest and runs the [encoder](../../infrastructure/labs/tinybrain/engine.js) on a submitted line and a domain. It has no access to the World state, credentials or history through this interface. The intent head predicts a single intent, `sequence`, `clarify` or `none`. The tagger marks target words and links. A sequence needs one or two recognized boundaries. The worker reclassifies each clause and uses the lowest score across the line and its clauses.
+2. **Authorize.** Existing buttons and exact commands keep precedence. [Action binding](../../worlds/action-binding.js) checks the proposed operation, direction, names and visible exits. At 0.88 a proposed action can be reviewed. Assist requires at least 0.99, first-person wording, short clauses and accounted-for content. Scores are model outputs, with no probability calibration. Questions, conditions, changed minds, explicit alternatives and mixed speakers can veto execution. Route names and directions must agree even if the tagger missed a direction. A learned action cannot pay a fare.
+3. **Resolve in order.** [Scene controls](../../worlds/app/scene-controls.js) recheck the active timeline, draft, room, state version and permissions. Each step uses the same mutation code as a room button. A tick can change a route, move an NPC or change ownership. The following step looks up its target again in the resulting scene. “It” can refer to one explicitly named pickup or removed garment within this line. A subsequent use must still match the concrete item or text garment. Inspection is allowed only as the final step.
+4. **Save as one change.** Each physical step gets its normal cost, event and receipt. Quest objectives can complete during intermediate steps. [The session controller](../../worlds/app/session-controller.js) holds quest and reward notices until storage succeeds. A failed step or save rolls back the complete plan, including intermediate changes and receipts. A failed sequence asks for an edit. It cannot silently retry the same line through the storyteller.
+5. **Describe the saved result.** The optional [room narration request](../../worlds/app/turn/controller.js) is sent once, for the final action. The narrator gets the resolved facts and current outfit. Clothing close-ups deliberately omit the room. Flavor text stays outside saved state and cannot move the player. A missed contradiction in prose is still possible.
 
-1. **Read the line.** The browser worker sees the current mode and one submitted line. It returns a label, score and spans of the input. It has no World object, room IDs, tool credentials, history or save access.
-2. **Resolve references.** [Action binding](../../worlds/action-binding.js) checks literal evidence against public choices in the current scene. “House” alone cannot pick any arbitrary house. When the player literally wrote “Dispatch House” the resolver can recover the full visible exit name from a partial model tag.
-3. **Ask where needed.** Review shows the proposed action alongside Edit and Send as story. Assist can directly apply short, high-scoring, first-person movement, pickup, inspection and clothing changes. It still asks before other supported proposals. Certain unresolvable short commands ask for clarification. A clicked inventory chip identifies an exact item even when two shirts have the same name.
-4. **Use the room action engine.** [Scene controls](../../worlds/app/scene-controls.js) recheck the current draft, timeline, location, state version and proposed action. The existing World transaction owns locks, available inventory, placement, time, events, NPC effects, persistence and rollback. The action appears in the UI after commit. Observation and inspection can be read-only.
-5. **Describe what happened.** The optional [room narration request](../../worlds/narration.js) uses committed facts. A travel description gets the actual place and outfit. A clothing close-up gets only the garment change and final outfit, leaving simultaneous NPC actions in the engine log. Obvious contradictory English claims can be dropped. The reply has no authority to move the player, put a shirt back on or invalidate a saved move. If the provider fails, the engine result remains playable.
+## What the tests establish
 
-### What the preview covers
+The selected six-layer MiniLM was trained on 89,615 synthetic examples, including 75,780 World lines, 15,599 sequences and 6,017 requests labeled for clarification. The remaining examples cover Chat, Virtual Humans, Pip and editors. Only Worlds can apply new interpretations. No private play logs, conversations, saves or provider responses went into training.
 
-- **Worlds.** Existing exact commands and buttons keep their normal route. The learned interpreter gets an opportunity on other input. It can propose travel, look, wait, take, inspect, place, wear, remove and supported door or fixture transitions. It cannot choose a story ending on the player’s behalf. Explicit encounter rules and guest restrictions stay in force.
-- **Chat, Virtual Humans, Pip and builders.** Separate opt-in switches exercise the same local model in observation mode. These predictions have no authority over messages, memory, photos, schedules or editor changes. The worker discards non-World spans before posting results.
-- **Fallback.** Uncertain, long, compound, quoted, non-English or unsupported lines can continue through the ordinary DM path. Existing commands and that path still have their own parsing and validation. A fallback line can produce a different interpretation from the narrator. This preview cannot guarantee agreement for every piece of free prose.
-- **Wardrobe.** Prefer named, slotted inventory entries for clothes with real game effects. The field `removedGarments` is a bounded list of carried descriptions for older text outfits. It cannot create tradeable objects, modifiers or a physical item on the floor. A phrase like “everyday clothes” does not establish a particular shirt. Specify the garment in Outfit first.
+| Test set | Single actions selected correctly | Linked actions selected correctly | Ambiguous cases held | Extra pauses on noncommands | Wrong automatic selections |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Development, 60 lines | 9 / 9 | 17 / 17 | 14 / 14 | 4 / 20 | 0 |
+| Regression, 140 lines | 26 / 26 | 29 / 30 | 38 / 38 | 9 / 46 | 0 |
+| Additional challenge, 60 lines | 12 / 12 | 14 / 16 | 20 / 20 | 1 / 12 | 0 |
 
-## Why a small encoder
+These are the exported model and World binding rules running in [synthetic reference rooms](../../scripts/tinybrain/evaluate-gameplay.cjs). The evaluator checks action order and target identity. It simulates only the room and inventory changes needed to test binding. Browser tests exercise actual commits, schedules, storage and rollback. All evaluation lines were excluded from training by normalized exact text. Template families can overlap. The additional 60 lines were written after checkpoint selection. The first pass held 19 of 20 ambiguous inputs. A guard for competing directions fixed “I hit the stairs going up, or down if someone calls.” All three sets now serve as regressions. They do not estimate an error rate for unseen players.
 
-This is a joint intent and slot-filling task. The sentence-level head chooses a verb. A second head tags the words carrying its arguments. Separately testing when to do nothing is important because ordinary dialogue contains actionable words. See [Chen, Zhuo and Wang on joint prediction](https://arxiv.org/abs/1902.10909) and [Larson et al. on out-of-scope examples](https://aclanthology.org/D19-1131/).
+On the 140-line set the earlier training and rules handled 23 of 30 linked actions and held 36 of 38 ambiguous requests. The second run added varied travel language, multiword surfaces, pickup and placement pairs and harder counterexamples. The remaining misses include a missing direction in “head up the steps”, a low score for “check my surroundings” and “put it on again” after removing a garment. Many extra pauses involve an abandoned or conditional move. Users can edit or send the words as story.
 
-We trained four related encoders using the same generator and tested their quantized exports in Horde Studio’s JavaScript runtime. Upstream descriptions identify the starting weights. All scores below come from this project. [MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) originally produces sentence embeddings. Here its token representations feed new supervised heads. No vector database, semantic search index or private player corpus is required.
+The raw classifier alone is weaker. On the earlier 86-line cross-product set it predicted 38 of 43 positive labels correctly, with two field misses among those 38. It returned one wrong label, missed four positives and predicted an intent for four negatives. The reference room tests include the additional authorization checks. Keep those checks in place.
+
+## Earlier model comparison
+
+The original single-action experiment trained four encoders with a common generator and evaluated quantized exports in JavaScript. These numbers refer to those earlier checkpoints. They explain the choice of [MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) as the base for the new training run. Token representations feed a sentence classifier and a second classifier for token roles. Background reading includes [joint intent and slot prediction](https://arxiv.org/abs/1902.10909) and [out-of-scope examples](https://aclanthology.org/D19-1131/).
 
 | Starting checkpoint | Export size | Intended labels correct / 118 | Missed / wrong label | Unwanted / 106 | Median / p95 per line |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -40,11 +47,7 @@ We trained four related encoders using the same generator and tested their quant
 
 These 224 synthetic development lines were available during iteration. They measure intent only. Timings are one local Node CPU run on an M5 Pro with 24 GB of memory. They exclude loading the checkpoint, worker startup, binding, saving and any remote generation. Test slower devices separately.
 
-**Choice.** The six-layer model tied the best development coverage and made three fewer unwanted predictions than the two-layer MiniLM. It ships in this preview. The faster two-layer model remains worth testing on low-power devices. This evidence does not establish a universal winner.
-
-### A separate 86-line check
-
-The second set was written after training. It contains 43 intended actions and 43 negatives. There are 54 World lines and eight each for Chat, Virtual Humans, help and the editor. Only 26 positive lines have explicit argument annotations, all in Worlds. A pass in the second column requires the right label and every annotated field with the expected single span. This comparison runs **before** binding or engine validation.
+On this earlier benchmark the six-layer model tied the best development coverage while making three fewer unwanted predictions than the two-layer MiniLM. Smaller encoders may still make sense on slower hardware. The earlier 86-line comparison below also predates sequence training. A positive counted only when the label and all annotated fields matched. The 43 positives included 26 World lines with annotated fields.
 
 | Model | Label plus required fields / 43 | World subset / 27 | Unwanted actions / 43 negatives | World unwanted / 27 negatives |
 | --- | ---: | ---: | ---: | ---: |
@@ -53,68 +56,81 @@ The second set was written after training. It contains 43 intended actions and 4
 | MiniLM, 2 layers | 35 | 20 | 2 | 2 |
 | MiniLM, 6 layers | 37 | 21 | 3 | 3 |
 
-The six-layer classifier identified 39 of 43 intended labels. Two of those missed the required fields. It missed three actions entirely and misread the direction of a lock change. It also suggested three unwanted actions at scores above 99%. **A model score is not the probability that executing an action will be correct.** The grounder now vetoes the three observed false positives in the regression fixtures. The two-place case “downstairs to the loading bay” is allowed only when both spans resolve to the same exit. These examples informed subsequent guard changes. Use fresh unseen examples to evaluate the next release.
-
-[FunctionGemma](https://ai.google.dev/gemma/docs/functiongemma) is a 270M function-calling alternative worth testing if a later version must propose a sequence of typed tool calls. [GLiNER2](https://huggingface.co/fastino/gliner2-base-v1) is an alternative for extracting open-ended fields. Neither was trained or benchmarked in this comparison. Multi-action planning would also require rules for interruptions, partial success and rechecking the world after every step.
-
 ## Training and export
 
-The checked-in trainer uses Python 3.12 and Apple MLX. Training requires Apple Silicon for this tested workflow. The bundled inference runtime uses JavaScript in a Web Worker. End users do not need Python training dependencies or a model download.
+The generator combines [five product domains](../../scripts/tinybrain/examples.py) with [gameplay examples](../../scripts/tinybrain/gameplay.py). The earlier generator marked compound commands as negatives. The new generator explicitly marks clause boundaries. It varies full names, surfaces, connectors, speaker changes, abandoned actions, negation and conditional movement. It includes steps that are intelligible in language even when a particular World would prohibit execution.
 
-- [Examples](../../scripts/tinybrain/examples.py) generates 46,082 distinct mode and text pairs after filtering. Synthetic templates vary names, arguments, voice and phrasing. Negatives include questions, quoted dialogue, denials, hypothetical and multi-action lines. No private saves, chats or provider traces are training examples. The script excludes normalized evaluation text. Shared template families still limit how much generalization the test demonstrates.
-- The [trainer](../../scripts/tinybrain/train.py) starts from pinned revisions and verifies the contents against [checkpoint hashes](../../scripts/tinybrain/checkpoints.json). Input is an uncased WordPiece sequence with a domain prefix and a 48-token limit including special tokens. Runtime overflow abstains to avoid losing a final negation.
-- Train one 32-way intent head including `none`, plus token tags for outside, place, item, person, surface and time. Freeze token, position and type embedding matrices. Update the encoder blocks, normalization and both heads. Body AdamW learning rates are 0.00022 for 128 dimensions and 0.000045 for 384. Heads use 0.002. Weight decay is 0.01, dropout is 0.12, batch size is 96, seed is 731 and the run lasts four epochs. Intent loss weights `none` at 0.56. The auxiliary loss uses 0.55 times the masked token loss with weights 5 for arguments and 0.5 for other tokens.
-- [Export](../../scripts/tinybrain/export.py) uses signed 8-bit matrix rows with float scales, preserving float biases and normalization vectors. The selected version contains 22,401,830 parameters in 22,999,156 bytes including vocabulary and metadata. The SHA-256 is `f7f4d6b804fe469130149d43bc5d6e81184f8f0f036589b683974784d4f1794c`. The [worker](../../infrastructure/labs/tinybrain/worker.js) checks the digest before use.
+The [trainer](../../scripts/tinybrain/train.py) verifies pinned files against [checkpoint hashes](../../scripts/tinybrain/checkpoints.json). It uses uncased WordPiece with a domain prefix and a 48-token budget including special tokens. The worker abstains on overflow so a final negation cannot get cut off. The 34 intent classes include `none`, `sequence` and `clarify`. The seven token roles are outside, place, item, person, surface, time and link.
 
-Run from the repository root. Use a separate working directory outside the repository. The first training run downloads the pinned base files. These commands train and evaluate candidates without changing the installed model.
+Token, position and type embedding matrices are frozen. Encoder blocks, normalization and both heads are trainable. For MiniLM-L6 the AdamW learning rates are 0.000045 for the body and 0.002 for the heads. Weight decay is 0.01, dropout is 0.12, batch size is 96 and seed is 731. The intent loss gives `none` weight 0.56. The masked token loss uses weight 5 for labeled spans and 0.5 for other non-padding tokens, then contributes with multiplier 0.55. Of three epochs, the first matched the second on the 140-line regression and performed better on the earlier cross-product checks. The third missed another compound action.
 
-```sh
+The [exporter](../../scripts/tinybrain/export.py) stores matrix rows as signed eight-bit values with float scales. Biases and normalization vectors stay in float. The bundled file has 22,402,985 parameters and 23,000,380 bytes including vocabulary and metadata. Its SHA-256 is `d9141e4289083aed5bb58cb1bde3d4cbe21430f1fdd24520700c8fb99aaa1d10`.
+
+### Rebuild a candidate
+
+The tested training environment uses Apple Silicon, Python 3.12 and MLX. End users run the bundled model locally in a JavaScript worker. Run these commands from the repository root. The first run downloads the pinned base checkpoint into a temporary work directory.
+
+```
 work="$(mktemp -d)"
 python3.12 -m venv "$work/train"
 py="$work/train/bin/python"
 "$py" -m pip install -r scripts/tinybrain/requirements.txt
-"$py" scripts/tinybrain/train.py --base "$work" --models tiny bert mini2 mini6 --run v3
-for model in tiny bert mini2 mini6
+"$py" scripts/tinybrain/train.py --base "$work" --models mini6 --run auto2 --epochs 3
+for epoch in 1 2 3
 do
-  "$py" scripts/tinybrain/export.py --base "$work" --model "$model" --run v3 "$work/$model-v3.bin"
+  "$py" scripts/tinybrain/export.py --base "$work" --model mini6 --run auto2 --epoch "$epoch" "$work/candidate-$epoch.bin"
 done
-node scripts/tinybrain/evaluate.cjs "$work"/*-v3.bin
-HELDOUT=1 node scripts/tinybrain/evaluate.cjs "$work"/*-v3.bin
-TB3_MODE=world HELDOUT=1 DETAIL=1 node scripts/tinybrain/evaluate.cjs "$work/mini6-v3.bin"
+node scripts/tinybrain/evaluate.cjs "$work"/candidate-*.bin
+HELDOUT=1 node scripts/tinybrain/evaluate.cjs "$work"/candidate-*.bin
+node scripts/tinybrain/evaluate-gameplay.cjs "$work"/candidate-*.bin
 ```
 
-For a new candidate, compare the actual exported model first. Promote the model and worker digest together, refresh any changed script cache keys, update the attribution and run the packaged browser tests. Hardware and library changes can alter weights. Keep the digest tied to the exact bytes being shipped.
+Compare the quantized candidates before replacing the runtime file. Hardware and library changes can alter weights. Update the model, worker digest and cache keys together. Keep the license and attribution in the package. Verify the actual archive in a fresh profile before distributing a candidate.
 
 ## Reproduce the playtests
 
-```sh
+### Offline tests
+
+```
+model=infrastructure/labs/tinybrain/model.bin
+GATE=1 TB3_DEV=1 node scripts/tinybrain/evaluate-gameplay.cjs "$model"
+GATE=1 node scripts/tinybrain/evaluate-gameplay.cjs "$model"
+GATE=1 TB3_FRESH=1 node scripts/tinybrain/evaluate-gameplay.cjs "$model"
 node scratch/tinybrain_audit.js
 node scratch/tinybrain_browser_audit.js
+node scratch/tinybrain_sequence_browser_audit.js
 node scripts/check-engine.js
 node scripts/check-worlds-browser.js
 ```
 
-The browser test uses a disposable Cedar Station copy with Bedroom and Front Yard as room names, and a slotted shirt in inventory. It checks review, Assist, cancellation, ambiguous or missing targets, equipment, text clothing, stale edits, duplicate sends, desktop and mobile labels, actual narration payloads, an intentionally contradictory response, provider outage, reload, corrupt model bytes and local observation. The full engine and Worlds browser runs passed 167 and 36 suites respectively. The freshly unpacked portable build also passed TinyBrain, Cedar Station and Linnet Reach checks, including both endings.
+Set `DETAIL=1` for individual misses. The Node fixtures test wrong directions, reordered exits, duplicate names, conflicting destinations, clothing, costs and cancellation. Two browser tests exercise actual equipment, startup and integrity errors, provider outages, timeline changes, editing and restoring a draft during inference, repeated submission, a closed cabinet, quest rewards, simulated save failures and reload. The final engine run passed 167 of 167 suites. The Worlds browser run passed 37 of 37. The unpacked archive also passed the dedicated single-action, sequence, Cedar Station and Linnet Reach browser suites, including both endings.
 
-**Optional live tests incur provider charges.** They use fresh profiles, synthetic scenes and a key piped on standard input. Keep the report directory private and outside the repository. The test guard tracks up to 250 calls and an estimated $1.50 per report directory. Check the price assumptions before another run. Trace reports can include prompts and replies. Do not distribute them or add them to the training data.
+### Live tests
 
-```sh
+**These tests incur provider charges.** They use isolated profiles, synthetic scenes and a key read from standard input. Keep reports outside the repository. Traces can contain requests and responses. The harness caps a shared directory at 250 calls and an estimated $1.50. Verify pricing assumptions for any new run. To exercise an extracted build, first set `HORDE_TEST_APP` to the absolute path of its `Horde Studio/app` directory.
+
+```
 reports="$(mktemp -d)"
-printf '%s' "$OPENROUTER_API_KEY" | node scratch/linnet_reach_live.cjs --live "$reports" worlds/tests/tinybrain-live.json
-printf '%s' "$OPENROUTER_API_KEY" | node scratch/linnet_reach_live.cjs --live "$reports" worlds/tests/tinybrain-shadow.json
+for script in tinybrain-live tinybrain-auto tinybrain-shadow
+do
+  printf '%s' "$OPENROUTER_API_KEY" | node scratch/linnet_reach_live.cjs --live "$reports" "worlds/tests/$script.json" || break
+done
 ```
 
-Both jobs use DeepSeek V4.1 Flash and Gemma 4 31B IT via OpenRouter as narrators. TinyBrain runs on the local device for both.
+The narrator models were **DeepSeek V4.1 Flash** and **Gemma 4 31B IT** via OpenRouter. The same local MiniLM interpreted both sets of inputs. The Assist fixtures never click a suggestion. A test fails if a held plan makes a provider call or an applied plan sends the wrong outfit or a conflicting room to the narrator. The clothing-only prompt contains the change and current outfit.
 
-| Test | Scope | Outcome |
+| Test | Scenarios across both narrators | Result |
 | --- | --- | --- |
-| Observe only | 23 scripted routes per narrator, six bundled Worlds, 312 steps | 176 matches to direct commands, 54 abstentions, 82 reloads, no scenario failures. Repeated waits and other exact commands are common. This measures consistency on those paths. |
-| Assist on the extracted build | Cedar Station and Linnet Reach with each narrator, 24 steps | 16 applied actions, two correctly blocked attempts at the locked Registry, six reloads, no scenario failures. The harness accepts review suggestions. |
+| Assist, single actions | 4 runs in Cedar Station and Linnet Reach, 24 steps | 16 applied, 2 blocked by the locked Registry Room, 6 reloads |
+| Assist, linked actions and conflicting routes | 12 runs across all six bundled Worlds, 64 steps | 22 applied, 18 clarifications, 4 locked-door rollbacks, 20 reloads |
+| Observe only | 46 runs across six Worlds, 312 steps | 176 direct command matches, 40 unbound, 14 abstentions, 82 reloads |
 
-The first live runs exposed missed waits and named doors, a partial “Dispatch House” span and a mistaken test expectation about a closed, unlocked door. The current fixtures separately test the genuinely locked route. All 16 final narration requests returned HTTP 200. Twelve displayed additional prose. Four used only the saved engine result. Optional narration can be omitted even when the provider responds. The clothing test also runs alongside a scheduled NPC opening a drawer. Both providers received just the garment result and final outfit for that close-up. The NPC action remained in the engine log. These counts do not measure writing quality or general free-form roleplay.
+The two Assist fixtures yielded 38 successful narration requests for saved actions and no request for any of the 24 held or blocked submissions. Median local interpretation time was 247 ms and the 95th percentile was 476 ms over the 62 submitted lines on one M5 Pro. These measurements include worker startup on first use and exclude saving and remote generation. Test low-power machines separately. A successful request verifies the handoff. It does not grade the writing or guarantee that generated prose is consistent.
 
-## Runtime boundaries and next experiments
+## Runtime limits
 
-The [service](../../infrastructure/labs/tinybrain/service.js) is active only when explicitly enabled in Labs. Observe only is the default policy. The lazy worker has a six-job limit, startup and request deadlines, cancellation on configuration changes and a short retry delay after failure. The latest 20 diagnostics contain mode, label, rounded score, latency and outcome in memory. The UI does not keep raw inputs in this log. Ordinary chat, history, saves and remote narration retain their existing data paths.
+The [service](../../infrastructure/labs/tinybrain/service.js) is opt-in. Observe only is the default policy. The worker accepts up to six pending jobs with a six-second startup deadline, 3.2 seconds once ready and a ten-second retry delay on failure. Updating the configuration cancels requests. The latest 20 diagnostics contain mode, label, optional step count, score, timing and outcome in memory. No raw input is stored in that diagnostic log. Ordinary chat, history, saves and remote narration retain their existing data paths.
 
-Collect new, consented and de-identified test cases separately from training. Split by author, World and wording family. Test pronouns, typos, similar exit names, interruptions, changes of mind and third-person speech. Track wrong **committed** actions, missed actions, clarification burden and divergence among the saved state, UI and narration. Evaluate on lower-end hardware. Keep Review available and leave other product areas in observation until each has its own scoped validation and rollback tests.
+Ordinary storytelling can still make its own interpretation when language is unsupported or the user chooses Send as story. The preview deliberately leaves combat, clock changes, purchases, explicit decisions, independent NPC commands and unrestricted paragraph-length plans outside learned automatic execution. Text-only removed garments are kept in `removedGarments`. They cannot generate paid inventory or modifiers.
+
+For another training round, reserve independent examples by author, World and wording family. Track wrong committed actions, valid actions interrupted, noncommands paused and location or outfit conflicts across the UI, save and prose. Keep player logs private and separate from any future training corpus.

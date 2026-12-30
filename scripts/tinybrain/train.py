@@ -122,6 +122,9 @@ def train(args, model):
     withheld={' '.join(tokens(r[1])) for r in test}
     if (HERE/'heldout.json').exists():
         withheld.update(' '.join(tokens(r[1])) for r in json.loads((HERE/'heldout.json').read_text()))
+    for name in ('gameplay-dev.json','gameplay-test.json','gameplay-fresh.json'):
+        file=HERE/name
+        if file.exists(): withheld.update(' '.join(tokens(r[0])) for r in json.loads(file.read_text()))
     rows=[r for r in samples() if r[1] not in withheld]
     print(model,len(rows),'train',len(test),'previous test inputs, no text overlap',flush=True)
     raw=mx.load(str(path/'model.safetensors'))
@@ -176,8 +179,8 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--base',type=Path,required=True)
     parser.add_argument('--models',nargs='+',choices=CHECKPOINTS,default=list(CHECKPOINTS))
-    parser.add_argument('--epochs',type=int,default=4)
-    parser.add_argument('--run',default='v3')
+    parser.add_argument('--epochs',type=int,default=3)
+    parser.add_argument('--run',default='auto')
     parser.add_argument('--seed',type=int,default=731)
     parser.add_argument('--batch',type=int,default=96)
     parser.add_argument('--lr',type=float)

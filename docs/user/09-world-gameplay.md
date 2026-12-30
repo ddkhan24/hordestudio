@@ -21,7 +21,7 @@ The examples use exact English commands. Conversations beyond the listed topics,
 
 For your own World, open **Studio → Systems, Stats & Quests → Resolve exact commands locally**. Set **Minutes per item or dialogue action** from 0 to 60. Cedar Station uses zero for practice. The other starters use one minute. Travel uses the duration of the exit. Waiting uses the requested number of minutes from 1 to 1,440.
 
-For free-form movement and clothing actions, see [TinyBrain 3 and World actions](tinybrain-3.md).
+For automatic movement, clothing and object handling, see [TinyBrain 3 and World actions](tinybrain-3.md). Assist can take up to three steps in order, such as “I pick up the blue mug and put it on the worktable.” A blocked step leaves the whole sequence unsaved.
 
 ### Try the room controls in Cedar Station
 

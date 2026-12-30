@@ -72,7 +72,7 @@ def play_topic(topic_id, title, terms, body, shot=None, example=None):
 topics['labs-and-tinybrain-local-cognition']['body']=world_section('17-settings.md','## Labs and TinyBrain local cognition','## Pip, customization')
 pages[where:where]=[
     play_topic('tinybrain-3','TinyBrain 3 and World actions',
-        ['TinyBrain 3','Wear','Remove','Review','Assist','Player actions','World movement','Outfit','Local interpreter'],
+        ['TinyBrain 3','Wear','Remove','Review','Assist','Player actions','World movement','Outfit','Local interpreter','Compound actions','Ambiguous movement','Linked steps','Automatic actions','Rollback'],
         world_section('tinybrain-3.md','# TinyBrain 3 and World actions')),
     play_topic('cedar-station-room-actions','Cedar Station and room actions',
         ['Cedar Station','Room actions','Studio Key','Blue Mug','Look around','Wait','Resolve exact commands locally','Playtest draft'],
