@@ -20,7 +20,7 @@
  */
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { app, functionSource, buildContext } = require('./app_source.js');
+const { functionSource, buildContext } = require('./app_source.js');
 
 const context = { saveState: async () => {}, saveWorldsState: async () => {}, showToast() {}, console: { warn() {}, log() {} }, state: { worldInstances: {} } };
 buildContext(vm, ['normalizeAuthoredWorld', 'normalizeWorldShops', 'normalizeWorldFactions',
@@ -167,12 +167,15 @@ test('repair is idempotent', () => {
     assert.equal(JSON.stringify(raw), once, 'repairing twice changed the world again');
 });
 
-test('out-of-range place state is clamped', () => {
+test('authored place state clamps population, food and unrest and cleans condition labels', () => {
     const raw = { id: 'w', name: 'X', entities: [],
-        locations: [{ id: 'l', name: 'L', danger: 5000, prosperity: -20, conditions: ['', ' curfew '] }] };
+        locations: [{ id: 'l', name: 'L', population: 0, food: 5000, unrest: -20,
+            conditions: ['', ' curfew '], controlFactionId: 'missing' }] };
     context.normalizeAuthoredWorld(raw);
-    assert.equal(raw.locations[0].danger, 100);
-    assert.equal(raw.locations[0].prosperity, 0);
+    assert.equal(raw.locations[0].population, 1);
+    assert.equal(raw.locations[0].food, 100);
+    assert.equal(raw.locations[0].unrest, 0);
+    assert.equal(raw.locations[0].controlFactionId, undefined);
     assert.deepEqual(raw.locations[0].conditions, ['curfew'], 'a blank condition survived');
 });
 
@@ -190,15 +193,18 @@ test('the repair runs on load, import, save, export and delete', () => {
         assert(/normalizeAuthoredWorld\(/.test(source),
             `a world can reach ${label} unrepaired`);
     });
-    // Import and export are wired inside a larger setup function, so they are
-    // pinned against the file with enough context to be unambiguous.
-    assert(/world\.lorebook = Array\.isArray\(world\.lorebook\) \? world\.lorebook : \[\];\s*(\/\/[^\n]*\n\s*)*normalizeAuthoredWorld\(world\);/.test(app),
-        'an imported world is never repaired — the crash that motivated this is back');
-    assert(/normalizeAuthoredWorld\(state\.editingWorld\);[\s\S]{0,700}?const data = JSON\.stringify\(exportedWorld/.test(app),
+    const importFile = functionSource('setupWorldImport');
+    const repairBeforeInstall = /normalizeAuthoredWorld\(world\);(?:(?!state\.worlds\.push\(world\))[\s\S])*state\.worlds\.push\(world\)/g;
+    assert.equal([...importFile.matchAll(repairBeforeInstall)].length, 2,
+        'both the campaign and template imports repair definitions before installing them');
+    assert.match(importFile, /await importLivingWorldState\(raw\)/);
+    assert.match(functionSource('importLivingWorldState'), repairBeforeInstall,
+        'Living World archive import must also repair the world before installation');
+    assert(/normalizeAuthoredWorld\(state\.editingWorld\);[\s\S]{0,700}?const data = JSON\.stringify\(exportedWorld/.test(functionSource('setupWorldStudioLogic')),
         'an exported world is never repaired, so damage travels to whoever opens it');
-    assert(/entities\.splice\(idx, 1\);[\s\S]{0,200}?normalizeAuthoredWorld/.test(app),
+    assert(/entities\.splice\(idx, 1\);[\s\S]{0,200}?normalizeAuthoredWorld/.test(functionSource('renderWorldEntities')),
         'deleting a person leaves their standings behind');
-    assert(/removeWorldLocationRecord\(state\.editingWorld, loc\.id\);[\s\S]{0,300}?normalizeAuthoredWorld/.test(app),
+    assert(/removeWorldLocationRecord\(state\.editingWorld, loc\.id\);[\s\S]{0,300}?normalizeAuthoredWorld/.test(functionSource('renderWorldLocations')),
         'deleting a place bypasses the canonical-link cleanup transaction');
 });
 

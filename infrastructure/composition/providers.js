@@ -60,6 +60,7 @@ let getHordeSpeechProvidersInstanceCache;
 function getHordeSpeechProvidersInstance() {
     if (!getHordeSpeechProvidersInstanceCache) getHordeSpeechProvidersInstanceCache = HordeSpeechProviders.create({
         get apiBase() { return apiBase; },
+        get companionOutputModelCache() { return companionOutputModelCache; },
         get authHeaders() { return authHeaders; },
         get buildCompanionTTSRequest() { return buildCompanionTTSRequest; },
         get cloudProviderName() { return cloudProviderName; },
@@ -96,6 +97,7 @@ let getHordeProviderCatalogInstanceCache;
 function getHordeProviderCatalogInstance() {
     if (!getHordeProviderCatalogInstanceCache) getHordeProviderCatalogInstanceCache = HordeProviderCatalog.create({
         get apiBase() { return apiBase; },
+        get configureContextSliderForModel() { return configureContextSliderForModel; },
         get getCompanionOutputModels() { return getCompanionOutputModels; },
         get getOpenRouterModels() { return getOpenRouterModels; },
         get getSettingsEmbeddingCatalog() { return getSettingsEmbeddingCatalog; },
@@ -160,6 +162,7 @@ function videoOutputFromPayload(arg0) { return getHordeVideoProvidersInstance().
 function normalizeProviderCatalogModel(arg0) { return getHordeProviderCatalogInstance().normalizeProviderCatalogModel.apply(this, arguments); }
 
 async function getOpenRouterModels() { return getHordeProviderCatalogInstance().getOpenRouterModels.apply(this, arguments); }
+function getTextModelCatalogEntry(modelId, source) { return getHordeProviderCatalogInstance().getTextModelCatalogEntry(modelId, source); }
 
 function verifyModelCapabilities(arg0, arg1) { return getHordeProviderCatalogInstance().verifyModelCapabilities.apply(this, arguments); }
 

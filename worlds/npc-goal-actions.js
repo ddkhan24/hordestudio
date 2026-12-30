@@ -397,6 +397,19 @@ function selectNpcGoal(npc, world, session, turn, context = {}) {
     return winner;
 }
 
+// Shared doors can change after an agent has proposed a route. A closed,
+// unlocked door permits passage. The movement executor checks keys and access.
+function npcRouteLocked(exit, world, session, fromId, toId) {
+    if (!exit?.doorId || world.sandboxConfig?.doorAccess === false) return false;
+    const saved = session.unlockedExits?.[exit.doorId];
+    if (saved === 'sealed') return true;
+    if (exit.physicalDoor === false || saved === true || saved === 'closed') return false;
+    if (saved === 'locked') return true;
+    if (['locked', 'sealed'].includes(exit.doorInitialState) || exit.lockState === 'sealed') return true;
+    if (exit.lockState !== 'locked' && ['closed', 'open'].includes(exit.doorInitialState)) return false;
+    return lore.exitLock(exit, session, fromId, toId).currentState === 'locked';
+}
+
 // A decision is an ordinary goal step plus its provenance. The catalogue is
 // deliberately limited to facts available at the actor's current place.
 function npcGoalOptions(npc, world, session, context = {}) {
@@ -413,11 +426,7 @@ function npcGoalOptions(npc, world, session, context = {}) {
         const target = world.locations?.find(item => item.id ===
             (typeof exit === 'string' ? exit : exit.targetLocationId || exit.to));
         if (!target || context.knowsPlace?.(actor, target.id) === false) continue;
-        // A closed, configured door needs its own confirmed transition before
-        // a named destination can become an immediately executable move.
-        const closedDoor = typeof exit === 'object' && exit.doorId
-            && (exit.requiredItem || exit.allowCheckUnlock || exit.lockState === 'locked')
-            && session.unlockedExits?.[exit.doorId] !== true;
+        const closedDoor = npcRouteLocked(exit, world, session, place, target.id);
         if (!closedDoor) add(`go to ${target.name || target.id}`, 'actor_move',
             { actor_id: actor, to_location_id: target.id }, target.id,
             ['known_route', 'access', 'travel_time']);
@@ -652,10 +661,11 @@ function goalStepKey(npc, step, world, session) {
     const target = session.entityStates?.[payload.item_id || payload.target_id
         || payload.container_id] || {};
     const exit = (place?.exits || []).find(item => typeof item === 'object'
-        && (item.doorId === payload.target_id || item.targetLocationId === payload.to_location_id));
+        && ((payload.target_id && item.doorId === payload.target_id)
+            || (payload.to_location_id && (item.targetLocationId || item.to) === payload.to_location_id)));
     return JSON.stringify({ goal: state.goal, effect, location: state.location,
         inventory: state.inventory, target, exit,
-        unlocked: exit?.doorId ? session.unlockedExits?.[exit.doorId] === true : null });
+        doorState: exit?.doorId ? session.unlockedExits?.[exit.doorId] ?? null : null });
 }
 
 function npcGoalStepSatisfied(npc, step, world, session) {
@@ -693,12 +703,12 @@ function npcGoalStepSatisfied(npc, step, world, session) {
     return false;
 }
 
-function inspectNpcGoalStep(npc, step, world, session, turn, context = {}) {
+function inspectNpcGoalStep(npc, step, world, session, simulationMinute, context = {}) {
     const state = session.entityStates?.[npc?.id];
     if (!state?.goal || !step) return { ok: false, reason: 'missing_goal_step' };
     const previous = state.goalActionProgress;
-    if (previous?.goal === state.goal && previous.lastCheckedTurn === turn)
-        return { ok: false, reason: 'already_checked_this_turn' };
+    if (previous?.goal === state.goal && previous.lastCheckedMinute === simulationMinute)
+        return { ok: false, reason: 'already_checked_this_minute' };
     const key = goalStepKey(npc, step, world, session);
     if (previous?.goal === state.goal && previous.status === 'blocked'
         && previous.key === key && JSON.stringify(previous.effect) === JSON.stringify(step.effect))
@@ -711,7 +721,7 @@ function inspectNpcGoalStep(npc, step, world, session, turn, context = {}) {
     return { ok: true, key };
 }
 
-function recordNpcGoalStep(npc, step, session, turn, inspection, result) {
+function recordNpcGoalStep(npc, step, session, simulationMinute, inspection, result) {
     const state = session.entityStates?.[npc.id];
     if (!state) return;
     state.goalActionProgress = { npcId: npc.id, goal: state.goal,
@@ -721,7 +731,7 @@ function recordNpcGoalStep(npc, step, session, turn, inspection, result) {
         status: result.ok ? 'executed' : 'blocked',
         lastResult: result.ok ? 'confirmed' : result.reason,
         blockedReason: result.ok ? '' : result.reason,
-        lastCheckedTurn: turn, key: inspection.key,
+        lastCheckedTurn: session.turnCount, lastCheckedMinute: simulationMinute, key: inspection.key,
         eventId: result.ok ? result.event?.id || '' : '' };
 }
 

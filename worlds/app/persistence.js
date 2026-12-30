@@ -55,7 +55,9 @@ async function livingWorldFileServiceAvailable() {
     if ((0, __hordeExtractPorts________.livingWorldFileService) === false && Date.now() - (0, __hordeExtractPorts________.livingWorldFileCheckedAt) < 5000) return false;
     __hordeExtractPorts________.livingWorldFileCheckedAt = Date.now();
     try {
-        const response = await fetch('/living-worlds/list', { cache: 'no-store' });
+        const response = await fetch('/living-worlds/list', {
+            cache: 'no-store', signal: AbortSignal.timeout(5000)
+        });
         if (!response.ok) return (__hordeExtractPorts________.livingWorldFileService = false);
         const result = await response.json();
         return (__hordeExtractPorts________.livingWorldFileService = Array.isArray(result.timelines));
@@ -99,6 +101,7 @@ function livingWorldFileWorld(world, timelineId) {
 
 async function writeLivingWorldFile(world, timeline, { required = false } = {}) {
     if (!world || !timeline) return false;
+    if (world.id === __hordeExtractPorts________.state.worldPlaytest?.id) return false;
     if (!await (0, __hordeExtractPorts________.livingWorldFileServiceAvailable)()) {
         if (required) throw new Error('The local Living World file service is unavailable.');
         return false;
@@ -110,7 +113,8 @@ async function writeLivingWorldFile(world, timeline, { required = false } = {}) 
     const previous = (0, __hordeExtractPorts________.livingWorldFileWrites).get(key) || Promise.resolve();
     const current = previous.catch(() => {}).then(async () => {
         const response = await (0, __hordeExtractPorts________.livingWorldFileRequest)('save', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload,
+            signal: AbortSignal.timeout(15000)
         });
         return response.json();
     });
@@ -164,8 +168,10 @@ function worldRecordsForPersistence(savingWorldMedia, {
     // must see the last committed World, not a half-applied player action.
     const pendingTurn = prepared ? null : (0, __hordeExtractPorts________.worldTurnPersistenceFence)?.committing
         ? null : (0, __hordeExtractPorts________.worldTurnPersistenceFence);
-    const worldSource = prepared ? ((0, __hordeExtractPorts________.state).worlds || []).map(world =>
+    const preview = __hordeExtractPorts________.state.worldPlaytest;
+    const source = prepared ? ((0, __hordeExtractPorts________.state).worlds || []).map(world =>
         world.id === prepared.worldId ? prepared.world : world) : ((0, __hordeExtractPorts________.state).worlds || []);
+    const worldSource = preview ? source.filter(world => world.id !== preview.id) : source;
     const storedWorlds = worldSource.map(world =>
         pendingTurn?.worldId === world.id ? pendingTurn.worldManifest
             : (0, __hordeExtractPorts________.worldPersistenceManifest)(prepared ? (0, __hordeExtractPorts________.safeJsonClone)(world) : world));
@@ -189,9 +195,11 @@ function worldRecordsForPersistence(savingWorldMedia, {
     const liveInstances = prepared
         ? { ...((0, __hordeExtractPorts________.state).worldInstances || {}), [prepared.worldId]: prepared.instance }
         : isPlainObject((0, __hordeExtractPorts________.state).worldInstances) ? (0, __hordeExtractPorts________.state).worldInstances : {};
-    const instances = pendingTurn?.worldId && Object.hasOwn(liveInstances, pendingTurn.worldId)
+    const all = pendingTurn?.worldId && Object.hasOwn(liveInstances, pendingTurn.worldId)
         ? { ...liveInstances, [pendingTurn.worldId]: pendingTurn.instance }
         : liveInstances;
+    const instances = preview ? { ...all } : all;
+    if (preview) delete instances[preview.id];
     const instanceIds = Object.keys(instances);
     const previousIds = (0, __hordeExtractPorts________.persistedWorldInstanceIds);
     const legacyMode = previousIds === null && (0, __hordeExtractPorts________.worldMigrationDeferred);
@@ -205,7 +213,7 @@ function worldRecordsForPersistence(savingWorldMedia, {
     const records = {
         worlds: storedWorlds,
         worldRecoverySnapshots: recoverySnapshots,
-        activeWorldId: (0, __hordeExtractPorts________.state).activeWorldId
+        activeWorldId: preview ? preview.previousId : (0, __hordeExtractPorts________.state).activeWorldId
     };
     if (legacyMode) {
         // If the first sharding transaction could not fit beside the legacy
@@ -217,7 +225,9 @@ function worldRecordsForPersistence(savingWorldMedia, {
     // legacy record. A failed transaction leaves the complete v1 map intact.
     if (migrate) records.worldInstances = {};
     changedIds.forEach(id => { records[`worldInstance:${id}`] = instances[id]; });
-    (0, __hordeExtractPorts________.pendingWorldSnapshotBackups).forEach((backup, key) => { records[key] = backup; });
+    (0, __hordeExtractPorts________.pendingWorldSnapshotBackups).forEach((backup, key) => {
+        if (!preview || backup.worldId !== preview.id) records[key] = backup;
+    });
     if (previousIds) previousIds.forEach(id => {
         if (!Object.hasOwn(instances, id)) records[`worldInstance:${id}`] = null;
     });
@@ -268,7 +278,9 @@ async function commitWorldMigrationAware(records, { legacyInstances = (0, __hord
         // incomplete shard index. It may still fail if storage is truly full.
         const legacyRecords = Object.fromEntries(Object.entries(records).filter(([key]) =>
             key !== 'worldInstanceIndex' && !key.startsWith('worldInstance:')));
-        legacyRecords.worldInstances = legacyInstances;
+        legacyRecords.worldInstances = { ...legacyInstances };
+        const preview = __hordeExtractPorts________.state.worldPlaytest;
+        if (preview) delete legacyRecords.worldInstances[preview.id];
         await (0, __hordeExtractPorts________.HordeDB).setMultiple(legacyRecords, { managedRetry: true });
         for (const key of (0, __hordeExtractPorts________.pendingWorldSnapshotBackups).keys()) {
             if (Object.hasOwn(legacyRecords, key)) (0, __hordeExtractPorts________.pendingWorldSnapshotBackups).delete(key);
@@ -331,6 +343,7 @@ async function persistPreparedWorldTurn(world, sess, workingState) {
             throw new Error('missing_world_instance');
         const sessionIndex = liveInstance.sessions.findIndex(item => item.id === sess.id);
         if (sessionIndex < 0) throw new Error('missing_world_session');
+        if (world.id === __hordeExtractPorts________.state.worldPlaytest?.id) return;
         const preparedInstance = (0, __hordeExtractPorts________.safeJsonClone)(liveInstance);
         preparedInstance.sessions[sessionIndex] = candidate.session;
         const snapshot = (0, __hordeExtractPorts________.worldRecordsForPersistence)(false, {
@@ -352,6 +365,8 @@ async function persistPreparedWorldTurn(world, sess, workingState) {
 }
 
 async function saveWorldsState({ worldId = null } = {}) {
+    const preview = __hordeExtractPorts________.state.worldPlaytest;
+    if (preview && (worldId || __hordeExtractPorts________.state.activeWorldId) === preview.id) return;
     if (worldId) (0, __hordeExtractPorts________.worldSaveRequestedIds).add(String(worldId));
     else __hordeExtractPorts________.worldSaveActiveRequested = true;
     __hordeExtractPorts________.worldSaveQueued = true;

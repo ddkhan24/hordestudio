@@ -11,7 +11,7 @@ A World template defines the setting: locations, people, items, factions, lore, 
 Edit the template in World Studio. Play in World Play. New starting quests and Starting Lives apply to new timelines; changing them does not silently rewrite an existing campaign. Use Timeline > Correct world state when you deliberately need to repair current canonical state.
 The narrator describes the scene, while Horde's local rules and state systems govern movement, checks, inventory and other enabled mechanics. A confident sentence in the prose is not proof that a canonical item or quest changed. Inspect the HUD and records after important actions.
 Start with a small map and one playable situation. Add rules and society systems only when the setting needs them. Off / Pure Narrative disables optional mechanics while retaining core movement, world canon, memory and NPC identity.
-The included worlds provide different examples: Vaelora for a medieval sandbox; Bellwether for a large town; The Shattered Crown for a campaign; Policy Panic for workplace comedy.
+Try Cedar Station to learn the controls or [Linnet Reach](world-linnet-reach.md) to investigate a district where evidence changes hands.
 
 ![Choose a World template or start a new one.](screens/world-selection.webp)
 
@@ -39,14 +39,14 @@ World Studio > Basics defines the World's name, description, banner, Dungeon Mas
 The short description helps you find the world in the library. The narrator field describes voice, genre, point of view and constraints. Use concise operational directions such as "Do not reveal hidden motives before evidence is discovered" rather than a long list of contradictory stylistic demands.
 Intro Message is the exact narration shown when a new session begins. Leave it empty if you want the AI to improvise an opening. An intro should place the player coherently at the actual starting location and introduce an actionable situation.
 A banner is optional. Supported uploaded images are normalized for the card/play background. Visual art does not create locations or rules; author those in their own pages.
-Save the World before entering. Re-enter a new timeline when testing a changed opening or Starting Life. An existing campaign has its own played history and should not be used as a clean-template test.
+Choose **Playtest draft** to try an unsaved opening, route or Starting Life on a temporary timeline. **Exit** returns to the editor with your draft intact and discards test progress. Save the World and use **Enter World** for a campaign you want to resume.
 
 **Example**
 
 Narrator: Grounded coastal mystery; concise scenes and concrete clues. Respect canonical location and inventory. Keep Jo's private knowledge hidden until discovered.
 Intro: Rain taps the lobby windows. Jo points toward the east gallery. "The frame is here. The painting isn't."
 
-## The three bundled starter worlds
+## Bundled Worlds
 
 These are already present in **Worlds**. Open a card to read its premise before selecting **Enter World** or editing a copy.
 
@@ -55,5 +55,8 @@ These are already present in **Worlds**. Open a card to read its premise before 
 | **The Shattered Crown of Aldenmere** | A three-act heroic fantasy mystery about a murdered reeve, a silent mine and an old oath. The opening is in Emberwick. | Ask about the thirteenth bell, then inspect the village and mapped exits. |
 | **Bellwether, 2005 — A Suburban Life** | A detailed American town in 2005 with neighborhoods, institutions and everyday social threads. | Choose a starting role and explore one neighborhood before opening a larger storyline. |
 | **Vaelora: The Living Realm** | A broad medieval realm with settlements, factions, trade and living-world simulation. | Start in Dunmere, look at the local map and follow one nearby route. |
+| **Cedar Station** | A radio station with a locked studio and a storm closing the service yard. | Find the key in the Lobby, then take the stairs. |
+| **[Linnet Reach](world-linnet-reach.md)** | A tidal district where people carry physical evidence between rooms and a press records your choice of inquiry. | Read the Dispatch Press and ask the clerk about the notice. |
+| **Policy Panic** | A workplace comedy with office politics and competing requests. | Meet the people at your starting location and explore one connected room. |
 
-Starter content is authored setting data. A text model is still required for generated narration, and the quality of its decisions depends on the selected model. Duplicate or export a template before making major edits to a bundled setting.
+Starter Worlds include authored settings and actions. A text model generates freeform narration. The room buttons and supported typed commands use the engine directly. Duplicate or export a template before making major edits to a bundled setting.

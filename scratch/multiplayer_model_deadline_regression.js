@@ -1,22 +1,19 @@
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const vm = require('node:vm');
 const modelClient = require('../worlds/model-client.js');
-const app = fs.readFileSync('app.js', 'utf8');
-const start = app.indexOf('async function executeIsolatedMultiplayerTurn(');
-const end = app.indexOf('\nfunction buildWorldMultiplayerSnapshot(', start);
-assert.ok(start >= 0 && end > start);
+const { functionSource } = require('./app_source');
 const runtime = { console, state: { globalSettings: { defaultModel: 'audit' } },
     HordeWorldModelClient: modelClient,
     normalizedProviderId: value => value,
     providerHasCredentials: () => true, providerDisplayName: value => value,
     providerApiBase: () => 'https://audit.invalid', providerAuthHeaders: () => ({}), providerAttributionHeaders: () => ({}),
-    sanitizeMessagesForProvider: value => value, multiplayerMessageText: value => value,
-    parseMultiplayerReceipt: value => JSON.parse(value), humanizeApiError: value => value };
+    sanitizeMessagesForProvider: value => value, humanizeApiError: error => error.message,
+    extractJSON: () => null, safeParseJSONRepair: () => null };
 runtime.window = runtime;
 vm.createContext(runtime);
-vm.runInContext(app.slice(start, end), runtime);
+vm.runInContext(['multiplayerMessageText', 'parseMultiplayerReceipt', 'executeIsolatedMultiplayerTurn']
+    .map(functionSource).join('\n'), runtime);
 const campaign = { provider: 'audit', snapshot: { history: [] }, system: {}, model: 'audit' };
 
 async function main() {
@@ -37,6 +34,10 @@ async function main() {
         assert.equal(result.text, 'The party enters the keep.');
         assert.ok(bodies[0].response_format);
         assert.ok(!bodies[1].response_format, 'bounded transport must preserve compatible-provider retries');
+        const malformed = runtime.parseMultiplayerReceipt('Footsteps approach. {"operations": [');
+        assert.equal(malformed.narration, 'Footsteps approach.');
+        assert.equal(malformed.operations.length, 0);
+        assert.throws(() => runtime.parseMultiplayerReceipt('{"operations": ['), /malformed campaign state/);
         const controller = new AbortController(); controller.abort();
         await assert.rejects(runtime.executeIsolatedMultiplayerTurn(campaign, 'Act', { signal: controller.signal }),
             error => error.name === 'AbortError');

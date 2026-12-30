@@ -8,12 +8,12 @@
 
 Character cards & group rooms · Living Worlds · Virtual Humans 2.0 · Optional RPG rules · Multiplayer · Video Adventures
 
-[**Download v18.3.6**](https://github.com/ddkhan24/hordestudio/releases/tag/v18.3.6) · [Release notes](docs/releases/v18.3.6.md) · [Quick start](#quick-start) · [Discord](https://discord.gg/9eyjcMbsST)
+[**Download v18.3.8**](https://github.com/ddkhan24/hordestudio/releases/tag/v18.3.8) · [Release notes](https://github.com/ddkhan24/hordestudio/blob/v18.3.8/docs/releases/v18.3.8.md) · [Quick start](#quick-start) · [Discord](https://discord.gg/9eyjcMbsST)
 
 Horde Studio brings your characters, stories and simulations into one local application. Import a character card and start a conversation, build a world with places and consequences, host a campaign with friends, or create a virtual human whose conversations draw on an ongoing life. Connect your own local models or cloud providers; the application does not include paid inference.
 
 > [!NOTE]
-> **About this fork:** `Frief84/hordestudio` includes the Worlds changes described below. The v18.3.6 download and release notes above point to the upstream release and do not include these fork changes. To try them, run this repository's `main` branch from source using the [development instructions](#development). These changes have not been merged upstream.
+> The download above is the published v18.3.8 build. To try the changes in this checkout, follow the [development instructions](#development).
 
 ## Built-in user manual and Pip
 
@@ -155,7 +155,7 @@ Horde Studio is free to run and its source is available in this repository. The 
 
 ## Quick start
 
-Download the [v18.3.6 portable ZIP](https://github.com/ddkhan24/hordestudio/releases/tag/v18.3.6), extract the complete folder, then run the launcher for your operating system. Do not open `index.html` by itself. When updating, keep a verified backup, restart the launcher and refresh the browser.
+Download the [v18.3.8 portable ZIP](https://github.com/ddkhan24/hordestudio/releases/tag/v18.3.8), extract the complete folder, then run the launcher for your operating system. Do not open `index.html` by itself. When updating, keep a verified backup, restart the launcher and refresh the browser.
 
 That portable ZIP is the upstream release. For the Worlds changes in this fork, clone or download this repository's `main` branch and launch it from the source folder as shown under [Development](#development).
 

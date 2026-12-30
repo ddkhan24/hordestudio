@@ -32,6 +32,7 @@ function getHordeStorySummaryInstance() {
         get apiBase() { return apiBase; },
         get authHeaders() { return authHeaders; },
         get buildWorldSummary() { return buildWorldSummary; },
+        get chatPersona() { return chatPersona; },
         get ensureChatContinuity() { return ensureChatContinuity; },
         get getCurrentWorldSession() { return getCurrentWorldSession; },
         get getSessionForOwner() { return getSessionForOwner; },
@@ -145,8 +146,11 @@ function updateContextSliderUI(sliderId, valId, badgeId) {
     return HordeContextControls.updateContextSliderUI(sliderId, valId, badgeId, document);
 }
 
-function configureContextSliderForModel(sliderId, modelId) {
-    return HordeContextControls.configureContextSliderForModel(sliderId, modelId, openRouterModels, document);
+function configureContextSliderForModel(sliderId, modelId, requestedBudget) {
+    const effectiveModel = modelId || state.globalSettings.defaultModel;
+    const model = getTextModelCatalogEntry(effectiveModel);
+    return HordeContextControls.configureContextSliderForModel(sliderId, effectiveModel,
+        model ? [model] : [], document, requestedBudget);
 }
 
 function applyGlobalStyles() {

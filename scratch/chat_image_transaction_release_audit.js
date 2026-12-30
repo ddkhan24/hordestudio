@@ -1,10 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+const { functionSource } = require('./app_source');
 const vm = require('node:vm');
-const source = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
-const handler = source.slice(source.indexOf('async function handleChatImageGeneration('), source.indexOf('// --- Chat View Logic ---'));
+const handler = functionSource('handleChatImageGeneration');
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -54,6 +52,7 @@ function fixture(options = {}) {
         generationController: null
     };
     const button = { disabled: false, classList: { add() {}, remove() {} } };
+    context.ports = context;
     vm.createContext(context);
     vm.runInContext(handler, context);
     return {

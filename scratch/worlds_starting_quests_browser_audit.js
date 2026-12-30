@@ -106,7 +106,7 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname,
             document.getElementById('modal-overlay')?.classList.add('hidden');
             await createNewWorldSession();
         });
-        await page.locator('#sz-skip-btn').click();
+        await page.locator('#sz-begin-btn').click();
         await page.waitForFunction(() => getCurrentWorldSession()?.startingQuestsSeeded === true, { timeout: 30000 });
         await page.waitForFunction(() => window.__questAuditInitCalls === 1, { timeout: 30000 });
         const firstSession = await page.evaluate(() => {

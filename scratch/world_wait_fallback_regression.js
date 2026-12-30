@@ -197,6 +197,7 @@ assert(freezeStart >= 0 && freezeEnd > freezeStart, 'missing unverified-receipt 
 const freeze = turn.slice(freezeStart, freezeEnd);
 assert.match(freeze, /!isReroll && !committedMovement && !committedOutfit/);
 assert.match(freeze, /parseExplicitWorldWaitMinutes\(submittedInput, currentTotalMinutes\)/);
+assert.match(freeze, /const elapsed = explicitWait \|\| 0/);
 assert.match(freeze, /commitEngineWorldWait\(world, sess, elapsed\)/);
 assert.match(freeze, /if \(waited\) \{[\s\S]*?fallbackWaitApplied = elapsed/);
 assert.match(freeze, /pendingWorldActionFeedback = waited\.actionResult/);
@@ -206,10 +207,10 @@ assert.match(turn, /reason: 'narrated_route_closure_uncommitted'/);
 assert.match(turn, /receiptContext\.narrativeText = stripWorldLedgerDirective\(scrubNarrativeArtifacts\(fullText\)\);[\s\S]{0,5000}\/\/ Legacy narrative-first turns may need a receipt after prose rescue/,
     'Narrative rescue must update receipt validation with its final prose.');
 assert.match(freeze, /else \{[\s\S]*?source: 'frozen_no_receipt'|else \{[\s\S]*?'frozen_no_receipt'/);
-assert.match(turn, /if \(frozenReceiptApplied\) \{[\s\S]*?fullText = candidate \|\| \(fallbackWaitApplied\s*\? worldUnverifiedWaitNotice\(world, sess, fallbackWaitApplied\)/);
+assert.match(turn, /if \(frozenReceiptApplied\) \{[\s\S]*?fullText = fallbackWaitApplied\s*\? worldUnverifiedWaitNotice\(world, sess, fallbackWaitApplied\)/);
 assert.match(turn, /const completedExplicitWait = explicitWait && !frozenReceiptApplied/);
 assert.match(turn, /Number\(sess\.bonusTimeMinutes\)[\s\S]*?- \(Number\(turnSnapshot\?\.session\?\.bonusTimeMinutes\) \|\| 0\) >= explicitWait/);
-assert.match(turn, /if \(fallbackWaitApplied \|\| completedExplicitWait \|\| completedSceneTime\) \{[\s\S]*?sess\.bonusTimeMinutes = Math\.max\(0, \(sess\.bonusTimeMinutes \|\| 0\) - step\)/);
+assert.match(turn, /if \(fallbackWaitApplied \|\| completedExplicitWait \|\| completedSceneTime\) \{[\s\S]*?sess\.bonusTimeMinutes = \(sess\.bonusTimeMinutes \|\| 0\) - step/);
 
 const waitAt = turn.indexOf('let waitPreserved = false;');
 const outfitAt = turn.indexOf('if (sess && committedOutfit', waitAt);
@@ -219,11 +220,12 @@ assert(turn.lastIndexOf('restoreWorldTurnState(world, sess, rollbackSnapshot)', 
     'failed generation must roll back before reapplying the player wait');
 assert.match(failedTurnWait, /!isReroll && !committedMovement && !committedDoor && !committedOutfit/);
 assert.match(failedTurnWait, /parseExplicitWorldWaitMinutes\(submittedInput, currentTotalMinutes\)/);
+assert.match(failedTurnWait, /const elapsed = explicitWait;/);
 assert.match(failedTurnWait, /commitEngineWorldWait\(world, sess, elapsed\)/);
 assert.match(failedTurnWait, /if \(waitCommit\) \{[\s\S]*?waitPreserved = true/);
 assert.match(failedTurnWait, /worldUnverifiedWaitNotice\(world, sess, elapsed, true\)/);
 assert.match(failedTurnWait, /sess\.turnCount = [^;]+ \+ 1/);
-assert.match(failedTurnWait, /sess\.bonusTimeMinutes = Math\.max\(0, \(sess\.bonusTimeMinutes \|\| 0\) - step\)/);
+assert.match(failedTurnWait, /sess\.bonusTimeMinutes = \(sess\.bonusTimeMinutes \|\| 0\) - step/);
 assert.match(failedTurnWait, /addWorldMessage\('user', submittedInput,[\s\S]*?addWorldMessage\('system', notice,/);
 assert.match(turn, /!movementPreserved && !doorPreserved && !waitPreserved && !committedOutfit/);
 

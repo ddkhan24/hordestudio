@@ -105,7 +105,7 @@ assert(L.health(world).some(i => i.message.includes('changed after')));
 L.generate(world);
 assert.equal(L.structureStatus(world).state, 'current');
 
-const ctx = buildContext(vm, ['findWorldTravelPath', 'startNpcJourney', 'advanceNpcJourney', 'movePlayerAlongWorldPath', 'normalizeWorldDirectoryData', 'normalizeWorldFaction'], {
+const ctx = buildContext(vm, ['worldActorEntryPermission', 'findWorldTravelPath', 'startNpcJourney', 'advanceNpcJourney', 'movePlayerAlongWorldPath', 'normalizeWorldDirectoryData', 'normalizeWorldFaction'], {
     HordeWorldLore: L, globalThis: { HordeWorldLore: L },
     worldForSession: w => w, getWorldPathTravelTime: () => 25,
     isNpcActive: actor => !!actor && actor.status !== 'dead', queueEngineEvent() {}, showToast() {},
@@ -125,12 +125,23 @@ assert.equal(ctx.advanceNpcJourney(world, sess, world.entities[0], 124), false);
 grove.access = { default: 'restricted' };
 assert.equal(ctx.advanceNpcJourney(world, sess, world.entities[0], 125), false);
 assert.equal(sess.entityStates.warden.location, 'wood', 'interrupted travel stops at the last reached place');
-delete grove.access;
+grove.access = { default: 'open', npcs: { visitor: 'deny' } };
+world.locations[1].access = { default: 'open' };
 sess.entityStates.warden.location = 'road';
 const moved = ctx.movePlayerAlongWorldPath(world, sess, grove, { showTravelToast: false });
 assert.equal(moved.ok, true);
 assert.equal(sess.entityStates.visitor.location, 'road', 'forbidden follower stays behind');
 assert.equal(sess.entityStates.warden.location, 'grove');
+const wood = world.locations.find(place => place.id === 'wood');
+const groveExit = wood.exits.find(exit => ctx.resolveWorldExitTarget(world, exit)?.id === 'grove');
+assert(groveExit);
+const deniedPlayer = { id: 'restricted_test', playerLocation: 'wood', entityStates: {} };
+grove.access = { default: 'open', npcs: { player: 'deny' } };
+assert.equal(ctx.movePlayerAlongWorldPath(world, deniedPlayer, grove, { exit: groveExit }).reason, 'access_denied');
+assert.equal(deniedPlayer.playerLocation, 'wood');
+deniedPlayer.placeAccessGrants = { grove: { player: true } };
+assert.equal(ctx.movePlayerAlongWorldPath(world, deniedPlayer, grove, { exit: groveExit }).moved, true);
+grove.access = { default: 'open', npcs: { visitor: 'deny' } };
 assert.equal(ctx.findWorldTravelPath(world, 'wood', 'road', { npcId: 'visitor' }).at(-1), 'road', 'leaving remains possible');
 const normalized = structuredClone(world); ctx.normalizeWorldDirectoryData(normalized);
 assert.equal(normalized.regions[0].access.includeChildren, true, 'region rules survive normalization');

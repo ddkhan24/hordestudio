@@ -465,6 +465,8 @@ function worldNpcJourneyEdge(world, sess, npcId, fromId, toId, explore = false) 
 function worldActorTravelLeg(world, sess, actorId, fromId, toId, options = {}) {
     const from = (0, __hordeExtractPorts__.getLocationRef)(world, fromId), target = (0, __hordeExtractPorts__.getLocationRef)(world, toId);
     if (!from || !target || (0, __hordeExtractPorts__.worldLocationTravelBlock)(sess, toId)) return null;
+    if (typeof __hordeExtractPorts__.worldActorEntryPermission === 'function'
+        && !__hordeExtractPorts__.worldActorEntryPermission(world, sess, actorId, toId).allowed) return null;
     const npcId = actorId === 'player' || options.accompanyingPlayer ? '' : actorId;
     const leg = (0, __hordeExtractPorts__.getWorldTravelLeg)(world, fromId, toId, sess, npcId, options);
     if (!leg) return null;

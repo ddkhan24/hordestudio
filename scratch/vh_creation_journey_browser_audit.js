@@ -1,5 +1,6 @@
 'use strict';
-const {spawn}=require('node:child_process'),assert=require('node:assert/strict'),fs=require('node:fs');
+const screenshotDir = require('./browser_runtime').artifactDirectory('vh-creation-journey');
+const {spawn}=require('node:child_process'),assert=require('node:assert/strict');
 const {chromium,launchOptions}=require('./browser_runtime').browserRuntime();
 (async()=>{const server=spawn(process.env.HORDE_PYTHON_EXECUTABLE||'python3',['scratch/vh2_browser_server.py'],{stdio:['ignore','pipe','pipe']});let browser;
 try{
@@ -99,7 +100,7 @@ try{
  await page.evaluate(id=>{clearInterval(companionAgencyTimer);clearInterval(companionAlwaysOnTimer);openCompanionStudio(id);switchView('companionStudio');activateCompanionStudioTab('cs-identity');},id);
  assert.equal(await page.locator('#cs-name').inputValue(),'Iri the Archivist');assert.equal(await page.locator('#cs-personality').inputValue(),authored,'Saved AI brief survives reload');
  await page.addStyleTag({content:'*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}'});
- const out='docs/vh2/creation-ux-20260920';fs.mkdirSync(out,{recursive:true});await page.screenshot({path:out+'/desktop-creator.png',fullPage:true});
+ const out=screenshotDir;await page.screenshot({path:out+'/desktop-creator.png',fullPage:true});
  await page.setViewportSize({width:390,height:844});assert(await page.locator('#cs-name').isVisible());assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No mobile horizontal overflow');
  await page.screenshot({path:out+'/mobile-creator.png',fullPage:true});await page.locator('#tab-cs-identity .vh-authoring-group').first().screenshot({path:out+'/mobile-core.png'});
  const beforeDelete=await page.evaluate(()=>state.companions.length);page.once('dialog',dialog=>dialog.accept());await page.locator('#delete-companion-btn').click();await page.locator('#companions-view').waitFor({state:'visible'});

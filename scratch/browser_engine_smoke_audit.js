@@ -122,7 +122,7 @@ const root = path.resolve(__dirname, '..');
                 locations: [
                     { id: 'a', name: 'Home', description: 'Home.', exits: [{ text: 'to Work', targetLocationId: 'b', travelTime: 15 }] },
                     { id: 'b', name: 'Work', description: 'Work.', exits: [] }
-                ], entities: [{ id: 'ada', type: 'npc', name: 'Ada', startLocation: 'a',
+                ], entities: [{ id: 'ada', type: 'npc', name: 'Ada', knownToPlayer: true, startLocation: 'a',
                     schedule: [{ time: '08:00', locationId: 'b', activity: 'working' }] }],
                 hudConfig: { enableSchedules: true, timeStep: 5, startTimeHours: 8, stats: [] } };
             const sess = { id: 'fixture_timeline', name: 'Test', playerLocation: 'a', turnCount: 1,
@@ -139,13 +139,18 @@ const root = path.resolve(__dirname, '..');
             syncNPCSchedules(world, sess);
             renderWorldPlayState();
             openNpcDossier('ada');
+            const playerSummary = document.getElementById('npc-dossier-content').textContent;
+            openNpcDossier('ada', { director: true });
             const travellingLabel = document.getElementById('npc-dossier-content').textContent.includes('Travelling to Work');
             await saveState();
-            return { blockedLocation, travellingLabel, position: sess.entityStates.ada.location,
+            return { playerSummary, blockedLocation, travellingLabel, position: sess.entityStates.ada.location,
                 arrival: sess.entityStates.ada.journey?.arrivalMinute, conflict: HordeDB.conflicted };
         });
-        assert.deepEqual(fixture, { blockedLocation: 'a', travellingLabel: true, position: null, arrival: 495, conflict: false });
-        console.log('PASS: real exit handler respects pending checks; dossier renders a timed journey');
+        const { playerSummary, ...director } = fixture;
+        assert.match(playerSummary, /Current whereabouts unknown|Last seen at Home/);
+        assert.doesNotMatch(playerSummary, /Work|Travelling/);
+        assert.deepEqual(director, { blockedLocation: 'a', travellingLabel: true, position: null, arrival: 495, conflict: false });
+        console.log('PASS: real exit handler respects pending checks; only the director can inspect an unseen journey');
         const proposals = await page.evaluate(() => {
             const world = safeJsonClone(state.worlds.find(w => w.id === 'browser_fixture'));
             const sess = safeJsonClone(getCurrentWorldSession());
@@ -771,7 +776,13 @@ const root = path.resolve(__dirname, '..');
             const one=normalizeCompanionMessage({id:'continuity-one',role:'companion',type:'photo',scene:'Bedroom, blue silk dress',pending:true,timestamp:now,photoContext:companionPhotoSnapshot(c,'Bedroom, blue silk dress',now)}),two=normalizeCompanionMessage({id:'continuity-two',role:'companion',type:'photo',scene:'Another angle, shorts',pending:true,timestamp:now+1000,photoContext:companionPhotoSnapshot(c,'Another bedroom angle',now+1000)});
             timeline.messages.push(one,two);await Promise.all([resolveCompanionPendingPhoto(c,one),resolveCompanionPendingPhoto(c,two),resolveCompanionPendingPhoto(c,two)]);return {requests,one:one.photo,two:two.photo,parent:two.photoContext.previousPhotoId};
         });
-        assert.equal(photoSequence.requests.length,2);assert.equal(photoSequence.parent,'continuity-one');assert.match(photoSequence.requests[0].prompt,/blue silk dress/i);assert.match(photoSequence.requests[1].prompt,/Another angle, shorts/);assert.doesNotMatch(photoSequence.requests[1].prompt,/Blue silk dress|exact same garments|Tilted candid framing/i);
+        assert.equal(photoSequence.requests.length, 2);
+        assert.equal(photoSequence.parent, 'continuity-one');
+        assert.match(photoSequence.requests[0].prompt, /blue silk dress/i);
+        const followUp = photoSequence.requests[1].prompt;
+        assert.match(followUp, /Another angle, shorts/);
+        assert.doesNotMatch(followUp, /Blue silk dress|exact same garments/i);
+        assert.match(followUp, /Tilted candid framing/i, 'a wardrobe change keeps compatible framing');
         console.log('PASS: queued follow-up photos serialize once and explicit clothing controls the next photo prompt');
         await page.evaluate(()=>{hideGlobalSettings();const c=getCompanion('attention_fixture');c.lifeProfile.activityOptions=[...c.lifeProfile.activityOptions,{id:'prep-ui',label:'Pack notes',kind:'preparation'}];c.lifeProfile.weeklySchedule.push({id:'prep-class',activity:'Class',days:[2],startMinute:600,endMinute:660,placeId:c.lifeProfile.places[0].id});c.lifeProfile=normalizeCompanionLifeProfile(c.lifeProfile);openCompanionStudio(c.id);switchView('companionStudio');activateCompanionStudioTab('cs-life');renderCompanionLifeEditor(c);document.querySelector('[data-life-add="supply"]').click();});
         await page.locator('[data-supply-label]').evaluate(el=>el.closest('details').open=true);

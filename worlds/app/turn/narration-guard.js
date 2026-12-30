@@ -110,6 +110,47 @@ function stripWorldCheckScaffolding(text) {
     return `${visible ? `${visible}\n\n` : ''}A check is ready. Use the 🎲 Check button to roll before continuing.`;
 }
 
+function worldConversationDraft(input, narrative, command, world, session) {
+    const request = String(input || '').trim();
+    const visible = String(narrative || '').trim();
+    if (!hasReadableWorldNarrative(visible) || /<world_turn_receipt>|^[\[{]/i.test(visible)) return null;
+
+    let kind;
+    if (['init', 'look', 'continue'].includes(command)) kind = 'command';
+    else if (request.length <= 600 && !/[;\n]|\b(?:and then|then I|then we)\b/i.test(request)) {
+        if (/^(?:(?:I|we)\s+)?(?:look (?:around|about)|(?:take in|observe|examine) the surroundings|listen(?: (?:carefully|closely))?)[.!? ]*$/i.test(request)) kind = 'observation';
+        else if (/^(?:hello|hi|hey|good morning|good evening)[.!? ]*$/i.test(request)
+            || /^(?:"[^"\n]+"|“[^”\n]+”)[.!? ]*$/.test(request)) kind = 'speech';
+        else if (/^(?:what|who|where|when|why|how)\b/i.test(request)
+            && !/\b(?:take|give|buy|sell|consume|drink|eat|attack|hit|unlock|open|close|move|go|walk|run|follow|travel|wait|roll|check|heal|pick up)\b/i.test(request)) kind = 'question';
+    }
+    if (!kind) return null;
+
+    const account = __hordeExtractPorts____.stripSpokenDialogue(visible);
+    if (/\b(?:you|we)\s+(?:have\s+)?(?:receive[ds]?|(?:take|took)(?!\s+(?:in\b|(?:a\s+|one\s+)?(?:look|breath|moment|step)\b))|pocket(?:ed)?|collect(?:ed)?|gain(?:ed)?|acquire[ds]?|buy|bought|sell|sold|pay|paid|consume[ds]?|drink|drank|eat|ate|equip(?:ped)?)\b|\byour\s+(?:inventory|balance|health|hit points)\s+(?:now|increases?|decreases?)\b/i.test(account)) return null;
+    // Direct speech can mention a transfer or movement. The narrator still
+    // needs a proper receipt to claim it actually happened.
+    if (/\b(?:you|we)\s+(?:have\s+)?(?:hand(?:ed)?|give|gave|open(?:ed)?|unlock(?:ed)?|lock(?:ed)?|close[ds]?|drop(?:ped)?|put|plac(?:e|ed)|wear|wore)\b/i.test(account)) return null;
+    const view = __hordeExtractPorts____.worldForSession(world, session);
+    const current = __hordeExtractPorts____.getLocationRef(view, session.playerLocation);
+    const claimsOtherLocation = __hordeExtractPorts____.sessionLocations(world, session).some(place => {
+        if (place.id === session.playerLocation || place.id === current?.parentLocationId) return false;
+        const name = String(place.name || '').trim();
+        if (name.length < 4) return false;
+        const escaped = name.replace(/[.*+?^{}()|[\]\\]/g, '\\$&');
+        return new RegExp("\\byou(?:'re| are)\\s+(?:now\\s+)?(?:in|at|inside)\\s+(?:the\\s+)?" + escaped + "\\b", 'i').test(account);
+    });
+    if (claimsOtherLocation) return null;
+
+    return {
+        protocol: 'scene_draft_v2', narrative: [{ id: 'conversation', text: visible }],
+        actions: kind === 'command' ? [] : [{
+            request, kind, status: kind === 'question' ? 'answered' : 'resolved', response_id: 'conversation'
+        }],
+        events: [], effects: {}, speech: [], commitments: []
+    };
+}
+
 function worldUnverifiedTurnNotice(world) {
     return (0, __hordeExtractPorts____.worldMovementFallback)('unverified_turn', '', world);
 }
@@ -882,7 +923,7 @@ function worldFinalNarrativeConflicts(world, beforeSession, afterSession, narrat
     });
     return conflicts;
 }
-return { scrubNarrativeArtifacts, trimDanglingWorldDialogue, hasReadableWorldNarrative, worldCheckScaffoldStart, worldImperativeCheckRequestStart, worldNarrativeRequestsCheck, stripWorldCheckScaffolding, worldUnverifiedTurnNotice, parseExplicitWorldWaitMinutes, worldNarrativeCompletesExplicitWait, worldWaitNarrativeContradictsPlayerPresence, worldUnmetConditionalSearchClaims, worldNarratedUncommittedRouteClosures, worldRouteClosureReceiptRepairInstruction, worldWaitReceiptRepairInstruction, restoreExplicitWorldWaitOnReceiptRepair, omitUnnamedWorldRepairCrowd, worldUnverifiedWaitNotice, worldMissingCheckNotice, worldChecksDisabledNotice, worldResolvedCheckNotice, worldConflictingNarrativeNotice, worldInventoryUnits, worldLockedExitClaimConflict, worldAbsentLocationAliases, worldAbsentPersonRefs, worldAbsentNpcIsSearchFocus, worldNpcHasWhereaboutsEvidence, worldAttributedNpcQuotes, worldUnprovenNpcWhereaboutsClaims, worldRedactUnprovenNpcWhereabouts, worldWithoutUnprovenNpcObservations, worldClockClaimIsHistorical, worldNarratedUrgentClockClaim, worldPassagePresenceConflicts, worldFinalNarrativeConflicts };
+return { scrubNarrativeArtifacts, trimDanglingWorldDialogue, hasReadableWorldNarrative, worldCheckScaffoldStart, worldImperativeCheckRequestStart, worldNarrativeRequestsCheck, stripWorldCheckScaffolding, worldConversationDraft, worldUnverifiedTurnNotice, parseExplicitWorldWaitMinutes, worldNarrativeCompletesExplicitWait, worldWaitNarrativeContradictsPlayerPresence, worldUnmetConditionalSearchClaims, worldNarratedUncommittedRouteClosures, worldRouteClosureReceiptRepairInstruction, worldWaitReceiptRepairInstruction, restoreExplicitWorldWaitOnReceiptRepair, omitUnnamedWorldRepairCrowd, worldUnverifiedWaitNotice, worldMissingCheckNotice, worldChecksDisabledNotice, worldResolvedCheckNotice, worldConflictingNarrativeNotice, worldInventoryUnits, worldLockedExitClaimConflict, worldAbsentLocationAliases, worldAbsentPersonRefs, worldAbsentNpcIsSearchFocus, worldNpcHasWhereaboutsEvidence, worldAttributedNpcQuotes, worldUnprovenNpcWhereaboutsClaims, worldRedactUnprovenNpcWhereabouts, worldWithoutUnprovenNpcObservations, worldClockClaimIsHistorical, worldNarratedUrgentClockClaim, worldPassagePresenceConflicts, worldFinalNarrativeConflicts };
 }
 __hordeExtractRoot____.HordeWorldNarrationGuard = { create };
 })(globalThis);

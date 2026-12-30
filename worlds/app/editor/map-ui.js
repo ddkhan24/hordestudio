@@ -748,6 +748,7 @@ function renderSemanticWorldMap(container, world, options = {}) {
         return globalThis.HordeMapEditor.render(container, world, layout, {
             ...options, graph,
             background: (0, ports.worldMediaSource)(world, world.presentation?.mapSkinAssetId),
+            onSelect: place => { if (place) options.onNodeSelect?.(graph.nodeById.get(place.id)); },
             rerender: () => renderSemanticWorldMap(container, world, { ...options, mode: 'map' }),
             onMode: next => renderSemanticWorldMap(container, world, { ...options, mode: next }),
             onOpenLocation: id => focusWorldLocationCard(id),

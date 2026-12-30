@@ -392,6 +392,7 @@ function getHordeCompanionModelSettingsInstance() {
         get companionModelSupportsReasoning() { return companionModelSupportsReasoning; },
         get companionTextModelCatalog() { return companionTextModelCatalog; },
         set companionTextModelCatalog(__hordeExtractValue_____________________) { companionTextModelCatalog = __hordeExtractValue_____________________; },
+        set companionTextModelCatalogProvider(value) { companionTextModelCatalogProvider = value; },
         get companionTextModelPriceLabel() { return companionTextModelPriceLabel; },
         get companionTextProviderId() { return companionTextProviderId; },
         get companionTTSCapabilities() { return companionTTSCapabilities; },
@@ -859,6 +860,7 @@ let getHordeCompanionAlwaysOnInstanceCache;
 
 function getHordeCompanionAlwaysOnInstance() {
     if (!getHordeCompanionAlwaysOnInstanceCache) getHordeCompanionAlwaysOnInstanceCache = HordeCompanionAlwaysOn.create({
+        get companionRequestContextSize() { return companionRequestContextSize; },
         get applyCompanionRuntime() { return applyCompanionRuntime; },
         get buildCompanionContextPacket() { return buildCompanionContextPacket; },
         get captureCompanionRuntime() { return captureCompanionRuntime; },
@@ -1085,6 +1087,10 @@ function companionImageCapabilities(arg0, arg1) { return getHordeCompanionImageP
 function applyCompanionImageParameters(arg0, arg1, arg2, arg3) { return getHordeCompanionImageProviderInstance().applyCompanionImageParameters.apply(this, arguments); }
 
 function companionPhotoCapturePlan(arg0, arg1) { return getHordeCompanionPhotoServiceInstance().companionPhotoCapturePlan.apply(this, arguments); }
+
+function companionPhotoSceneOverrides(scene) {
+    return getHordeCompanionPhotoServiceInstance().companionPhotoSceneOverrides(scene);
+}
 
 function companionPhotoLocationReference(arg0, arg1) { return getHordeCompanionPhotoServiceInstance().companionPhotoLocationReference.apply(this, arguments); }
 

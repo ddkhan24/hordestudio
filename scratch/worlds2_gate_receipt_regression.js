@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { app, buildContext } = require('./app_source.js');
+const { functionSource, buildContext } = require('./app_source.js');
 
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
     'worlds2-rpg-live.horde_world'), 'utf8'));
@@ -264,9 +264,9 @@ assert.equal(context.worldLockedExitClaimConflict(world, s, falseScene), null,
     'a canonical unlock permits the same prose');
 assert(context.worldFinalNarrativeConflicts(world, session('before'), failed, falseScene)
     .some(item => item.reason === 'uncommitted_exit_unlock_claim'));
-assert.match(app, /buildSafeCheckOnlyWorldReceipt\(world, sess, receipt, receiptContext\)/,
+assert.match(functionSource('executeWorldTurn'), /buildSafeCheckOnlyWorldReceipt\(world, sess, receipt, receiptContext\)/,
     'turn execution must actually try the narrow salvage');
-assert.match(app, /worldLockedExitClaimConflict\(world, sess, proposedLedger\)/,
+assert.match(functionSource('executeWorldTurn'), /worldLockedExitClaimConflict\(world, sess, proposedLedger\)/,
     'a false ledger claim must roll back rather than persist');
 const omittedLiveCheck = `This requires a check of your ingenuity and steady hand.\n\n**Check Required:**\n**Stat:** Wits\n**Difficulty:** 11\n**Failure Cost:** The wire snaps.\n\n**Please provide a d20 roll or allow the engine to resolve.**`;
 assert.equal(context.worldNarrativeRequestsCheck(omittedLiveCheck), true);
@@ -318,6 +318,6 @@ for (const phrase of ['The gatekeeper asked for a Wits check yesterday.',
     'You made a Wits check and succeeded.', 'We provided a Wits check earlier.']) {
     assert.equal(context.worldNarrativeRequestsCheck(phrase), false, phrase);
 }
-assert.match(app, /reason: 'unregistered_requested_check'/,
+assert.match(functionSource('executeWorldTurn'), /reason: 'unregistered_requested_check'/,
     'a narrated but unregistered check must reject the canonical receipt');
 console.log('✓ live gate check survives safe salvage; success, failure, persistence and false-canon guards hold');

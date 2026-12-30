@@ -32,10 +32,24 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
-const app = fs.readFileSync(path.join(__dirname, '..', 'virtual_humans/engine/vh-simulation-core.js'), 'utf8') + '\n'
-    + fs.readFileSync(path.join(__dirname, '..', 'virtual_humans/engine/vh-life-schema.js'), 'utf8') + '\n'
-    + fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const root = path.join(__dirname, '..');
+const shell = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const modulePaths = [...shell.matchAll(/<script\s+src="([^"?]+)(?:\?[^"]*)?"/g)]
+    .map(match => match[1])
+    .filter(name => /^(?:chat|infrastructure|ui|worlds|virtual_humans)\//.test(name)
+        && !name.includes('/composition/'));
+const app = [...new Set([...modulePaths, 'app.js'])].map(name =>
+    fs.readFileSync(path.join(root, name), 'utf8')).join('\n');
+
+// A lifted factory member uses the suite's dependency bindings directly. The
+// production factory supplies those same bindings through its composition ports.
+function unwrapPortCalls(source) {
+    return source
+        .replace(/(?<![\w$)\]])\(0,\s*(?:__hordeExtractPorts_*|ports)\.([A-Za-z_$][\w$]*)\)/g, '$1')
+        .replace(/\b(?:__hordeExtractPorts_*|ports)\.([A-Za-z_$][\w$]*)/g, '$1');
+}
 
 /**
  * Find the span from startIndex to the close of the first openChar at or after
@@ -197,7 +211,7 @@ function constInitializerIsInert(source) {
     if (/\b(document|window|localStorage|sessionStorage|indexedDB|navigator|state)\b/.test(withoutObjectKeys)) return false;
     // A call is fine only if it is one of the shapes we recognise as inert.
     const calls = body.match(/\b[A-Za-z_$][\w$.]*\s*\(/g) || [];
-    return calls.every(call => /^(Object\.freeze|Object\.entries|Object\.keys|Object\.values|Object\.fromEntries|[A-Za-z_$][\w$]*\.map|Set|Map|WeakMap|Array|String|Number|Boolean|RegExp|Symbol)\s*\($/.test(call));
+    return calls.every(call => /^(Object\.freeze|Object\.entries|Object\.keys|Object\.values|Object\.fromEntries|[A-Za-z_$][\w$]*\.map|HordeCompanionToolData\.create[A-Z_]+|Set|Map|WeakMap|Array|String|Number|Boolean|RegExp|Symbol)\s*\($/.test(call));
 }
 
 // name -> { kind, index, source }. Built once; every suite shares it.
@@ -214,7 +228,22 @@ const declarations = (() => {
         const start = match.index;
         try {
             const params = matchSpan(start, '(', ')', `params of ${name}`);
-            add(name, 'function', start, matchSpan(start, '{', '}', `function ${name}`, start + params.length));
+            let source = unwrapPortCalls(matchSpan(start, '{', '}', `function ${name}`, start + params.length));
+            try { new vm.Script(source); }
+            catch (error) {
+                // The relocated members close at column zero. Try successive
+                // member boundaries when a nested template confused the lexer.
+                const ends = /^}\s*$/gm;
+                ends.lastIndex = start + params.length;
+                let end;
+                while ((end = ends.exec(app))) {
+                    const candidate = unwrapPortCalls(app.slice(start, end.index + 1));
+                    try { new vm.Script(candidate); source = candidate; break; }
+                    catch (syntaxError) { /* continue to the next member boundary */ }
+                }
+                if (!end) throw error;
+            }
+            add(name, 'function', start, source);
         } catch (error) { /* an unparsable declaration simply is not offered */ }
     }
 
@@ -280,7 +309,7 @@ function resolveDependencies(seeds, options = {}) {
 
     while (queue.length) {
         const name = queue.shift();
-        if (chosen.has(name) || exclude.has(name) || AMBIENT.has(name)) continue;
+        if (chosen.has(name) || provided.has(name) || exclude.has(name) || AMBIENT.has(name)) continue;
         const found = declarations.get(name);
         if (!found) {
             // A seed the suite asked for by name is a mistake worth reporting;
@@ -318,17 +347,33 @@ function resolveDependencies(seeds, options = {}) {
  */
 function buildContext(vm, seeds, context = {}, options = {}) {
     context.HordeHumanPackage ||= require('../human-package.js');
+    context.HordeValueShapes ||= require('../infrastructure/utilities/value-shapes.js');
+    context.isPlainObject ||= context.HordeValueShapes.isPlainObject;
+    context.requirePlainObject ||= (value, label) => {
+        if (!context.isPlainObject(value)) throw new Error(label + ' must be an object');
+        return value;
+    };
     context.Blob ||= Blob;
+    context.structuredClone ||= structuredClone;
+    context.HordeWorldTime ||= require('../worlds/world-time.js');
+    context.getWorldTimeData ||= context.HordeWorldTime.getWorldTimeData;
+    context.HordeWorldModelClient ||= require('../worlds/model-client.js');
+    context.HordeBundledWriting ||= require('../worlds/bundled/writing.js');
+    context.HordeWorldNarration ||= require('../worlds/narration.js');
+    context.HordeWorldTurnContext ||= require('../worlds/turn-context.js');
+    context.HordeEffectRegistry ||= require('../worlds/effect-registry.js');
     context.crypto ||= require('node:crypto').webcrypto;
     context.VHWorldEngine ||= require('../virtual_humans/engine/vh-world-engine.js');
     context.VHActivityEngine ||= require('../virtual_humans/engine/vh-activity-engine.js');
     context.VHConversationEngine ||= require('../virtual_humans/engine/vh-conversation-engine.js');
-    context.HordeHumanPackage ||= require('../human-package.js');
     const resolved = resolveDependencies(seeds, {
         provided: Object.keys(context),
         exclude: options.exclude || []
     });
     vm.createContext(context);
+    if (!context.HordeCompanionToolData && resolved.some(entry => entry.source.includes('HordeCompanionToolData.create'))) {
+        vm.runInContext(fs.readFileSync(path.join(root, 'virtual_humans/engine/companion-tool-data.js'), 'utf8'), context);
+    }
     const program = resolved.map(entry => entry.source).join('\n') + '\n' +
         resolved.map(entry => `try { this.${entry.name} = ${entry.name}; } catch (e) {}`).join('\n');
     vm.runInContext(program, context);

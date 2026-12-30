@@ -29,7 +29,7 @@ const root = path.resolve(__dirname, '..');
             clearInterval(companionAlwaysOnTimer);
             const world = { id: 'telemetry_fixture', name: 'Telemetry Fixture', model: 'fixture/model',
                 dmPrompt: 'Narrate the scene.', intro: '', startLocationId: 'room',
-                locations: [{ id: 'room', name: 'Room', description: 'A quiet room.', exits: [] }],
+                locations: [{ id: 'room', name: 'Room', description: 'A quiet room lit by a lamp.', exits: [] }],
                 entities: [], hudConfig: { showClock: true, showQuests: false, showLedger: true, stats: [] },
                 kernel: { enabled: true, memoryMode: 'ledger', resolveFirst: false, sceneDrafts: false } };
             state.worlds = [world];

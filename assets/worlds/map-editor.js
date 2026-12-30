@@ -151,6 +151,8 @@
         const physicalDoor = settings.lockable === true;
         const lockable = physicalDoor;
         const key = lockable ? String(settings.key || '').trim().slice(0, 160) : '';
+        if (lockable && settings.locked && !key && settings.allowCheckUnlock !== true)
+            throw new Error('Choose a key/item or allow a check before locking this door.');
         for (const entry of link.entries) {
             const exit = typeof entry.exit === 'string' ? { text: entry.exit } : entry.exit;
             entry.from.exits[entry.index] = exit;
@@ -492,7 +494,13 @@
             if (event.target.matches('input,textarea,select')) return;
             if (editable && (event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) { event.preventDefault(); (event.shiftKey || event.key.toLowerCase() === 'y' ? redoButton : undoButton).click(); return; }
             const hit = target(event);
-            if (hit && ['Enter', ' '].includes(event.key)) { event.preventDefault(); if (editable && state.tool === 'connect' && hit.kind === 'node') connectNode(hit.id); else select(hit); return; }
+            if (hit && ['Enter', ' '].includes(event.key)) {
+                event.preventDefault();
+                if (editable && state.tool === 'connect' && hit.kind === 'node') connectNode(hit.id);
+                else select(hit);
+                if (!editable && hit.kind === 'node') api.onSelect?.(locById.get(hit.id));
+                return;
+            }
             if (editable && state.selected?.kind === 'node' && /^Arrow/.test(event.key)) {
                 event.preventDefault(); const step = event.shiftKey ? 10 : 1;
                 transaction(() => { const b = world.mapLayout.nodes[state.selected.id]; b.x = clamp(b.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0), b.width / 2, layout.width - b.width / 2); b.y = clamp(b.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0), b.height / 2, layout.height - b.height / 2); });

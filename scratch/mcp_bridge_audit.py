@@ -115,6 +115,24 @@ class McpBridgeAudit(unittest.TestCase):
             second.send_response.assert_called_once_with(304)
             self.assertEqual(second.wfile.getvalue(), b"")
 
+    def test_bramble_world_download_serves_the_updated_template(self):
+        handler = self.vh2_handler('/worlds/policy-panic.horde_world')
+        handler.serve_cached_app_file = mock.Mock()
+        self.assertTrue(bridge.BridgeHandler.serve_app_file(handler, handler.path))
+        target, content_type = handler.serve_cached_app_file.call_args.args
+        self.assertEqual(content_type, 'application/json')
+        world = json.loads(target.read_bytes())
+        self.assertEqual(world['id'], 'world_policy_panic_bramble_pike')
+        self.assertEqual(world['bundledContentRevision'], 2)
+        self.assertTrue(any(entity.get('goalActionSteps') for entity in world['entities']))
+        cast = [entity for entity in world['entities'] if entity.get('goalActionSteps')]
+        self.assertEqual(len(cast), 3)
+        for entity in cast:
+            self.assertTrue(entity['playerLabel'] and entity['playerDescription'])
+            greeting = entity['dialogueTopics'][0]
+            self.assertEqual(greeting['topic'], 'your name')
+            self.assertIn(entity['name'], greeting['reply'])
+
     @mock.patch.object(bridge, "http_request", return_value=(200, {}, b""))
     @mock.patch.object(bridge, "call_tool")
     def test_magnific_local_reference_upload_and_finalize(self, call, put):
@@ -478,13 +496,20 @@ class McpBridgeAudit(unittest.TestCase):
 
     def test_integrated_world_modules_are_served(self):
         for name in ("worlds/working-state.js", "worlds/effect-registry.js",
-                     "worlds/linked-world-actions.js", "worlds/scene-ledger.js",
+                     "worlds/linked-world-actions.js", "worlds/app/ledger.js",
+                     "worlds/npc-needs.js", "worlds/npc-health.js",
+                     "worlds/npc-personality.js", "worlds/npc-needs-environment.js",
                      "worlds/background-sim.js", "worlds/horde-client.js", "worlds/bgm-player.js",
                      "assets/worlds/world-lore.js", "assets/worlds/world-lore-ui.js",
                      "assets/worlds/map-editor.js"):
-            filename, content_type = bridge.STATIC_FILES["/" + name]
-            self.assertEqual(content_type, "text/javascript")
-            self.assertTrue((bridge.APP_DIR / filename).is_file())
+            with self.subTest(name=name):
+                handler = bridge.BridgeHandler.__new__(bridge.BridgeHandler)
+                handler.serve_cached_app_file = mock.Mock()
+                self.assertTrue(handler.serve_app_file("/" + name))
+                target, content_type = handler.serve_cached_app_file.call_args.args
+                self.assertEqual(target, bridge.APP_DIR / name)
+                self.assertIn(content_type, {"text/javascript", "application/javascript"})
+                self.assertTrue(target.is_file())
 
     def test_world_model_transport_is_served_by_local_bridge(self):
         filename, content_type = bridge.STATIC_FILES["/worlds/model-client.js"]

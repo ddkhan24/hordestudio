@@ -10,51 +10,47 @@ function updateContextSliderUI(sliderId, valId, badgeId, document) {
     const val = parseInt(slider.value);
     valSpan.textContent = val.toLocaleString();
 
-    const maxVal = parseInt(slider.max) || 102400;
+    const limit = Number(slider.dataset.modelContextLimit);
+    const effective = limit ? Math.min(val, limit) : val;
+    const maxVal = limit || parseInt(slider.max) || 102400;
 
     let badgeText = '';
     let badgeColor = '';
-    if (val <= 8192) {
+    if (effective <= 8192) {
         badgeText = '♻️ Eco / Cost Saver';
         badgeColor = 'var(--success)';
-    } else if (val <= Math.max(16384, Math.round(maxVal * 0.15))) {
+    } else if (effective <= Math.max(16384, Math.round(maxVal * 0.15))) {
         badgeText = '⚖️ Balanced (Recommended)';
         badgeColor = 'var(--chat-italic-color, #FF8C42)';
-    } else if (val <= Math.max(32768, Math.round(maxVal * 0.5))) {
+    } else if (effective <= Math.max(32768, Math.round(maxVal * 0.5))) {
         badgeText = '📖 Deep Narrative';
         badgeColor = '#60A5FA';
     } else {
         badgeText = '🧠 Maximum Context (Expensive)';
         badgeColor = 'var(--red)';
     }
-    badgeSpan.textContent = badgeText;
+    const capacity = limit ? `Model window ${limit.toLocaleString()} tokens` : 'Model window unknown';
+    const ceilingNote = limit && val > limit ? ' · caps this request budget' : '';
+    badgeSpan.textContent = `${badgeText} · ${capacity}${ceilingNote}`;
     badgeSpan.style.color = badgeColor;
 }
 
-function configureContextSliderForModel(sliderId, modelId, openRouterModels, document) {
+function setContextBudget(slider, requestedBudget, modelWindow, fallbackMax = 102400) {
+    const budget = Number(requestedBudget) || Number(slider.value);
+    const limit = Number(modelWindow) || 0;
+    slider.dataset.modelContextLimit = limit ? String(limit) : '';
+    // The range edits the preferred budget. A small model only caps requests.
+    // Avoid rebasing HTML range values onto a coarser grid during a model switch.
+    slider.max = String(Math.max(Number(slider.min), budget, limit || fallbackMax));
+    slider.step = 'any';
+    slider.value = String(budget);
+}
+
+function configureContextSliderForModel(sliderId, modelId, models, document, requestedBudget) {
     const slider = document.getElementById(sliderId);
     if (!slider) return;
-
-    let physicalLimit = 102400; // Default fallback context limit if model is unknown
-    if (openRouterModels && openRouterModels.length > 0 && modelId) {
-        const matched = openRouterModels.find(m => m.id === modelId);
-        if (matched && matched.context_length) {
-            physicalLimit = matched.context_length;
-        }
-    }
-
-    slider.max = physicalLimit;
-
-    // Adjust slider stepping so it's smooth and highly responsive
-    if (physicalLimit <= 32768) {
-        slider.step = 1024;
-    } else if (physicalLimit <= 131072) {
-        slider.step = 2048;
-    } else if (physicalLimit <= 524288) {
-        slider.step = 8192;
-    } else {
-        slider.step = 16384;
-    }
+    const model = models?.find(item => item.id === modelId);
+    setContextBudget(slider, requestedBudget, model?.context_length);
 }
 
 const bindings = new WeakMap();
@@ -81,7 +77,7 @@ function unbindContextSliderListeners(document) {
         bindings.delete(slider);
     }
 }
-const api = Object.freeze({ updateContextSliderUI, configureContextSliderForModel, bindContextSliderListeners, unbindContextSliderListeners });
+const api = Object.freeze({ updateContextSliderUI, setContextBudget, configureContextSliderForModel, bindContextSliderListeners, unbindContextSliderListeners });
 root.HordeContextControls = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -15,6 +15,7 @@ Start with [Installation and first run](01-installation.md), then [Navigation an
 - [World Editor](07-world-editor.md)
 - [World Architect and AI Builder](08-world-architect.md)
 - [World gameplay and simulation](09-world-gameplay.md)
+  - [Linnet Reach walkthrough and both endings](world-linnet-reach.md)
 - [Virtual Humans Studio](10-virtual-humans-studio.md)
 - [Virtual Humans 2](11-virtual-humans-2.md)
 - [Image and video generation](12-images-video.md)
@@ -37,4 +38,4 @@ Start with [Installation and first run](01-installation.md), then [Navigation an
 
 **ALPHA** and **BETA** labels in the app indicate experimental workspaces. Provider access, external service availability and generation results are not guaranteed. Screenshots show empty or bundled/demo content; they do not represent successful paid generation. Never share exports containing private conversations without inspecting them.
 
-The [built-in manual](../../horde-manual.js) and [repository README](../../README.md) offer additional help. This guide follows the current application and source over older release plans.
+For searchable help, open **User manual** below **Pip** in the sidebar. The [README](../../README.md) also covers getting started. This guide follows the current application and source over older release plans.

@@ -64,7 +64,7 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
             const before = {
                 disabled: button?.disabled,
                 label: button?.textContent,
-                title: button?.title,
+                accessibleLabel: button?.getAttribute('aria-label'),
                 lockIcon: button ? getComputedStyle(button, '::after').content : '',
                 path: findWorldTravelPath(world, 'gate', 'cellar', { session })
             };
@@ -152,8 +152,8 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
                 afterDirect, afterCheck, savedUnlock, travelProof, restored, naturalTravel, directTake };
         }, fixture);
         assert.equal(result.before.disabled, true);
-        assert.doesNotMatch(result.before.label, /requires tower key|route closed/i);
-        assert.match(result.before.title, /Requires tower key or a successful check/);
+        assert.match(result.before.label, /Requires tower key or a successful check/);
+        assert.match(result.before.accessibleLabel, /Requires tower key or a successful check/);
         assert.match(result.before.lockIcon, /🔒/);
         assert.equal(result.before.path, null);
         assert.deepEqual(result.keyDoor, { committed: true, playerLocation: 'gate',
@@ -180,7 +180,7 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
         assert.equal(result.naturalTravel.playerLocation, 'cellar');
         assert.equal(result.naturalTravel.lindaLocation, 'cellar');
         assert.match(result.naturalTravel.context, /Linda accompanied the player/);
-        assert.equal(result.directTake.playerLocation, 'cellar');
+        assert.equal(result.directTake.playerLocation, 'cellar', JSON.stringify(result.directTake));
         assert.equal(result.directTake.lindaLocation, 'cellar');
         assert.match(result.directTake.context, /Linda accompanied the player/);
         assert.deepEqual(errors, []);

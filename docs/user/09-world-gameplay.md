@@ -2,14 +2,47 @@
 
 [← Manual contents](README.md)
 
-## Play: movement, actions and the status panel
+## Take a turn
 
+Select **Enter World**, choose a role in Session Setup and select **Begin Adventure**. The opening shows where you are. Use **Look around** to check the scene without advancing time. Tap **Room actions** beside the composer to reach the objects, people and choices available here. On a phone, use **World info** to switch back to the transcript.
 
-Enter World from the library and complete Session Setup. Confirm your persona/Starting Life, initial location and story preferences before the first action.
-Use visible exits or the map for a known movement route. Write ordinary actions clearly: "I examine the frame's lower edge" or "I ask Jo when the delivery arrived." Avoid combining an entire day of travel, purchases and combat into one first test.
-The status panel holds current location, clock and enabled game records. Read it after important actions. A scene can change in prose while a state mutation remains unconfirmed; inspect inventory, quest progress and any diagnostics before continuing as if the change happened.
-Continue asks the DM to advance without new player input. Roll resolves a requested check when using player-roll mode. Reroll replaces narration but preserves canonical resolved checks. More exposes metadata, presentation, mechanics, summarization, memory and transcript tools.
-On smaller screens, open the HUD/status controls when the side panel is collapsed. Prefer Classic view for a readable first session. Use Exit to return to the library without deleting the campaign.
+In all six starter Worlds you can type a single command or use its button. The engine checks the route, inventory, time and who is present. A blocked exit shows the obstacle. A closed container must be opened before you can take anything inside. If several things share a name, use the specific control in **Room actions**.
+
+| What you want to do | Example to type | What to check |
+| --- | --- | --- |
+| Walk through a connected exit | `go to Lobby` | The location and clock change together. |
+| Check an object | `inspect Blue Mug` | Looking and inspecting take no time. |
+| Get a key | `open Cabinet`, then `take Studio Key` in a separate turn | The key appears in inventory. |
+| Leave something behind | `put Blue Mug on Worktable` | Look again after leaving and returning. |
+| Let someone finish a task | `wait 5 minutes` | The clock, room contents and people can change. |
+| Learn a name in Linnet Reach | `ask a clerk with a red pencil about your name` | The People tab uses the name you heard. |
+
+The examples use exact English commands. Conversations beyond the listed topics, complex actions and ordinary roleplay go to the selected narrator. You can keep exploring with supported commands if the provider is down. **Continue** asks for narration. **Reroll** retries a generated response. If a local action is blocked, read the reason and address the obstacle first.
+
+For your own World, open **Studio → Systems, Stats & Quests → Resolve exact commands locally**. Set **Minutes per item or dialogue action** from 0 to 60. Cedar Station uses zero for practice. The other starters use one minute. Travel uses the duration of the exit. Waiting uses the requested number of minutes from 1 to 1,440.
+
+### Try the room controls in Cedar Station
+
+1. From Rain Platform, enter the Lobby. Type `take Studio Key` to see why it is out of reach. The closed Cabinet keeps it out of reach.
+2. Open **Room actions** and choose **Open Cabinet**. Take the key and Blue Mug. Select the mug and **On Worktable** under **Place a carried item** and choose **Place item**.
+3. Walk up the stairs to the Landing. Lock the Studio door. The sound engineer needs access to pass that door. Compare what happens when you leave it open on another timeline.
+4. Return to the Lobby and look for the mug on the Worktable. Someone else can move an object if they reach it.
+5. Wait until after 5:20 p.m. and return to Rain Platform. The storm closes the route to the Service Yard. Check the exit and the map.
+
+| Moving through the Lobby on a phone | Opening Room actions on the same turn |
+| --- | --- |
+| ![Cedar Station draft showing exits above the transcript and actions above the composer](screens/world-cedar-mobile.png) | ![Room actions panel with a button to take the Blue Mug](screens/world-cedar-actions.png) |
+
+For a longer investigation, try the [Linnet Reach walkthrough](world-linnet-reach.md). It includes both endings and explains how to follow evidence as people move it.
+
+### Practice bouts
+
+Begin a fresh Linnet Reach timeline. Stay in Ferry Square and wait five minutes. In **Room actions**, choose **Spar with** the ferryman. Authors can enable **Offers practice bouts** on an NPC in a World with local commands enabled.
+
+- Each participant rolls a d20 for initiative. The higher roll acts first, with ties going to the player. You have two action points per turn.
+- Use **Close distance** to get near enough for **Practice strike**. A roll of 11 or more scores. **Guard** raises the target to 15. **Step back** makes the other person close the gap.
+- **End turn** gives up unused points. A resolved round costs one World minute. You can save mid-round and resume with your position, score and remaining points intact.
+- First to three points wins. After eight rounds, score decides and initiative breaks a tie. **Withdraw** ends the bout early. Practice leaves campaign health alone.
 
 ![The authored Aldenmere opening, World controls and current state panel.](screens/world-gameplay-current.webp)
 
@@ -18,7 +51,7 @@ On smaller screens, open the HUD/status controls when the side panel is collapse
 ## Map, ledger, memory and state inspection
 
 
-Map shows the locations and routes relevant to play. A reachable route must exist in authored/canonical state; asking the narrator to teleport does not create a legitimate exit. Check locked routes and travel requirements in the relevant records.
+The play map reveals visited places and nearby exits. The People tab and journal use the introductions and observations available on this timeline. An unfamiliar person can appear under a description until you learn their name. **Director** and **Debug** can reveal private information and future events. Avoid those views if you want to play without spoilers.
 The persistent ledger summarizes World continuity. Inventory, quests, stats, NPC state and consequence records are structured alongside readable narration. Use the status tabs and inspection tools to distinguish a remembered statement from an enforced rule.
 More > Memory opens World vector memories when configured. More > Summarize reduces readable history/context through the selected model. A summary is useful context, not a substitute for the playable save or a transcript archive.
 Inspect state after a surprising outcome before correcting it. Identify the specific location, item, stat, quest or NPC fact that is wrong. World Audit checks authored consistency; a current timeline correction addresses played state.
@@ -55,7 +88,7 @@ Check the saved location and any quest/check result before continuing.
 
 ## What the screenshots demonstrate
 
-The play screenshot shows the bundled Aldenmere opening and initial canonical state, before any generated turn. The isolated browser profile had no working text provider, so this guide did not submit an action or claim a generated result. After you connect a text model, describe one action, then compare the narration with the map, status and ledger before continuing.
+The Cedar Station images show a draft playtest at 320 × 568. The Aldenmere images show the opening before a generated turn. The model name in the header identifies the selected narrator. The engine handles the room controls directly.
 
 ![New Session Setup in Aldenmere](screens/world-session-setup.webp)
 

@@ -214,13 +214,20 @@ ctx.globalThis.HordeWorldLore = {
     placeAwareness: () => ({ known: false }),
     rememberPlace: () => {}
 };
+const rejectedEscort = ctx.movePlayerAlongWorldPath(accompaniedWorld, accompaniedSession, accompaniedTarget,
+    { companionIds: accompaniedIds });
+assert.equal(rejectedEscort.ok, false);
+assert.equal(rejectedEscort.reason, 'companion_unavailable');
+assert.equal(accompaniedSession.playerLocation, 'gate');
+assert.equal(accompaniedSession.entityStates.cassy.location, 'gate');
+ctx.globalThis.HordeWorldLore.access = () => ({ ok: true, reason: 'authored permission' });
 const accompaniedMove = ctx.movePlayerAlongWorldPath(accompaniedWorld, accompaniedSession, accompaniedTarget,
     { companionIds: accompaniedIds, relockLastDoor: ctx.userRequestsWorldDoorRelock(directEscortInput) });
 assert.equal(accompaniedMove.ok, true);
 assert.equal(accompaniedMove.relocked, true, 'the explicitly requested final step re-locks the door');
 assert.deepEqual(Array.from(accompaniedMove.doorChanges, change => change.action), ['unlocked', 'relocked']);
-assert.equal(accompaniedSession.unlockedExits?.['gate::cellar'], undefined);
-assert.equal(accompaniedSession.unlockedExits?.['cellar::gate'], undefined);
+assert.equal(accompaniedSession.unlockedExits?.['gate::cellar'], 'locked');
+assert.equal(accompaniedSession.unlockedExits?.['cellar::gate'], 'locked');
 assert.equal(worldLore.exitLock(guardedExit, accompaniedSession, 'gate', 'cellar').currentState, 'locked',
     'World Lore must show the final closed state after re-locking');
 assert.equal(accompaniedSession.playerLocation, 'cellar');
@@ -232,16 +239,16 @@ const openDoorSession = { id: 'door_left_open', playerLocation: 'gate',
     inventory: [{ name: 'brass tower key', quantity: 1 }],
     entityStates: { cassy: { location: 'gate' } }, turnCount: 8 };
 const openDoorMove = ctx.movePlayerAlongWorldPath(accompaniedWorld, openDoorSession, accompaniedTarget,
-    { companionIds: ['cassy'] });
+    { companionIds: ['cassy'], playerInput: 'I leave the door open behind us.' });
 assert.equal(openDoorMove.ok, true);
 assert.equal(openDoorMove.relocked, false);
-assert.deepEqual(Array.from(openDoorMove.doorChanges, change => change.action), ['unlocked']);
+assert.deepEqual(Array.from(openDoorMove.doorChanges, change => change.action), ['unlocked', 'left_open']);
 assert.equal(openDoorSession.unlockedExits['gate::cellar'], true,
-    'without a re-lock instruction, the traversed keyed door remains open');
+    'an explicit request to leave a keyed door open persists across both sides');
 assert.equal(openDoorSession.unlockedExits['cellar::gate'], true,
     'the two directions of one physical door have the same state');
 assert.equal(worldLore.exitLock(guardedExit, openDoorSession, 'gate', 'cellar').currentState, 'unlocked',
-    'World Lore must show a key-opened door when the player omits re-locking');
+    'World Lore must show a key-opened door when the player explicitly leaves it open');
 openDoorSession.inventory = [];
 assert.equal(ctx.worldExitRequirement(openDoorSession, reverseExit, 'cellar').ok, true,
     'an opened key-only door can be used without a second key until it is re-locked');
@@ -296,7 +303,7 @@ assert.equal(ctx.applyPlayerKeyDoorOpening(accompaniedWorld, noKeyDoorSession,
 assert.equal(noKeyDoorSession.unlockedExits?.['gate::cellar'], undefined);
 const sealedDoorSession = { id: 'door_sealed', playerLocation: 'gate',
     inventory: [{ name: 'brass tower key', quantity: 1 }], entityStates: {},
-    locationStates: { cellar: { conditions: [{ label: 'sealed' }] } } };
+    locationStates: { cellar: { conditions: [{ label: 'impassable' }] } } };
 assert.equal(ctx.applyPlayerKeyDoorOpening(accompaniedWorld, sealedDoorSession,
     'You open the door to the Round Room').reason, 'sealed_route',
     'a key must not silently remove an independently sealed route');
@@ -358,6 +365,11 @@ assert.equal(togetherMove.ok, true);
 assert.equal(togetherSession.playerLocation, 'cellar');
 assert.equal(togetherSession.entityStates.linda.location, 'cellar');
 const directTakeInput = 'You\nyou take linda to the round room';
+assert.equal(ctx.worldDraggedCompanionIntent(directTakeInput), null);
+assert.equal(ctx.worldPlayerWithCompanionIntent(directTakeInput)?.person, 'linda');
+assert.equal(ctx.worldPlayerWithCompanionIntent('You take Linda with you into the Round Room')?.person, 'Linda');
+assert.equal(ctx.worldDraggedCompanionIntent('You take Linda by the wrist to the Round Room')?.target, 'the Round Room');
+assert.equal(ctx.worldDraggedCompanionIntent('I drag Linda to the Round Room')?.person, 'Linda');
 const directTakeSession = { id: 'direct_take', playerLocation: 'gate',
     inventory: [{ name: 'brass tower key', quantity: 1 }],
     entityStates: { linda: { location: 'gate' } }, turnCount: 8 };
@@ -454,7 +466,7 @@ const stopped = ctx.validateWorldTurnReceipt(world, receiptSession, receipt({
 ctx.applyWorldEntityPatches(world, receiptSession, stopped.entityPatches);
 assert.equal(receiptSession.entityStates.tomas.followingPlayer, false);
 
-assert.match(app, /class="form-input exit-required-item"/, 'World Studio must expose the item guard');
+assert.match(app, /class="form-input exit-lock-key"/, 'World Studio must expose the item guard');
 assert.match(app, /class="exit-check-unlock"/, 'World Studio must expose an explicit check-unlock option');
 assert.match(app, /btn\.disabled = true;\s*btn\.title = requirement\.requiredItem/,
     'the play UI must show why a guarded exit is unavailable');
@@ -534,7 +546,7 @@ assert.equal(ctx.movePlayerAlongWorldPath(projectedWorld, projectedSession,
     projectedWorld.locations[1], { exit: { ...displayedExit, targetLocationId: 'forged' } }).reason,
     'invalid_exit', 'a forged destination must still be rejected');
 const projectedMove = ctx.movePlayerAlongWorldPath(projectedWorld, projectedSession,
-    projectedWorld.locations[1], { exit: displayedExit });
+    projectedWorld.locations[1], { exit: displayedExit, playerInput: 'I leave the door open behind me.' });
 assert.equal(projectedMove.ok, true,
     'clicking a projected keyed exit must survive a fresh session-view build');
 assert.equal(projectedMove.travelMinutes, 2);

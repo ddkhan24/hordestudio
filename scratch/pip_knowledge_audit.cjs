@@ -7,6 +7,11 @@ assert(knowledge.info().chunks>75);
 assert(knowledge.search('are you running an llm?').every(doc=>doc.title.includes('Pip')));
 assert(knowledge.search('How do I set up a Virtual Human?').some(doc=>doc.ch==='Virtual Humans 2.0'));
 assert(knowledge.search('World movement travel locations').some(doc=>doc.ch==='Worlds'));
+for (const [question, topic] of [
+    ['Linnet Reach Flood Ledger', 'linnet-reach'],
+    ['Cedar Station room actions', 'cedar-station-room-actions'],
+    ['practice bouts and initiative', 'world-practice-bouts']
+]) assert.equal(knowledge.search(question)[0]?.pageId, topic, question);
 assert(knowledge.search('global embedding model').some(doc=>doc.id==='control:global-embedding-model'));
 (async()=>{
 let saved,requests=0;const adapter={embeddingIdentity:()=> 'fixture|embedding-a', embed:async(input)=>{requests++;return input.map(text=>[text.toLowerCase().includes('virtual human')?1:0.01,text.toLowerCase().includes('world')?1:0.01,1]);},saveIndex:async cache=>{saved=cache;}};

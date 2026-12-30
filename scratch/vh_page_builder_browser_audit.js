@@ -1,4 +1,5 @@
 'use strict';
+const screenshotDir = require('./browser_runtime').artifactDirectory('vh-page-builder');
 const {spawn}=require('node:child_process'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium,launchOptions}=require('./browser_runtime').browserRuntime();
 (async()=>{const server=spawn(process.env.HORDE_PYTHON_EXECUTABLE||'python3',['scratch/vh2_browser_server.py'],{stdio:['ignore','pipe','pipe']});let browser;
@@ -42,7 +43,7 @@ try{
  for(const check of await dialog.locator('section > label:first-child input').all())await check.uncheck();await row('Occupation').locator('input').first().check();delay=true;
  await dialog.getByRole('button',{name:/Draft 1 selected field/,exact:true}).click();await row('Occupation').getByText('Drafting…',{exact:true}).waitFor();await dialog.getByRole('button',{name:'Stop generating'}).click();await dialog.getByText('Stopped. Finished drafts are kept for review.',{exact:true}).waitFor();assert.equal(await page.locator('#cs-occupation').inputValue(),'');
  await page.setViewportSize({width:390,height:844});const overflow=await dialog.evaluate(d=>({width:d.getBoundingClientRect().width,scroll:d.scrollWidth,client:d.clientWidth,body:document.documentElement.scrollWidth,viewport:innerWidth}));assert(overflow.width<=390&&overflow.scroll<=overflow.client+1&&overflow.body<=390,'Mobile overflow '+JSON.stringify(overflow));
- const out='docs/vh2/page-builder-20260920';fs.mkdirSync(out,{recursive:true});await page.screenshot({path:out+'/mobile-identity-draft.png',fullPage:true});
+ const out=screenshotDir;await page.screenshot({path:out+'/mobile-identity-draft.png',fullPage:true});
  await dialog.getByRole('button',{name:'Close',exact:true}).click();await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>activateCompanionStudioTab('cs-identity'));await page.locator('#tab-cs-identity').waitFor({state:'visible'});await page.screenshot({path:out+'/desktop-identity.png',fullPage:true});
  const fieldGeometry=await page.evaluate(()=>{const age=document.getElementById('cs-age').getBoundingClientRect(),pronouns=document.getElementById('cs-pronouns').getBoundingClientRect(),ai=document.querySelector('[data-vh-field-builder=pronouns]').getBoundingClientRect();return {age:[age.y,age.width],pronouns:[pronouns.y,pronouns.width],aiHeight:ai.height,appearanceLimit:document.getElementById('cs-appearance-limit').textContent};});
  assert(Math.abs(fieldGeometry.age[0]-fieldGeometry.pronouns[0])<1&&Math.abs(fieldGeometry.age[1]-fieldGeometry.pronouns[1])<1,'Age and pronouns share a stable grid');assert(fieldGeometry.aiHeight>=44,'Field AI action keeps an accessible touch target');assert.equal(fieldGeometry.appearanceLimit.includes('characters'),false,'Field counters stay visually quiet');

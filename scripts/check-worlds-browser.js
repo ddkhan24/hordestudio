@@ -4,6 +4,22 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const suites = [
+    'world_npc_activity_persistence_browser_audit',
+    'world_npc_debugger_browser_audit',
+    'world_npc_free_goal_browser_audit',
+    'world_npc_goal_tick_browser_audit',
+    'world_npc_multi_goal_browser_audit',
+    'world_npc_reactions_browser_audit',
+    '../worlds/tests/bugfix-002-browser.test',
+    '../worlds/tests/npc-debug-browser.test',
+    '../worlds/tests/npc-health-browser.test',
+    '../worlds/tests/npc-needs-browser.test',
+    '../worlds/tests/npc-personality-browser.test',
+    'cedar_station_browser_audit',
+    'world_mobile_play_browser_audit',
+    'world_insights_browser_audit',
+    'world_draft_actions_browser_audit',
+    'linnet_reach_browser_audit',
     'bundled_world_content_browser_audit',
     'world_conversation_recovery_browser_audit',
     'world_linked_turn_browser_audit',

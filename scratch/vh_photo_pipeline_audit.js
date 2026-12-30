@@ -5,7 +5,20 @@ const c={id:'c',age:30,basePhoto:'identity',personality:'Playful and spontaneous
 assert.equal(ctx.companionPhotoLocationReference(c,'selfie in her bedroom').id,'bed');
 const snapshot=ctx.companionPhotoSnapshot(c,'Bedroom selfie',10000);const previous={id:'p',role:'companion',type:'photo',photo:'sent-photo',scene:'Wearing the exact blue silk dress',timestamp:10000,photoContext:snapshot};const next={...snapshot,atMs:20000};
 assert.equal(ctx.companionPhotoPrevious([previous],next).id,'p');assert.equal(ctx.companionPhotoPrevious([previous],{...next,outfit:'Shorts'}),null);assert.equal(ctx.companionPhotoPrevious([previous],{...next,roomId:'bath'}),null);assert.equal(ctx.companionPhotoPrevious([previous],{...next,atMs:10000000}),null);
-const options={photoContext:next,previousPhoto:previous};assert.deepEqual(Array.from(ctx.companionPhotoReferences(c,'Bedroom selfie',options)),['identity','sent-photo','bed-ref']);const prompt=ctx.buildCompanionPhotoPrompt(c,'smiling in shorts',options);assert.match(prompt,/smiling in shorts/);assert.doesNotMatch(prompt,/Blue dress|blue silk dress|Tilted framing|Playful and spontaneous/);assert.match(prompt,/current scene controls clothing/i);
+const historyContext={vh2PhotoAssetUrl:(_world,id)=>id};
+buildContext(vm,['vh2PhotoContinuityHistory'],historyContext);
+const photo=(id,destination,status,persona,generation,at)=>({id,assetId:id,destination,status,recipientPersonaId:persona,recipientConversationGeneration:generation,at,photoContext:{...snapshot,atMs:at}});
+const timeline={vh2:{worldId:'world',canonicalPersonaId:'one',conversationGeneration:2,photos:[
+ photo('own','private_chat','delivered','one',2,11000),photo('other','private_chat','delivered','two',2,19000),
+ photo('old','private_chat','delivered','one',1,18000),photo('gallery','gallery','stored',null,0,17000),
+ photo('reference','reference','stored',null,0,16000)
+]}};
+const own=historyContext.vh2PhotoContinuityHistory(timeline,{destination:'private_chat',recipientPersonaId:'one',recipientConversationGeneration:2},'capture',[previous]);
+assert.deepEqual(Array.from(own,m=>m.id),['p','own']);
+const gallery=historyContext.vh2PhotoContinuityHistory(timeline,{destination:'gallery'},'capture',[previous]);
+assert.equal(ctx.companionPhotoPrevious(gallery,next,90,true).id,'gallery');
+assert.equal(ctx.companionPhotoPrevious([{...previous,timestamp:22000}],next,90,true).id,'p','service follow-up matches on capture time even if delivery occurred later');
+const options={photoContext:next,previousPhoto:previous};assert.deepEqual(Array.from(ctx.companionPhotoReferences(c,'Bedroom selfie',options)),['identity','sent-photo','bed-ref']);const prompt=ctx.buildCompanionPhotoPrompt(c,'smiling in shorts',options);assert.match(prompt,/smiling in shorts/);assert.doesNotMatch(prompt,/Blue dress|blue silk dress/);assert.match(prompt,/Tilted framing/);assert.match(prompt,/Playful and spontaneous/);assert.match(prompt,/current scene controls clothing/i);
 c.lifeProfile.places[1].referenceDisabled=true;assert(!ctx.companionPhotoReferences(c,'bedroom',options).includes('bed-ref'));
 c.lifeProfile.world.frame={...c.lifeProfile.world.frame,openerMode:'vh_first',openingDelayMinutes:0};assert(ctx.companionOpeningContactDue(c,[],30000));assert(!ctx.companionOpeningContactDue(c,[{role:'companion'}],30000));c.lifeProfile.world.frame.mode='private_social';assert(!ctx.companionOpeningContactDue(c,[],30000));
 const npc={...c,socialPosts:[{id:'public',visibility:'public',comments:[]},{id:'private',visibility:'subscribers'}],lifeProfile:{...c.lifeProfile,world:world.config({socialAgent:{enabled:true,maxEvents:4}}),socialCircle:[{id:'jo',name:'Jo'}]},lifeRuntime:{world:world.runtime()}};

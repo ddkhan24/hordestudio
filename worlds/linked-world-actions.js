@@ -490,6 +490,8 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             const transition = (entity.definition.interactable.transitions || []).find(item =>
                 item.from === current && item.to === value.to_state);
             if (!transition) throw new BlockedAction('unavailable_object_transition');
+            if (transition.explicitChoice === true && (actor !== 'player' || context.explicitPlayerChoice !== true))
+                throw new BlockedAction('explicit_player_choice_required');
             if (transition.requiredItem && !inventoryHas(actorInventory(working, actor), transition.requiredItem))
                 throw new BlockedAction('required_item');
             if (context.canTransition) {
@@ -1881,6 +1883,11 @@ function executeLinkedActions(plan, world, session, context = {}) {
                 ? -1 : b.type === 'contextual_object_introduce'
                     && ['item_transfer', 'interactable_transition'].includes(a.type)
                     || b.type === 'item_introduce' && a.type === 'item_transfer' ? 1 : 0);
+            if (['observation', 'speech', 'question', 'wait'].includes(action.kind)
+                && operations.some(operation => operation.type === 'actor_move'
+                    && (operation.payload?.actor_id === 'player'
+                        || operation.payload?.companion_ids?.includes('player'))))
+                throw new BlockedAction('unrequested_player_movement');
             if (actionChecks.length) {
                 const denied = operations.find(operation => actionChecks.some(check =>
                     !check.allowed_effects.includes(operation.type)));

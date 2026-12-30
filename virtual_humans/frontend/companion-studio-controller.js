@@ -167,6 +167,7 @@ function setupCompanionsLogic() {
         const companion = (0, __hordeExtractPorts__________________.getCompanion)((0, __hordeExtractPorts__________________.state).editingCompanionId);
         if (companion) companion.connectionAuthenticity = e.target.value;
     };
+    document.getElementById('cs-vh2-photo-settings-save').onclick = saveCompanionVh2PhotoSettings;
     document.getElementById('cs-photo-direction').onchange=async e=>{const c=(0, __hordeExtractPorts__________________.getCompanion)((0, __hordeExtractPorts__________________.state).editingCompanionId);if(c){c.photoDirection=e.target.value.slice(0,4000);await (0, __hordeExtractPorts__________________.saveState)();}};
     document.getElementById('cs-photo-continuity-minutes').onchange=async e=>{const c=(0, __hordeExtractPorts__________________.getCompanion)((0, __hordeExtractPorts__________________.state).editingCompanionId);if(c){c.photoContinuityMinutes=livingClamp(Number(e.target.value)||0,0,360);await (0, __hordeExtractPorts__________________.saveState)();}};
     document.getElementById('cs-photo-large-breasts').onchange=async(e)=>{const companion=(0, __hordeExtractPorts__________________.getCompanion)((0, __hordeExtractPorts__________________.state).editingCompanionId);if(!companion)return;companion.photoLargeBreasts=e.target.checked;await (0, __hordeExtractPorts__________________.saveState)();};

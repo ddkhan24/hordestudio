@@ -324,12 +324,15 @@ function evaluate(world, session, npc, minute, debug, context = {}) {
         ...developedGoals]
         .filter(value => typeof value === 'string' && value.trim())
         .filter((value, index, all) => all.indexOf(value) === index);
-    const knowsPlace = context.knowsPlace || ((actorId, placeId) =>
-        root.HordeWorldLore?.placeAwareness?.(world, actorId, placeId, session)?.known === true
-        || (session.placeDiscoveries?.[actorId] || []).includes(placeId)
-        || [npc.startLocation, npc.homeLocation, npc.locationId,
-            ...(npc.schedule || []).map(block => block.locationId || block.location)]
-            .includes(placeId));
+    const knowsPlace = context.knowsPlace || ((actorId, placeId) => {
+        // Lore has already evaluated discoveries, explicit denials and routines in order.
+        const awareness = root.HordeWorldLore?.placeAwareness?.(world, actorId, placeId, session);
+        if (awareness) return awareness.known === true;
+        return (session.placeDiscoveries?.[actorId] || []).includes(placeId)
+            || [npc.startLocation, npc.homeLocation, npc.locationId,
+                ...(npc.schedule || []).map(block => block.locationId || block.location)]
+                .includes(placeId);
+    });
     const options = root.HordeNpcGoalActions?.npcGoalOptions?.(npc, world, session,
         { ...context, knowsPlace }) || [];
     for (const goal of authored) {

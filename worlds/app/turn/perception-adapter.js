@@ -30,20 +30,32 @@ function narratedNpcNameVariants(world, sess, npc) {
 
 function worldNarratedNpcLocationConflicts(world, sess, narrative) {
     const prose = (0, __hordeExtractPorts___.stripSpokenDialogue)(narrative);
+    if (!prose.trim()) return [];
     const view = (0, __hordeExtractPorts___.worldForSession)(world, sess);
+    // These patterns require a literal place name and NPC name in the prose.
+    // Narrow both sets before compiling a pattern for each possible pair.
+    const mentionedPlaces = [];
+    for (const location of view.locations || []) {
+        if (!location.name) continue;
+        const name = String(location.name).replace(/[.*+?^{}()|[\]\\]/g, '\\$&');
+        const pattern = '\\b(?:im|in der|in dem|am|auf dem|in the|at the)\\s+' + name + '\\b';
+        if (new RegExp(pattern, 'iu').test(prose)) mentionedPlaces.push({ id: location.id, pattern });
+    }
+    if (!mentionedPlaces.length) return [];
     const conflicts = [];
     for (const npc of (0, __hordeExtractPorts___.sessionNpcs)(world, sess)) {
         const stored = sess.entityStates?.[npc.id]?.location;
         if (!stored || !(0, __hordeExtractPorts___.isNpcActive)(sess.entityStates[npc.id])) continue;
         const variants = (0, __hordeExtractPorts___.narratedNpcNameVariants)(world, sess, npc);
-        for (const location of view.locations || []) {
-            if (location.id === stored || !location.name) continue;
-            const place = String(location.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            for (const variant of variants) {
+        const namedVariants = variants.filter(variant => new RegExp('\\b' + variant + '\\b', 'iu').test(prose));
+        if (!namedVariants.length) continue;
+        for (const location of mentionedPlaces) {
+            if (location.id === stored) continue;
+            for (const variant of namedVariants) {
                 // A location-first clause such as "Im Wohnzimmer hält Elif inne"
                 // describes her body there, not sound reaching that room.
                 const action = '(?:hält|steht|sitzt|wartet|lehnt|geht|weicht|blickt|schaut|schreibt|zeichnet|dreht|nickt|arbeitet|läuft|spricht|redet|lacht|seufzt|räuspert|bewegt|steht\\s+auf|sits|stands|waits|leans|walks|looks|writes|draws|turns|nods|works|runs|speaks|laughs|sighs|moves)';
-                const atPlace = `\\b(?:im|in der|in dem|am|auf dem|in the|at the)\\s+${place}\\b`;
+                const atPlace = location.pattern;
                 const pattern = new RegExp(
                     `(?:${atPlace}[^.!?\\n]{0,45}(?:\\b${action}\\s+${variant}\\b|\\b${variant}\\b[^.!?\\n]{0,30}\\b${action}\\b)|\\b${variant}\\b[^.!?\\n]{0,45}(?:${atPlace}[^.!?\\n]{0,25}\\b${action}\\b|\\b${action}\\b[^.!?\\n]{0,35}${atPlace}))`, 'iu');
                 const match = prose.match(pattern);
@@ -303,7 +315,8 @@ function detectPlayerOutfitIntent(input) {
         const item = (0, __hordeExtractPorts___.normalizeOutfitItem)(remove[1]);
         if (item) return { mode: 'remove', item };
     }
-    if (/\bI\b[^.!?]{0,25}\b(?:strip|stripped|undress|undressed|get|got)\b[^.!?]{0,20}\b(?:naked|undressed|bare|out of my clothes)\b/i.test(prose)) {
+    if (/\bI\s+(?:completely\s+)?undress(?:ed)?(?:\s+completely)?(?=\s*(?:[.!?,;]|$)|\s+(?:and|then)\b)/i.test(prose)
+        || /\bI\b[^.!?]{0,25}\b(?:strip|stripped|undress|undressed|get|got)\b[^.!?]{0,20}\b(?:naked|undressed|bare|out of my clothes)\b/i.test(prose)) {
         return { mode: 'clear', item: '' };
     }
     return null;

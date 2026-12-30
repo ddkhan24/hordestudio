@@ -68,13 +68,23 @@ const privateMemory = context.normalizeChatMemoryRecord({
     type: 'relationship', text: 'A private confession.', scope: 'relationship',
     personaId: 'persona_b', witnessedBy: ['char_a']
 });
-assert.equal(context.chatMemoryVisibleTo(privateMemory, { id: 'char_a', name: 'Mara' }, false), false,
+assert.equal(context.chatMemoryVisibleTo(privateMemory, { id: 'char_a', name: 'Mara' }, false, 'persona_a'), false,
     'relationship memory leaked into another persona');
+assert.equal(context.chatMemoryVisibleTo(privateMemory, { id: 'char_a', name: 'Mara' }, false, ''), false,
+    'relationship memory leaked without an assigned persona');
+const relationships = { id: 'shared', records: [] };
+context.upsertContinuityMemoryRecords(relationships, [
+    { type: 'relationship', key: 'mara:trust', text: 'Mara trusts A.', scope: 'relationship', personaId: 'persona_a' },
+    { type: 'relationship', key: 'mara:trust', text: 'Mara distrusts B.', scope: 'relationship', personaId: 'persona_b' }
+]);
+assert.deepEqual(relationships.records.map(record => record.status), ['active', 'active'],
+    'a relationship update from another persona retired the first persona’s memory');
 
 assert(/const memoryConsolidationJobs = new WeakMap\(\)/.test(app), 'consolidation has no per-session race lock');
 assert(/pendingEmbeddings/.test(functionSource('consolidateSessionEpisodicMemoryRun')),
     'raw memories are not committed before vector enrichment');
-assert(/chatContinuities: state\.chatContinuities/.test(app), 'continuities are absent from persistence or backup');
+assert(/chatContinuities: state\.chatContinuities/.test(functionSource('persistStateSnapshot')),
+    'continuities are absent from browser persistence');
 assert(/previousEmbeddingNamespace/.test(functionSource('setupGlobalSettings')),
     'embedding model changes do not invalidate incompatible vectors');
 assert(/recordImmediateChatMemory/.test(functionSource('handleChat')),
@@ -86,5 +96,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 ['continue', 'fork', 'fresh'].forEach(mode => {
     assert(new RegExp(`<option value="${mode}"`).test(html), `new sessions cannot select ${mode} continuity`);
 });
+assert(/id="new-session-continuity-mode"[^>]*>\s*<option value="fresh"/.test(html),
+    'new chats must default to isolated memory');
 
 console.log('✓ persistent chat-memory schema, recall, provenance, and continuity controls passed');

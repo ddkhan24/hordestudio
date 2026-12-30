@@ -239,6 +239,9 @@ async function assertBackupSourceRevision(expected, label) {
 }
 
 function inMemoryBackupPayload() {
+    const preview = __hordeExtractPorts__________.state.worldPlaytest;
+    const instances = { ...__hordeExtractPorts__________.state.worldInstances };
+    if (preview) delete instances[preview.id];
     ((0, __hordeExtractPorts__________.state).companions || []).forEach(companion => (0, __hordeExtractPorts__________.persistCompanionRuntime)(companion));
     return {
         _format: 'horde-studio-backup',
@@ -255,10 +258,10 @@ function inMemoryBackupPayload() {
         theme: (0, __hordeExtractPorts__________.state).theme,
         systemPresets: (0, __hordeExtractPorts__________.state).systemPresets,
         regexScripts: (0, __hordeExtractPorts__________.state).regexScripts,
-        worlds: (0, __hordeExtractPorts__________.state).worlds,
-        worldInstances: (0, __hordeExtractPorts__________.state).worldInstances,
+        worlds: (__hordeExtractPorts__________.state.worlds || []).filter(world => !preview || world.id !== preview.id),
+        worldInstances: instances,
         worldRecoverySnapshots: (0, __hordeExtractPorts__________.state).worldRecoverySnapshots,
-        activeWorldId: (0, __hordeExtractPorts__________.state).activeWorldId,
+        activeWorldId: preview ? preview.previousId : __hordeExtractPorts__________.state.activeWorldId,
         videoWorlds: (0, __hordeExtractPorts__________.state).videoWorlds,
         videoWorldSessions: (0, __hordeExtractPorts__________.state).videoWorldSessions,
         activeVideoWorldId: (0, __hordeExtractPorts__________.state).activeVideoWorldId,

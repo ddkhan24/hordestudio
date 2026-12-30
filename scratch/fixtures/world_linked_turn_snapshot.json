@@ -5,7 +5,7 @@
     "player": "archive"
   },
   "playerLocation": "archive",
-  "inventory": ["Bronze key"],
+  "inventory": [{ "id": "key_1", "name": "Bronze key", "quantity": 1 }],
   "relationships": {
     "guide_1|player": {
       "score": 25,

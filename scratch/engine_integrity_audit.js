@@ -7,6 +7,7 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { buildContext, functionSource } = require('./app_source.js');
+const { getWorldTimeData } = require('../worlds/world-time.js');
 const observations = [];
 const record = (name, result) => observations.push({ name, result: JSON.parse(JSON.stringify(result)) });
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -15,11 +16,12 @@ const worldContext = {
     console: { log() {}, warn() {}, error() {} },
     showToast() {},
     normalizeLivingWorldState() {},
+    getWorldTimeData,
     normalizeWorldGameRules: () => ({ modules: { schedules: true } })
 };
 buildContext(vm, [
     'findWorldTravelPath', 'movePlayerAlongWorldPath', 'buildSemanticWorldGraph',
-    'syncNPCSchedules', 'getWorldTimeData', 'detectNarratedDepartures',
+    'syncNPCSchedules', 'detectNarratedDepartures',
     'captureWorldTurnState'
 ], worldContext);
 
@@ -131,12 +133,12 @@ record('Departure scanner does not interpret refusal as leaving', departure);
 
 const timeSession = { turnCount: 101, bonusTimeMinutes: 0 };
 const clockWorld = { hudConfig: { startTimeHours: 8, timeStep: 5 } };
-const beforeClock = worldContext.getWorldTimeData(clockWorld, timeSession).currentTotalMinutes;
+const beforeClock = getWorldTimeData(clockWorld, timeSession).currentTotalMinutes;
 clockWorld.hudConfig.timeStep = 10;
-const afterClock = worldContext.getWorldTimeData(clockWorld, timeSession).currentTotalMinutes;
+const afterClock = getWorldTimeData(clockWorld, timeSession).currentTotalMinutes;
 assert.equal(afterClock, beforeClock);
 timeSession.turnCount++;
-assert.equal(worldContext.getWorldTimeData(clockWorld, timeSession).currentTotalMinutes, beforeClock + 10);
+assert.equal(getWorldTimeData(clockWorld, timeSession).currentTotalMinutes, beforeClock + 10);
 record('Clock edits affect future turns without rewriting elapsed time', {
     beforeMinutes: beforeClock, afterMinutes: afterClock
 });

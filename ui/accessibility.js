@@ -107,8 +107,9 @@ function setupAccessibility(document = root.document) {
     document.addEventListener('click', binding.onClick, true);
 
     binding.onKeydown = event => {
+        if (event.defaultPrevented) return;
         const interactive = event.target.closest?.('[role="button"]');
-        if (interactive && (event.key === 'Enter' || event.key === ' ')) {
+        if (typeof interactive?.click === 'function' && (event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault();
             interactive.click();
             return;

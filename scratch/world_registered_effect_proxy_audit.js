@@ -1,8 +1,10 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { createWorkingState, guardCanonicalWrites } = require('../worlds/working-state');
+require('../worlds/world-time');
+require('../worlds/npc-health');
 const { createWorldEffectRegistry } = require('../worlds/linked-world-actions');
-const world = { id: 'new_world', entities: [
+const world = { id: 'new_world', settings: { npcHealthEnabled: true }, entities: [
     { id: 'player', type: 'player' }, { id: 'guide', type: 'npc' },
     { id: 'keeper', type: 'npc' }, { id: 'loose_key', name: 'Silver key', type: 'item' },
     { id: 'lever', type: 'object', interactable: {
@@ -26,6 +28,7 @@ const cases = {
     item_introduce: { id: 'new_scroll', name: 'Scroll', location_id: 'hall' },
     entity_introduce: { id: 'new_visitor', name: 'Visitor', persona: 'traveler', location_id: 'hall' },
     location_introduce: { id: 'new_cellar', name: 'Cellar', connects_to: 'hall' },
+    npc_health_change: { target_id: 'keeper', effect_id: 'health_1', type: 'damage', amount: 15 },
     condition_change: { target_id: 'player', condition: 'tired', action: 'add' },
     relation_set: { subject_id: 'guide', target_id: 'keeper', value: 20 },
     event_emit: { id: 'event_1', type: 'signal', description: 'A bell rings.' },
@@ -54,6 +57,10 @@ for (const [type, payload] of Object.entries(cases)) {
     const candidate = working.prepare();
     assert(working.dirtySet.size > 0, `${type} must report dirty state`);
     assert(candidate.world && candidate.session);
+    if (type === 'npc_health_change') {
+        assert.equal(candidate.session.entityStates.keeper.healthState.general, 85);
+        assert.equal(session.entityStates.keeper.healthState, undefined);
+    }
 }
 assert.equal(session.playerLocation, 'hall');
 assert.deepEqual(session.engineEvents, []);

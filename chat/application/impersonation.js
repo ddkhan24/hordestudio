@@ -14,7 +14,7 @@ async function impersonateUser() {
         : (0, __hordeExtractPorts______.state).characters.find(c => c.id === (0, __hordeExtractPorts______.state).activeCharId);
     if (!config) return;
 
-    const persona = (0, __hordeExtractPorts______.state).personas.find(p => p.id === (0, __hordeExtractPorts______.state).activePersonaId);
+    const persona = __hordeExtractPorts______.chatPersona(session);
     const personaDesc = persona ? (0, __hordeExtractPorts______.personaPromptText)(persona) : 'An engaged roleplayer.';
 
     const history = session.messages.slice(-20)
@@ -23,6 +23,7 @@ async function impersonateUser() {
 
     const btn = document.getElementById('impersonate-btn');
     const inputEl = document.getElementById('user-input');
+    const previous = inputEl.value;
     btn.disabled = true;
     btn.textContent = '⏳ Writing...';
 
@@ -43,12 +44,13 @@ async function impersonateUser() {
         const draft = (await response.json()).choices?.[0]?.message?.content?.trim();
         if (!draft) throw new Error('Model returned an empty draft');
 
-        inputEl.value = draft;
-        inputEl.style.height = 'auto';
-        inputEl.style.height = inputEl.scrollHeight + 'px';
-        inputEl.dispatchEvent(new Event('input')); // enable send button
-        inputEl.focus();
-        (0, __hordeExtractPorts______.showToast)('Draft ready — edit or send.', 'success');
+        if (!__hordeExtractPorts______.fillChatDraft(session, draft, previous)) {
+            return __hordeExtractPorts______.showToast('Your newer draft was kept.', 'info');
+        }
+        const isCurrent = __hordeExtractPorts______.state.view === 'chat'
+            && __hordeExtractPorts______.getCurrentSession() === session;
+        if (isCurrent) inputEl.focus();
+        __hordeExtractPorts______.showToast(isCurrent ? 'Draft ready to edit or send.' : 'Draft ready in its original chat.', 'success');
     } catch (err) {
         (0, __hordeExtractPorts______.showToast)('Impersonate failed: ' + err.message, 'error');
     } finally {

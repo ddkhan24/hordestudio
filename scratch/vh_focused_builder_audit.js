@@ -1,12 +1,11 @@
 'use strict';
-const assert=require('node:assert/strict'),vm=require('node:vm'),{buildContext,constSource}=require('./app_source');
+const assert=require('node:assert/strict'),vm=require('node:vm'),{buildContext}=require('./app_source');
 let requested=[];let reply={socialCircle:[]};
 const c=buildContext(vm,['companionFocusedLifePrompt','completeCompanionLifeDraftSections','buildCompanionLifeWithAI','normalizeCompanion'],{
  getActiveCompanionTimeline:()=>null,providerHasCredentials:()=>true,companionTextProviderId:()=> 'local',companionEffectiveLifeBuilderModel:()=> 'fixture',providerApiBase:()=> 'http://fixture',providerAuthHeaders:()=>({}),providerAttributionHeaders:()=>({}),
  fetch:async(_url,options)=>{requested.push(JSON.parse(options.body));return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify(reply)}}]})};},
  vhBuilderDossier:()=>({name:'Solitary archivist',socialWorld:'No friends or family',apiKey:undefined}),state:{globalSettings:{}},Intl,Date,crypto:require('node:crypto').webcrypto
 });
-vm.runInContext(require('node:fs').readFileSync('app.js','utf8').split('\n').find(line=>line.startsWith('const DEFAULT_DRAFT_COMPLETION_SECTIONS =')),c);
 (async()=>{
  const full=c.companionLifeBuilderSystemPrompt();
  for(const key of ['places','rooms','socialCircle','wardrobe','styleProfiles','weeklySchedule','healthPolicy','peopleLives','finance']){

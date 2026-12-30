@@ -5,7 +5,7 @@ set -eu
 # of the public bundle on every Python version and in child processes.
 export PYTHONDONTWRITEBYTECODE=1
 
-VERSION="${1:-18.3.6}"
+VERSION="${1:-18.3.8}"
 case "$VERSION" in
   ''|*[!A-Za-z0-9._-]*) echo "Version must contain only letters, digits, periods, underscores or hyphens." >&2; exit 1 ;;
 esac
@@ -55,13 +55,13 @@ for file in \
   multiplayer-engine.js \
   multiplayer.js \
   policy-panic-world.js \
+  "Policy Panic at Bramble and Pike.horde_world" \
   favicon.svg \
   horde_mcp_bridge.py \
   living_world_storage.py \
   tts_management.py \
   tts_kokoro_worker.py \
   kokoro_tts_adapter.py \
-  README.md \
   THIRD_PARTY_NOTICES.md \
   MCP_SETUP.md \
   "Start Horde Studio.command" \
@@ -97,6 +97,7 @@ python3 "$ROOT_DIR/scripts/verify-portable-humans.py" "$APP_DIR"
 # source and setup guide so portable users are not dependent on this repository.
 
 mkdir -p "$APP_DIR/docs"
+cp "$ROOT_DIR/scripts/portable/README.md" "$APP_DIR/README.md"
 cp "$ROOT_DIR/docs/multiplayer.md" "$APP_DIR/docs/"
 cp "$ROOT_DIR/docs/version.json" "$APP_DIR/docs/"
 mkdir -p "$APP_DIR/docs/vh2"

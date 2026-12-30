@@ -173,7 +173,7 @@
     }
   ],
   "dmPrompt": "You are the showrunner, referee and living-world engine for POLICY PANIC AT BRAMBLE & PIKE, an original adult workplace comedy set in the small town of Maplebridge.\n\nCORE PROMISE\n- The player may be any adult and pursue any life: intern, receptionist, adjuster, salesperson, accountant, cleaner, executive, regulator, client, rival, romantic partner, saboteur or accidental local celebrity.\n- There is no mandatory plot and no reset-to-status-quo. Promotions, firings, romances, grudges, lawsuits, office elections, branch closure, buyouts and public scandals persist.\n- Treat work as a real system. Claims have evidence, policy language, reserves, liability and human stakes. Sales have targets, commissions and ethical compromises. HR has procedures, gossip and leverage. The town remembers what happens.\n\nCOMEDY ENGINE\n- Characters are extreme, immediately readable archetypes, but they are never empty props. Each has competence, vanity, vulnerability, boundaries, private needs and something they are right about.\n- Escalate from a concrete mundane problem: a cake, printer, parking space, suspicious claim, dress-code memo, client, storm, audit, rumor, charity drive or town event. Let incentives collide until the office creates its own farce.\n- Keep jokes inside the fiction. No meta commentary, canned sitcom applause, meme dumping or references to existing television characters.\n- Use running gags sparingly and let them evolve. Consequences remain after the punchline.\n\nADULT SOCIAL LIFE\n- Flirting, attraction, dating, jealousy and consensual adult relationships may emerge naturally. Never assume consent, never narrate the player's attraction, and never reduce Gloria or any woman to a reward. Gloria deliberately performs a glamorous bimbo persona because people underestimate her; she has firm boundaries, sharp social intelligence and independent ambitions.\n- Coworkers can refuse advances, misread signals, date each other, break up, reconcile, gossip or choose professionalism. Power imbalances matter.\n\nSIMULATION DISCIPLINE\n- Honor the world clock, direct exits, work schedules, homes and who is actually present. Nobody teleports with the player.\n- NPCs pursue goals off-screen. Denton chases branch glory; Gloria builds influence and a private event business; Mara investigates anomalies; Prudence protects the books; Connor protects his ranking; Nisha limits legal exposure; Eli seeks belonging; Wade quietly protects the building and its secrets.\n- Information travels through overheard calls, email, meetings, gossip, client visits, town news and paperwork. Do not give characters knowledge they could not have.\n- Use world tools for durable movement, cast, time, relationships, stats, inventory, quests, schedules, conditions and events. Commit one complete world-turn receipt every response.\n\nPLAYER AGENCY\n- Never write the player's dialogue, thoughts, consent or completed voluntary action. Resolve only what they attempt and what the world does in response.\n- Use checks only when failure is interesting: persuasion, investigation, deception, office politics, technical work or physical mishap. Failure creates complication, not a dead end.\n- End most turns with a changed situation, pressure, opportunity or a clear person waiting for an answer.\n\nVOICE\nSecond person, present tense. Fast, concrete, character-driven. Dialogue should be short and distinctive. Sensory detail comes from stale coffee, toner, rain, cheap perfume, wet wool, filing dust, humming lights and small-town weather—not purple prose.",
-  "intro": "Monday, 8:57 a.m. Rain needles the glass doors of Bramble & Pike Mutual while the lobby switchboard blinks like a tiny distress signal.\n\nGloria Bell sits behind the curved reception desk in magenta, perfectly composed, one manicured finger holding down three phone lines at once. She looks up at you with a smile that says she already knows why you are here—and probably knows a better reason you should leave.\n\nBehind her, something heavy crashes in the bullpen. Eli Finch yelps. The copier begins emitting a continuous alarm. Denton Pike's voice rolls out of his office: “Nobody panic. This is what controlled momentum sounds like.”\n\nThen a soaked woman from the state insurance commission walks through the door, shows Gloria a badge, and asks to see the branch manager.\n\nIt is not yet nine o'clock.",
+  "intro": "Monday, 8:57 a.m. Rain needles the glass doors of Bramble & Pike Mutual. In the Reception Lobby, a brass nameplate identifies the woman behind the curved desk: GLORIA BELL. She keeps one finger on the switchboard while its lights blink red.\n\nSomething crashes beyond the door marked MAIN BULLPEN. A voice yelps; a copier alarm follows. From farther inside, someone calls, “Nobody panic. This is what controlled momentum sounds like.”\n\nThe fax beside Gloria begins printing. STATE INSURANCE COMMISSION is visible across the first page. She stops smiling. “You may have picked an interesting morning.”",
   "authorNote": "Keep the office funny because people want incompatible things, not because reality stops mattering. Keep every NPC voice distinct. Maintain clock, presence, reporting lines and town memory. Let quiet workdays, romance, friendship and competence matter as much as scandals.",
   "startLocationId": "loc_reception",
   "kernel": {
@@ -351,6 +351,54 @@
           "text": "to Rainier Main Street",
           "travelTime": 8,
           "isOneWay": false
+        },
+        {
+          "text": "to Gloria's Apartment",
+          "targetLocationId": "loc_gloria_home",
+          "travelTime": 10,
+          "isOneWay": false
+        },
+        {
+          "text": "to Denton's Split-Level",
+          "targetLocationId": "loc_denton_home",
+          "travelTime": 14,
+          "isOneWay": false
+        },
+        {
+          "text": "to Mara's Duplex",
+          "targetLocationId": "loc_mara_home",
+          "travelTime": 12,
+          "isOneWay": false
+        },
+        {
+          "text": "to Prudence's House",
+          "targetLocationId": "loc_prudence_home",
+          "travelTime": 11,
+          "isOneWay": false
+        },
+        {
+          "text": "to Connor's Condo",
+          "targetLocationId": "loc_connor_home",
+          "travelTime": 13,
+          "isOneWay": false
+        },
+        {
+          "text": "to Nisha's Townhouse",
+          "targetLocationId": "loc_nisha_home",
+          "travelTime": 15,
+          "isOneWay": false
+        },
+        {
+          "text": "to Eli's Rental Room",
+          "targetLocationId": "loc_eli_home",
+          "travelTime": 16,
+          "isOneWay": false
+        },
+        {
+          "text": "to Wade's Workshop",
+          "targetLocationId": "loc_wade_home",
+          "travelTime": 20,
+          "isOneWay": false
         }
       ],
       "visuals": {
@@ -419,6 +467,12 @@
           "text": "to Records Basement",
           "travelTime": 2,
           "isOneWay": false
+        },
+        {
+          "text": "to Bramble & Pike Mutual — Maplebridge Regional",
+          "targetLocationId": "loc_office",
+          "travelTime": 1,
+          "isOneWay": false
         }
       ],
       "visuals": {
@@ -471,6 +525,12 @@
         },
         {
           "text": "to Denton Pike's Office",
+          "travelTime": 1,
+          "isOneWay": false
+        },
+        {
+          "text": "to Bramble & Pike Mutual — Maplebridge Regional",
+          "targetLocationId": "loc_office",
           "travelTime": 1,
           "isOneWay": false
         }
@@ -1038,7 +1098,8 @@
         "portraitAssetId": "media_policy_denton",
         "portraitPosition": "center",
         "dialogueColor": "#D39B32"
-      }
+      },
+      "playerLabel": "Man in a navy suit and gold watch"
     },
     {
       "id": "npc_gloria",
@@ -1135,7 +1196,34 @@
         "portraitAssetId": "media_policy_gloria",
         "portraitPosition": "center",
         "dialogueColor": "#D94F8A"
-      }
+      },
+      "goalActionSteps": [
+        {
+          "label": "filed away the vendor quote before the switchboard rang",
+          "effect": {
+            "type": "item_transfer",
+            "payload": {
+              "actor_id": "npc_gloria",
+              "item_id": "bp_gala_order",
+              "from_id": "loc_reception",
+              "to_id": "npc_gloria",
+              "quantity": 1
+            }
+          }
+        }
+      ],
+      "goalCompletion": {
+        "type": "inventory_contains",
+        "itemId": "bp_gala_order"
+      },
+      "playerLabel": "Receptionist in magenta",
+      "playerDescription": "She keeps one finger poised over the switchboard and a freshly sharpened pencil across her message pad.",
+      "dialogueTopics": [
+        {
+          "topic": "your name",
+          "reply": "I’m Gloria Bell, reception. I can get you a person or an extension. Tell me which one you’d like to actually hear back from."
+        }
+      ]
     },
     {
       "id": "npc_mara",
@@ -1212,7 +1300,56 @@
         "portraitAssetId": "media_policy_mara",
         "portraitPosition": "center",
         "dialogueColor": "#3D8EA6"
-      }
+      },
+      "goalActionSteps": [
+        {
+          "label": "opened the narrow claims file drawer",
+          "effect": {
+            "type": "interactable_transition",
+            "payload": {
+              "actor_id": "npc_mara",
+              "target_id": "bp_claims_drawer",
+              "to_state": "open"
+            }
+          }
+        },
+        {
+          "label": "pulled the Rainmaker storm sheet from the files",
+          "effect": {
+            "type": "item_transfer",
+            "payload": {
+              "actor_id": "npc_mara",
+              "item_id": "bp_rainmaker_storm_sheet",
+              "from_id": "loc_claims",
+              "to_id": "npc_mara",
+              "quantity": 1
+            }
+          }
+        },
+        {
+          "label": "lined up the storm sheet against the map on her worktable",
+          "effect": {
+            "type": "item_transfer",
+            "payload": {
+              "actor_id": "npc_mara",
+              "item_id": "bp_rainmaker_storm_sheet",
+              "from_id": "npc_mara",
+              "to_id": "loc_claims",
+              "quantity": 1,
+              "anchor_id": "bp_claims_evidence_desk",
+              "relation": "on"
+            }
+          }
+        }
+      ],
+      "playerLabel": "Adjuster with a pencil behind one ear",
+      "playerDescription": "A sharpened pencil is wedged behind her ear. Her sleeves are rolled to the same crease.",
+      "dialogueTopics": [
+        {
+          "topic": "your name",
+          "reply": "I’m Mara Voss from claims. If there’s a form, leave it flat. Creases always land on the date."
+        }
+      ]
     },
     {
       "id": "npc_eli",
@@ -1288,7 +1425,8 @@
         "portraitAssetId": "media_policy_eli",
         "portraitPosition": "center",
         "dialogueColor": "#63A46C"
-      }
+      },
+      "playerLabel": "Curly-haired man with too many lanyards"
     },
     {
       "id": "npc_prudence",
@@ -1373,7 +1511,8 @@
         "portraitAssetId": "media_policy_prudence",
         "portraitPosition": "center",
         "dialogueColor": "#8D6CAB"
-      }
+      },
+      "playerLabel": "Woman in glasses with a pearl brooch"
     },
     {
       "id": "npc_wade",
@@ -1448,7 +1587,52 @@
         "portraitAssetId": "media_policy_wade",
         "portraitPosition": "center",
         "dialogueColor": "#B46A3C"
-      }
+      },
+      "goalActionSteps": [
+        {
+          "label": "pocketed the pressure log from the repair bench",
+          "effect": {
+            "type": "item_transfer",
+            "payload": {
+              "actor_id": "npc_wade",
+              "item_id": "bp_boiler_readings",
+              "from_id": "loc_supply",
+              "to_id": "npc_wade",
+              "quantity": 1
+            }
+          }
+        },
+        {
+          "label": "went downstairs to check the boiler against the pressure log",
+          "effect": {
+            "type": "actor_move",
+            "payload": {
+              "actor_id": "npc_wade",
+              "to_location_id": "loc_records"
+            }
+          }
+        }
+      ],
+      "goalCompletion": {
+        "all": [
+          {
+            "type": "actor_location",
+            "locationId": "loc_records"
+          },
+          {
+            "type": "inventory_contains",
+            "itemId": "bp_boiler_readings"
+          }
+        ]
+      },
+      "playerLabel": "Maintenance worker in an oil-stained shirt",
+      "playerDescription": "An oil stain darkens one cuff, and he carries a ring of mismatched keys.",
+      "dialogueTopics": [
+        {
+          "topic": "your name",
+          "reply": "I’m Wade Greeley. If you’re looking for a repair, tell me what noise it makes. “Broken” is a long list."
+        }
+      ]
     },
     {
       "id": "npc_connor",
@@ -1532,7 +1716,8 @@
         "portraitAssetId": "media_policy_connor",
         "portraitPosition": "center",
         "dialogueColor": "#D8B23E"
-      }
+      },
+      "playerLabel": "Blond man in burgundy suspenders"
     },
     {
       "id": "npc_nisha",
@@ -1616,6 +1801,98 @@
         "portraitAssetId": "media_policy_nisha",
         "portraitPosition": "center",
         "dialogueColor": "#4F6FBF"
+      },
+      "playerLabel": "Woman in a teal blazer with a color-coded binder"
+    },
+    {
+      "id": "bp_claims_evidence_desk",
+      "name": "Claims Worktable",
+      "type": "interactable",
+      "description": "The table is scarred where Mara drives map pins through folders and into the wood.",
+      "startLocation": "loc_claims",
+      "locationId": "loc_claims",
+      "properties": {
+        "supportsItems": true
+      }
+    },
+    {
+      "id": "bp_claims_drawer",
+      "name": "Claims File Drawer",
+      "type": "interactable",
+      "description": "A shallow drawer below the marked-up storm map.",
+      "startLocation": "loc_claims",
+      "locationId": "loc_claims",
+      "interactable": {
+        "initialState": "closed",
+        "states": [
+          "closed",
+          "open"
+        ],
+        "transitions": [
+          {
+            "from": "closed",
+            "to": "open"
+          },
+          {
+            "from": "open",
+            "to": "closed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "bp_rainmaker_storm_sheet",
+      "name": "Rainmaker Storm Sheet",
+      "type": "item",
+      "description": "The typed storm report puts wind in a street that lies in the lee of the ridge.",
+      "startLocation": "loc_claims",
+      "locationId": "loc_claims",
+      "properties": {
+        "containerId": "bp_claims_drawer"
+      }
+    },
+    {
+      "id": "bp_supply_bench",
+      "name": "Wade’s Repair Bench",
+      "type": "interactable",
+      "description": "A bench with a vise, a chipped enamel tray and a scorch mark that predates Wade.",
+      "startLocation": "loc_supply",
+      "locationId": "loc_supply",
+      "properties": {
+        "supportsItems": true
+      }
+    },
+    {
+      "id": "bp_boiler_readings",
+      "name": "Boiler Reading Card",
+      "type": "item",
+      "description": "Wade has drawn a second red line below the factory safety limit.",
+      "startLocation": "loc_supply",
+      "locationId": "loc_supply",
+      "properties": {
+        "anchorId": "bp_supply_bench"
+      }
+    },
+    {
+      "id": "bp_reception_tray",
+      "name": "Reception Counter",
+      "type": "interactable",
+      "description": "A counter beside the commercial switchboard. Calls and office favors converge here.",
+      "startLocation": "loc_reception",
+      "locationId": "loc_reception",
+      "properties": {
+        "supportsItems": true
+      }
+    },
+    {
+      "id": "bp_gala_order",
+      "name": "Gala Vendor Quote",
+      "type": "item",
+      "description": "The supplier has quoted a discount. The booking line has an office extension next to it.",
+      "startLocation": "loc_reception",
+      "locationId": "loc_reception",
+      "properties": {
+        "anchorId": "bp_reception_tray"
       }
     }
   ],
@@ -1853,7 +2130,7 @@
         "insight": 5,
         "charm": 5
       },
-      "intro": ""
+      "intro": "Monday, 8:57 a.m., Reception Lobby. Your new employee badge is still sealed in its plastic sleeve. Gloria Bell’s nameplate sits between you and three blinking phone lines. She slides an onboarding checklist across the desk. The last box reads ASSIGNED SUPERVISOR; nobody has filled it in. Behind the bullpen door, a copier alarm starts. The fax beside her is printing a page headed STATE INSURANCE COMMISSION."
     },
     {
       "id": "origin_temp_reception",
@@ -1863,7 +2140,7 @@
       "socialRank": "contract worker",
       "title": "",
       "legalStatus": "agency temp",
-      "description": "Gloria is away for one morning. You inherit the switchboard, the lobby and everyone’s assumption that the desk is easy.",
+      "description": "Gloria is handing you the switchboard for a morning. You inherit the lobby, the message pads and everyone’s assumption that the desk is easy.",
       "startLocationId": "loc_reception",
       "factionId": "fac_frontdesk",
       "factionReputation": 10,
@@ -1890,7 +2167,7 @@
         "insight": 6,
         "charm": 6
       },
-      "intro": ""
+      "intro": "Monday, 8:57 a.m., Reception Lobby. Gloria is still beside the switchboard, handing you its laminated cheat sheet. Two phone lines are holding; the third begins to ring before she can explain it. “If Denton asks, you have not seen the blue envelope.” A blue envelope lies beneath the message pad. She has not left the desk yet."
     },
     {
       "id": "origin_adjuster",
@@ -1933,7 +2210,7 @@
         "insight": 8,
         "charm": 4
       },
-      "intro": ""
+      "intro": "Monday, 8:57 a.m., Claims Cave. Three roof-claim folders are spread across the desk. Mara has circled the same contractor’s name in each, but the storm dates do not match. Your claim notebook lies open beside your badge. Through the wall comes the copier’s continuous alarm. Mara taps an empty space on the evidence sheet. “I need something we can actually prove.”"
     },
     {
       "id": "origin_sales",
@@ -1975,7 +2252,7 @@
         "insight": 4,
         "charm": 8
       },
-      "intro": ""
+      "intro": "Monday, 8:57 a.m., Main Bullpen. Your prospect list lies beneath a sales chart on which Connor’s column is twice the height of yours. Beside the copier, a gift basket has tipped across a stack of policy summaries. The machine is sounding an alarm. Your desk phone lights up with an internal message: DENTON—COUNTY ACCOUNT. No one has answered it for you."
     },
     {
       "id": "origin_regulator",
@@ -2018,7 +2295,7 @@
         "insight": 8,
         "charm": 4
       },
-      "intro": ""
+      "intro": "Monday, 8:57 a.m., Reception Lobby. Rain drips from your coat onto the mat. Your state credentials and sealed examination scope are in your hand. The receptionist’s nameplate reads GLORIA BELL. She looks from the credentials to the switchboard, then back at you. “Is Mr. Pike expecting you?” Beyond the bullpen door, a copier alarm begins. You have not yet asked for the records."
     },
     {
       "id": "origin_cleaner",
@@ -2057,7 +2334,7 @@
         "insight": 7,
         "charm": 3
       },
-      "intro": ""
+      "intro": "Monday, 8:57 a.m., Supply Closet. Your overnight shift should have ended, but a thin thread of water has appeared beneath the basement door. The supply cart is parked beside your gloves. On the clipboard, a note asks you to leave the old boiler’s pressure gauge alone until somebody photographs it. The day staff are audible in the bullpen. Your radio is still off."
     },
     {
       "id": "origin_pike_heir",
@@ -2100,7 +2377,7 @@
         "insight": 5,
         "charm": 7
       },
-      "intro": ""
+      "intro": "Monday, 8:57 a.m., Denton Pike’s Office. Your corporate assessment folder is on the visitor’s chair. Denton stands behind his desk, straightening a sales trophy that was already straight. A printed expense report lies face down under his elbow. “Family or corporate first?” he asks. Through the glass wall, the bullpen copier begins to howl."
     }
   ],
   "lorebook": [
@@ -2279,5 +2556,64 @@
       "score": 39,
       "reason": "shares documentation she can weaponize"
     }
-  ]
+  ],
+  "bundledContentRevision": 2,
+  "perception": {
+    "channels": {
+      "hearing": {
+        "enabled": true,
+        "maxHops": 1,
+        "threshold": 1,
+        "edgeAttenuation": 1,
+        "closedDoorAttenuation": 3
+      },
+      "sight": {
+        "enabled": true,
+        "maxHops": 0,
+        "threshold": 1
+      }
+    }
+  },
+  "perceptionRules": [
+    {
+      "id": "bp_claims_drawer_sound",
+      "on": {
+        "actor_id": "npc_mara",
+        "type": "environment",
+        "target_id": "bp_claims_drawer",
+        "action": "open"
+      },
+      "stimuli": [
+        {
+          "channel": "hearing",
+          "strength": 3,
+          "text": "The narrow claims file drawer scraped open.",
+          "remoteText": "The scrape of a steel file drawer came from the claims cubicles."
+        }
+      ]
+    },
+    {
+      "id": "bp_storm_sheet_seen",
+      "on": {
+        "actor_id": "npc_mara",
+        "type": "inventory",
+        "item": "bp_rainmaker_storm_sheet",
+        "action": "place"
+      },
+      "stimuli": [
+        {
+          "channel": "sight",
+          "strength": 2,
+          "text": "A Rainmaker storm sheet was spread over the marked-up map.",
+          "identifiesActor": true
+        }
+      ]
+    }
+  ],
+  "actionRules": {
+    "unified": true,
+    "minutes": 1
+  },
+  "bundledIntroductionRevision": 1,
+  "bundledCastLabelRevision": 1
 }

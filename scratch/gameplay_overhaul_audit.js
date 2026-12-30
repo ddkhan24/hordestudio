@@ -3,30 +3,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { buildContext, constSource, functionSource } = require('./app_source.js');
 
-const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
-
-function functionSource(name) {
-    const start = app.indexOf(`function ${name}(`);
-    assert(start >= 0, `Missing function ${name}`);
-    const brace = app.indexOf('{', start);
-    let depth = 0, quote = null, escaped = false;
-    for (let index = brace; index < app.length; index++) {
-        const char = app[index];
-        if (quote) {
-            if (escaped) escaped = false;
-            else if (char === '\\') escaped = true;
-            else if (char === quote) quote = null;
-            continue;
-        }
-        if (char === '"' || char === "'" || char === '`') { quote = char; continue; }
-        if (char === '{') depth++;
-        else if (char === '}' && --depth === 0) return app.slice(start, index + 1);
-    }
-    throw new Error(`Unclosed function ${name}`);
-}
+const turn = functionSource('executeWorldTurn');
 
 let passed = 0;
 function test(name, fn) {
@@ -36,15 +17,7 @@ function test(name, fn) {
 }
 
 test('snapshots contain only timeline-owned dynamic characters and locations', () => {
-    const start = app.indexOf('function captureWorldTurnState');
-    const end = app.indexOf('function addWorldMessage', start);
-    const context = {
-        structuredClone, JSON,
-        safeJsonClone: value => JSON.parse(JSON.stringify(value)),
-        isPlainObject: value => !!value && typeof value === 'object' && !Array.isArray(value),
-        bumpMemoryEpoch() {}
-    };
-    vm.runInNewContext(`${app.slice(start, end)}\nthis.captureWorldTurnState = captureWorldTurnState; this.restoreWorldTurnState = restoreWorldTurnState;`, context);
+    const context = buildContext(vm, ['captureWorldTurnState', 'restoreWorldTurnState'], {});
     const world = {
         locations: [{ id: 'authored' }, { id: 'mine-place', sessionOrigin: 's1' }, { id: 'their-place', sessionOrigin: 's2' }],
         entities: [{ id: 'template' }, { id: 'mine', sessionOrigin: 's1' }, { id: 'theirs', sessionOrigin: 's2' }]
@@ -66,32 +39,30 @@ test('snapshots contain only timeline-owned dynamic characters and locations', (
 });
 
 test('checks expose conditional outcomes and reject sibling mutations', () => {
-    assert(app.includes('on_success: {'));
-    assert(app.includes('on_failure: {'));
-    assert(app.includes('CHECK_GUARDED_ACTION_FIELDS'));
-    assert(app.includes("reason: 'unconditional_update_beside_check'"));
-    assert(app.includes("reason: 'completed_event_beside_unresolved_check'"));
-    assert(app.includes('maxItems: 1'));
+    assert.match(turn, /checks:\s*\{\s*type: "array",\s*maxItems: 1,[\s\S]*?on_success: \{[\s\S]*?on_failure: \{/);
+    const actions = functionSource('processStructuredActions');
+    assert(actions.includes('CHECK_GUARDED_ACTION_FIELDS'));
+    assert(actions.includes("reason: 'unconditional_update_beside_check'"));
+    assert(functionSource('commitWorldTurnReceipt').includes("reason: 'completed_event_beside_unresolved_check'"));
 });
 
 test('pending rolls are queued, block later actions and use engine identities', () => {
-    assert(app.includes('sess.pendingChecks.push(pendingRequest)'));
-    assert(app.includes("Resolve the pending check before taking another action."));
-    assert(app.includes('`check_${turn}_${index + 1}`'));
-    assert(app.includes('sess.pendingChecks = sess.pendingChecks.filter'));
+    const checks = functionSource('performAuthoritativeChecks');
+    assert(checks.includes('sess.pendingChecks.push(pendingRequest)'));
+    assert(turn.includes('Resolve the pending check before taking another action.'));
+    assert(checks.includes('`check_${turn}_${index + 1}`'));
+    assert(checks.includes('sess.pendingChecks = sess.pendingChecks.filter'));
 });
 
 test('resources are not rollable by default and custom stat mechanics are editable', () => {
-    const start = app.indexOf('function worldStatRollConfig');
-    const end = app.indexOf('function worldRuleProfileDescription', start);
-    const context = { isPlainObject: value => !!value && typeof value === 'object' && !Array.isArray(value) };
-    vm.runInNewContext(`${app.slice(start, end)}\nthis.config = worldStatRollConfig;`, context);
-    assert.equal(context.config({ id: 'hp', name: 'Health' }).enabled, false);
-    assert.equal(context.config({ id: 'cash', name: 'Cash' }).enabled, false);
-    assert.equal(context.config({ id: 'agility', name: 'Agility' }).enabled, true);
+    const { worldStatRollConfig } = buildContext(vm, ['worldStatRollConfig'], {});
+    assert.equal(worldStatRollConfig({ id: 'hp', name: 'Health' }).enabled, false);
+    assert.equal(worldStatRollConfig({ id: 'cash', name: 'Cash' }).enabled, false);
+    assert.equal(worldStatRollConfig({ id: 'agility', name: 'Agility' }).enabled, true);
     assert(html.includes('Per-stat mechanics (recommended)'));
-    assert(app.includes('stat-roll-direction'));
-    assert(app.includes('stat-roll-scale'));
+    const editor = fs.readFileSync(path.join(__dirname, '..', 'worlds/app/editor/rules-ui.js'), 'utf8');
+    assert(editor.includes('stat-roll-direction'));
+    assert(editor.includes('stat-roll-scale'));
 });
 
 test('hard reset reseeds authored systems and invalidates background work', () => {
@@ -113,29 +84,25 @@ test('late World Agent responses cannot enter a changed timeline', () => {
 });
 
 test('lore supports delimiter-free keywords with token boundaries', () => {
-    const context = { Set, RegExp, String };
-    const start = app.indexOf('function parseLoreKeywords');
-    const end = app.indexOf('async function buildContext', start);
-    vm.runInNewContext(`${app.slice(start, end)}\nthis.parse = parseLoreKeywords; this.matches = loreKeywordMatches;`, context);
-    assert.deepEqual(Array.from(context.parse('succession crown queen prince')), ['succession', 'crown', 'queen', 'prince']);
-    assert.equal(context.matches('the queen arrived', 'queen'), true);
-    assert.equal(context.matches('a sequence began', 'queen'), false);
+    const { parseLoreKeywords, loreKeywordMatches } = buildContext(vm, ['parseLoreKeywords', 'loreKeywordMatches'], {});
+    assert.deepEqual(Array.from(parseLoreKeywords('succession crown queen prince')), ['succession', 'crown', 'queen', 'prince']);
+    assert.equal(loreKeywordMatches('the queen arrived', 'queen'), true);
+    assert.equal(loreKeywordMatches('a sequence began', 'queen'), false);
 });
 
 test('ledger stays bounded while archived canon remains retrievable', () => {
-    assert(app.includes('WORLD_LEDGER_HOT_LINES = 100'));
-    assert(app.includes('WORLD_LEDGER_HOT_CHARS = 24000'));
-    assert(app.includes('retrieveWorldLedgerArchive(sess, archiveQuery)'));
-    assert(!app.includes("if (!extractedChronicle && kernelConfig.enabled && command !== 'init'"));
+    assert(constSource('WORLD_LEDGER_HOT_LINES').includes('= 100'));
+    assert(constSource('WORLD_LEDGER_HOT_CHARS').includes('= 24000'));
+    assert(turn.includes('retrieveWorldLedgerArchive(sess, archiveQuery)'));
+    assert(!turn.includes("if (!extractedChronicle && kernelConfig.enabled && command !== 'init'"));
 });
 
 test('large-world attention rotates and crowded foreground context is bounded', () => {
-    const context = { Math, Number, Array };
-    vm.runInNewContext(`${functionSource('rotatingWorldWindow')}\nthis.rotate = rotatingWorldWindow;`, context);
+    const { rotatingWorldWindow } = buildContext(vm, ['rotatingWorldWindow'], {});
     const items = Array.from({ length: 100 }, (_, index) => index);
-    assert.notDeepEqual(Array.from(context.rotate(items, 10, 1)), Array.from(context.rotate(items, 10, 2)));
-    assert(app.includes('selectForegroundNpcs(world, sess, allPresentNPCs, userInput, 16)'));
-    assert(app.includes('additional background people are present'));
+    assert.notDeepEqual(Array.from(rotatingWorldWindow(items, 10, 1)), Array.from(rotatingWorldWindow(items, 10, 2)));
+    assert(turn.includes('selectForegroundNpcs(world, sess, allPresentNPCs, userInput, 16)'));
+    assert(turn.includes('additional background people are present'));
 });
 
 test('compact gameplay controls and collapsible HUD exist at constrained widths', () => {

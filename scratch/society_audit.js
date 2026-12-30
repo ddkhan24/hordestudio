@@ -34,7 +34,7 @@ function society() {
         locations: [
             { id: 'l_house', name: 'Smith House', exits: [] },
             { id: 'l_road', name: 'The Mine Road', exits: [], description: 'Bandits work this stretch after dark.' },
-            { id: 'l_square', name: 'Village Square', exits: [], danger: 10, prosperity: 70 }
+            { id: 'l_square', name: 'Village Square', exits: [], conditions: ['market day'] }
         ],
         entities: [
             { id: 'e_greg', name: 'Greg Smith', type: 'npc', isMajor: true, homeLocation: 'l_house',
@@ -162,8 +162,7 @@ test('the prompt carries the evidence a judgement needs', () => {
     const prompt = context.buildCalibrationPrompt(society(), 'society');
     assert(/Married to Emily Smith/.test(prompt), 'the description that settles the pair was not sent');
     assert(/share a home/.test(prompt), 'the model is not told why a pair was raised');
-    assert(/The Mine Road/.test(prompt), 'a place with nothing set was not offered for judgement');
-    assert(!/Village Square/.test(prompt), 'a place the author already described was asked about again');
+    assert(/EXISTING FACTIONS/.test(prompt), 'existing powers were absent from membership context');
 });
 
 test('Society is offered as a pass in its own right', () => {
@@ -203,13 +202,10 @@ test('nonsense pairs are refused rather than shown', () => {
         'a self-directed pair, an unknown person, or an unlabelled score reached the author');
 });
 
-test('a place the author already described is left alone', () => {
+test('the society pass does not reintroduce retired location ratings from older provider replies', () => {
     const findings = context.calibrationFindingsFromSociety(society(), payload);
     const places = findings.filter(f => f.type === 'set_location_state');
-    assert.deepEqual(places.map(f => f.patch.locationId), ['l_road'],
-        'the pass would overwrite a place the author had already set');
-    assert.equal(places[0].patch.danger, 70);
-    assert.equal(places[0].severity, 'warning', 'a dangerous road was filed as a mere suggestion');
+    assert.deepEqual(places, []);
 });
 
 test('a proposed faction and the membership into it both appear, in that order', () => {
@@ -240,11 +236,11 @@ test('applying writes the standing once and never twice', () => {
 
 test('applying never overwrites what the author set', () => {
     const world = society();
-    world.locations[1].danger = 5;
+    world.locations[1].conditions = ['closed for repairs'];
     world.relationships = [{ a: 'e_greg', b: 'e_emily', label: 'strangers', score: 0 }];
     context.calibrationFindingsFromSociety(society(), payload)
         .forEach(finding => context.applyCalibrationFinding(world, finding));
-    assert.equal(world.locations[1].danger, 5, 'an authored danger was overwritten');
+    assert.deepEqual(world.locations[1].conditions, ['closed for repairs'], 'an authored condition was overwritten');
     assert.equal(world.relationships[0].label, 'strangers', 'an authored standing was overwritten');
 });
 
@@ -266,7 +262,7 @@ test('applying the whole set in order leaves a consistent world', () => {
     assert(ferrymen, 'the faction was not created');
     assert.equal(world.entities.find(e => e.id === 'e_sarah').factionId, ferrymen.id,
         'the member was not joined to the faction created alongside them');
-    assert.equal(world.locations[1].danger, 70);
+    assert.equal(world.locations[1].conditions, undefined);
 });
 
 // --- seeding into play -------------------------------------------------------
@@ -299,8 +295,8 @@ test('one pair cannot hold two standings', () => {
 
 test('an authored place opens in the state it was written in', () => {
     const states = context.seedLocationStatesFromWorld(society());
-    assert.equal(states.l_square.danger, 10);
-    assert.equal(states.l_square.prosperity, 70);
+    assert.equal(states.l_square.conditions[0].label, 'market day');
+    assert.equal(states.l_square.conditions[0].expiresTurn, null);
     assert.equal(states.l_house, undefined, 'a place that says nothing was given a state anyway');
 });
 
@@ -325,15 +321,15 @@ test('syncing adds to a running timeline without disturbing it', () => {
     world.relationships = [{ a: 'e_greg', b: 'e_emily', label: 'wife', score: 35 }];
     const sess = {
         npcRelationships: { [context.relationshipKey('e_greg', 'e_emily')]: { score: -90, label: 'estranged', reason: 'the fire' } },
-        locationStates: { l_square: { danger: 95, prosperity: 5, conditions: [], controlFactionId: '', resources: {} } }
+        locationStates: { l_square: { conditions: [{ label: 'market closed' }], controlFactionId: '', resources: {} } }
     };
-    world.locations[1].danger = 70; world.locations[1].prosperity = 20;
+    world.locations[1].conditions = ['under curfew'];
     context.syncRelationshipsWithWorld(world, sess);
     context.syncLocationStatesWithWorld(world, sess);
     assert.equal(sess.npcRelationships[context.relationshipKey('e_greg', 'e_emily')].score, -90,
         'what happened at the table was reset to the authored figure');
-    assert.equal(sess.locationStates.l_square.danger, 95, 'a place\'s history was overwritten by the editor');
-    assert.equal(sess.locationStates.l_road.danger, 70, 'a newly described place never reached the timeline');
+    assert.equal(sess.locationStates.l_square.conditions[0].label, 'market closed', 'a place\'s history was overwritten by the editor');
+    assert.equal(sess.locationStates.l_road.conditions[0].label, 'under curfew', 'a newly described place never reached the timeline');
 });
 
 test('syncing is idempotent', () => {
@@ -360,9 +356,10 @@ test('malformed worlds and sessions do not throw', () => {
 // --- wiring ------------------------------------------------------------------
 
 test('new timelines are seeded from the world', () => {
-    assert(/npcRelationships: seedRelationshipsFromWorld\(world\)/.test(app),
+    const create = functionSource('createNewWorldSession');
+    assert(/npcRelationships: seedRelationshipsFromWorld\(world\)/.test(create),
         'a new session starts with nobody knowing anybody');
-    assert(/locationStates: seedLocationStatesFromWorld\(world\)/.test(app),
+    assert(/locationStates: seedLocationStatesFromWorld\(world\)/.test(create),
         'a new session starts with every place unremarkable');
 });
 
@@ -376,7 +373,7 @@ test('stored society data is repaired on load', () => {
     const repair = functionSource('normalizeAuthoredWorld');
     assert(/normalizeWorldRelationships\(world\)/.test(repair),
         'a standing naming a deleted NPC is never repaired');
-    assert(/location\.danger = livingClamp/.test(repair), 'an out-of-range danger is never repaired');
+    assert(/location\.conditions = conditions/.test(repair), 'authored condition labels are never normalized');
     assert(/normalizeAuthoredWorld\(world\)/.test(functionSource('repairLoadedState')),
         'the repair never runs on load');
 });
@@ -384,13 +381,13 @@ test('stored society data is repaired on load', () => {
 test('the Society pass is reachable from the calibration UI', () => {
     assert(/pass === 'society'/.test(functionSource('buildCalibrationPrompt')),
         'the pass has no prompt');
-    assert(/calibrationFindingsFromSociety\(world, payload, carriedFactions\)/.test(app),
-        'the reply is never turned into findings');
+    assert.match(functionSource('runCalibrationBatch'),
+        /calibrationFindingsFromSociety\(world, payload, carriedFactions, batch\)/,
+        'the reply must be checked against the same batch that went into the request');
 });
 
 test('the manual editors exist for the cases calibration should not own', () => {
-    ['loc-danger', 'loc-prosperity', 'loc-conditions', 'clear-loc-state',
-     'ent-add-relation', 'rel-label', 'rel-score', 'del-rel'].forEach(control => {
+    ['ent-add-relation', 'rel-label', 'rel-score', 'del-rel'].forEach(control => {
         assert(app.includes(control), `the ${control} control is missing from the editor`);
     });
     // The point of Tier 3 is that hand-editing hundreds of people is not the plan.

@@ -173,4 +173,45 @@ check('finding the courier requires witnessed confirmation and an explicit manua
         'an already confirmed manual objective must not increment on reevaluation');
 });
 
+check('an object-state quest completes only from an allowed committed fixture state', () => {
+    const { createLinnetReachWorld } = require('../worlds/bundled/linnet-reach');
+    const district = createLinnetReachWorld();
+    for (const ending of ['public hearing', 'protected review']) {
+        const timeline = {
+            id: 'fixture-' + ending, playerLocation: 'lr_dispatch', turnCount: 1,
+            quests: [], inventory: [], entityStates: {}, playerStats: {}, history: []
+        };
+        context.seedWorldStartingQuests(district, timeline);
+        const readQuest = () => timeline.quests.find(quest => quest.id === 'lr_night_dispatch');
+        context.applyQuestUpdates(district, timeline, [{
+            id: 'lr_night_dispatch', status: 'completed', rewards: { items: ['unearned'] },
+            objectives: [{ id: 'lr_file_notice', type: 'manual', status: 'completed' }]
+        }]);
+        assert.equal(readQuest().status, 'active');
+        assert.equal(readQuest().objectives[0].type, 'interactable_state');
+        assert.equal(timeline.inventory.length, 0);
+        assert.match(context.getQuestPrompt(district, timeline), /tracks interactable_state objectives from committed fixture states/);
+        timeline.entityStates.lr_press = { interactableState: ending };
+        context.evaluateQuestProgress(district, timeline);
+        assert.equal(readQuest().status, 'completed');
+    }
+});
+
+check('a quest can combine a committed object state with a manual objective', () => {
+    const { createLinnetReachWorld } = require('../worlds/bundled/linnet-reach');
+    const district = createLinnetReachWorld();
+    district.startingQuests[0].objectives.push({ id: 'read_terms', type: 'manual', text: 'Read the terms to a witness.' });
+    const timeline = {
+        id: 'mixed-objective', playerLocation: 'lr_dispatch', turnCount: 1, quests: [], inventory: [],
+        entityStates: { lr_press: { interactableState: 'protected review' } }, playerStats: {}, history: []
+    };
+    context.seedWorldStartingQuests(district, timeline);
+    context.evaluateQuestProgress(district, timeline);
+    assert.equal(timeline.quests[0].status, 'active');
+    context.applyQuestUpdates(district, timeline, [{
+        id: 'lr_night_dispatch', objectives: [{ id: 'read_terms', current: 1, status: 'completed' }]
+    }]);
+    assert.equal(timeline.quests[0].status, 'completed');
+});
+
 console.log(`${checks}/${checks} starting quest checks passed`);

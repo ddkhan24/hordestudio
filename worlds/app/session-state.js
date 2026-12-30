@@ -140,6 +140,9 @@ function prepareCurrentWorldSession() {
         const oldInv = inst.inventory || [];
         const oldLoc = inst.playerLocation || null;
         const oldEntStates = inst.entityStates || {};
+        const authoredEvents = Array.isArray(world.scheduledEvents) ? world.scheduledEvents : [];
+        const scheduledEvents = Array.isArray(inst.scheduledEvents) ? inst.scheduledEvents
+            : !oldHistory.length ? authoredEvents : [];
 
         inst.sessions = [{
             id: 'wsess_' + Date.now(),
@@ -153,6 +156,7 @@ function prepareCurrentWorldSession() {
             ledgerDiagnostics: { turn: 0, status: 'not_checked', source: 'none' },
             entityStates: oldEntStates,
             history: oldHistory,
+            scheduledEvents: (0, __hordeExtractPorts.safeJsonClone)(scheduledEvents),
             playerStats: {},
             playerState: { status: 'active', defeatCount: 0, lastDefeatTurn: null, lastDefeatCause: '', conditions: [] },
             checkHistory: [],
@@ -161,6 +165,7 @@ function prepareCurrentWorldSession() {
         inst.activeSessionId = inst.sessions[0].id;
 
         delete inst.history; delete inst.ledger; delete inst.inventory; delete inst.playerLocation; delete inst.entityStates;
+        delete inst.scheduledEvents;
     }
 
     if (!inst.sessions.some(session => session.id === inst.activeSessionId)) {
@@ -263,6 +268,8 @@ function prepareCurrentWorldSession() {
 }
 
 function isVisibleToSession(item, sess) {
+    if (item.type === 'npc' && sess?.originId && Array.isArray(item.playerOriginIds)
+        && item.playerOriginIds.includes(sess.originId)) return false;
     return !item.sessionOrigin || (!!sess && item.sessionOrigin === sess.id);
 }
 
@@ -273,10 +280,14 @@ function sessionNpcs(world, sess) {
 function worldNpcMovementNarration(world, beforeSession, afterSession) {
     if (!beforeSession || !afterSession) return [];
     const german = (0, __hordeExtractPorts.worldOutputLanguage)(world) === 'de';
+    const pov = globalThis.HordeWorldPlayerView;
+    const beforePeople = new Map(pov?.scene(world, beforeSession).people.map(person => [person.id, person]));
+    const afterPeople = new Map(pov?.scene(world, afterSession).people.map(person => [person.id, person]));
     const places = new Map((world.locations || []).map(place =>
         [place.id, place.name || place.id]));
     const place = id => places.get(id) || id || '';
     const notes = [];
+    const subject = label => label.charAt(0).toUpperCase() + label.slice(1);
     for (const npc of (0, __hordeExtractPorts.sessionNpcs)(world, afterSession)) {
         const before = beforeSession.entityStates?.[npc.id] || {};
         const after = afterSession.entityStates?.[npc.id] || {};
@@ -288,21 +299,29 @@ function worldNpcMovementNarration(world, beforeSession, afterSession) {
             && after.journey.originId !== from;
         const arrived = !!before.journey && !after.journey && to;
         const moved = from && to && from !== to;
-        if ((started || movedAndDeparted) && from === beforeSession.playerLocation
-            || moved && from === beforeSession.playerLocation) {
-            const destination = started ? after.journey.destinationId : to;
+        if (moved && from === beforeSession.playerLocation && to === afterSession.playerLocation
+            && !after.journey && (!pov || beforePeople.has(npc.id) && afterPeople.has(npc.id))) {
+            const label = subject(afterPeople.get(npc.id)?.name || npc.name);
+            notes.push({ actorId: npc.id, kind: 'arrival',
+                text: german ? `${label} ist ebenfalls in „${place(to)}“.`
+                    : `${label} is here too, at ${place(to)}.` });
+            continue;
+        }
+        if ((!pov || beforePeople.has(npc.id)) && from === beforeSession.playerLocation
+            && (started || movedAndDeparted || moved)) {
+            const label = subject(beforePeople.get(npc.id)?.name || npc.name);
             notes.push({ actorId: npc.id, kind: 'departure',
-                text: movedAndDeparted
-                    ? german ? `${npc.name} verlässt „${place(from)}“.`
-                        : `${npc.name} leaves “${place(from)}”.`
-                    : german ? `${npc.name} macht sich von „${place(from)}“ aus auf den Weg nach „${place(destination)}“.`
-                        : `${npc.name} sets out from “${place(from)}” toward “${place(destination)}”.` });
+                text: german ? `${label} verlässt „${place(from)}“.`
+                    : beforeSession.playerLocation === afterSession.playerLocation ? label + ' leaves.'
+                        : `${label} leaves “${place(from)}”.` });
         }
         if ((arrived || moved) && to === afterSession.playerLocation
-            && (before.journey || from)) {
+            && (before.journey || from) && (!pov || afterPeople.has(npc.id))) {
+            const label = subject(afterPeople.get(npc.id)?.name || npc.name);
             notes.push({ actorId: npc.id, kind: 'arrival',
-                text: german ? `${npc.name} erreicht „${place(to)}“.`
-                    : `${npc.name} arrives at “${place(to)}”.` });
+                text: german ? `${label} erreicht „${place(to)}“.`
+                    : beforeSession.playerLocation === afterSession.playerLocation ? label + ' comes into view.'
+                        : `${label} arrives at “${place(to)}”.` });
         }
     }
     return notes;

@@ -21,11 +21,6 @@ const context = {
         companions: [], companionThreads: {}, companionTimelines: {},
         activeCompanionId: null, editingCompanionId: null
     },
-    COMPANION_TURN_COMMIT_TOOL: { type: 'function', function: { name: 'commit_human_turn' } },
-    COMPANION_STATE_TOOL: { type: 'function', function: { name: 'companion_state' } },
-    COMPANION_SEND_PHOTO_TOOL: { type: 'function', function: { name: 'send_photo' } },
-    COMPANION_SEND_VOICE_TOOL: { type: 'function', function: { name: 'send_voice_note' } },
-    COMPANION_SHARE_LINK_TOOL: { type: 'function', function: { name: 'share_link' } },
     companionMcpToolCatalog: { higgsfield: [], magnific: [] }
 };
 buildContext(vm, [
@@ -597,7 +592,7 @@ test('a photo while home alone does not require visible photography equipment', 
     };
     const plan = context.companionPhotoCapturePlan(c, 'a casual photo on the sofa', now);
     assert.equal(plan.type, 'personal_photograph');
-    assert.match(plan.instruction, /phone, camera, tripod, selfie stick and photographer stay outside the frame/i);
+    assert.match(plan.instruction, /phone, camera, tripod, selfie stick and photographer.*outside the frame/i);
 });
 
 test('an established mirror produces a mirror selfie instead of an observer shot', () => {
@@ -639,6 +634,7 @@ test('wide candid framing while alone follows the request without requiring a pr
     };
     const prompt = context.buildCompanionPhotoPrompt(c, 'wide candid of me walking across the room with both hands visible', { atMs: now });
     assert.match(prompt, /Requested scene:\nwide candid of me walking across the room with both hands visible/);
+    assert.doesNotMatch(prompt, /subject has propped their own phone|close selfie geometry/i);
 });
 
 test('self-capture policy prevents a present friend from becoming photographer', () => {
@@ -1851,13 +1847,14 @@ test('the additional styles generate distinct treatments while preserving charac
     });
 });
 
-test('Phase 10G prompt construction keeps explicit scenes, identity and framing authoritative', () => {
+test('photo prompts prioritize current scenes, identity and requested framing', () => {
     const now = Date.UTC(2026, 9, 11, 12, 0);
     const base = freshCompanion({
         id: 'vh2-test-a', name: 'Avery', age: 29,
         basePhoto: 'data:image/png;base64,IDENTITY_A',
         appearance: 'auburn hair, freckles',
-        personality: 'A long nonvisual personality profile that must not enter image prompts.',
+        personality: 'A long nonvisual personality profile used outside ComfyUI captures.',
+        imageSource: 'comfyui',
         currentOutfit: 'winter coat, leggings, hoodie and socks',
         currentLocationDetail: 'snowy bus stop',
         photoCapturePolicy: 'auto'
@@ -1868,7 +1865,7 @@ test('Phase 10G prompt construction keeps explicit scenes, identity and framing 
     };
 
     const pajamas = context.buildCompanionPhotoPrompt(base,
-        'A photograph of the character wearing grey flannel pajama pants and a white tank top.', { atMs: now });
+        'A photograph of the character wearing grey flannel pajama pants and a white tank top.', { atMs: now, vh2Capture: true });
     assert.match(pajamas, /grey flannel pajama pants and a white tank top/i);
     assert.doesNotMatch(pajamas, /winter coat|leggings|hoodie|socks/i);
     assert.doesNotMatch(pajamas, /Relevant established location.*snowy bus stop/i);
@@ -1921,30 +1918,31 @@ test('Phase 10G prompt construction keeps explicit scenes, identity and framing 
 test('VH2 ComfyUI prompt preserves exact requested clothing and coverage', () => {
     const now = Date.UTC(2026, 9, 11, 12, 0);
     const scenes = [
-        'Wearing a black lace bra, no shirt.',
+        'Wearing a denim jacket, no hat.',
         'Wearing a plain red T-shirt.',
         'Wearing a yellow summer dress.',
-        'Topless, no shirt or bra.',
+        'Wearing a green shirt, no jacket or scarf.',
         'Wearing a purple sweater and white shorts.'
     ];
     for (const [index, scene] of scenes.entries()) {
         const companion = freshCompanion({
             id: `vh2-clothing-${index}`, age: 29,
+            imageSource: 'comfyui',
             basePhoto: 'data:image/png;base64,IDENTITY_FIXTURE',
-            currentOutfit: 'historical light blue bra and white crop top',
-            photoDirection: 'Usual saved wardrobe: old blue bra with a white camisole.'
+            currentOutfit: 'historical light blue coat and white scarf',
+            photoDirection: 'Usual saved wardrobe: old blue coat with a white scarf.'
         });
         companion.lifeRuntime.temporarySituation = {
             activity: 'relaxing', placeLabel: 'bedroom',
-            outfit: 'historical light blue bra and white crop top',
+            outfit: 'historical light blue coat and white scarf',
             withNames: [], availability: 'available', startedAt: now - HOUR, endsAt: now + HOUR
         };
         const prompt = context.buildCompanionPhotoPrompt(companion, scene, {
-            atMs: now,
+            atMs: now, vh2Capture: true,
             previousPhoto: { photo: 'data:image/png;base64,PREVIOUS_OUTFIT', photoContext: { direction: 'Old wardrobe direction.' } }
         });
         assert(prompt.includes(scene), `request wording was lost: ${scene}`);
-        assert.doesNotMatch(prompt, /historical light blue bra|white camisole|Usual saved wardrobe|Old wardrobe direction|Previous moment/i);
+        assert.doesNotMatch(prompt, /historical light blue coat|white scarf|Usual saved wardrobe|Old wardrobe direction|Previous moment/i);
         assert.match(prompt, /identity reference|same face/i);
         assert.match(prompt, /Follow the requested clothing and coverage exactly, including explicit exclusions/i);
     }
@@ -2518,10 +2516,11 @@ test('neural preview uses the dedicated speech endpoint and does not disguise fa
 });
 
 test('studio photo and voice diagnostics reuse the production generation paths', () => {
-    assert(app.includes('await generateCompanionPhoto(companion, scene, {'));
-    assert(app.includes('includeReference,'));
-    assert(app.includes('onReferenceFallback:'));
-    assert(app.includes("speakCompanionLine(companion, sampleText, finish)"));
+    const source = functionSource('setupCompanionsLogic');
+    assert(source.includes('await generateCompanionPhoto(companion, scene, {'));
+    assert(source.includes('includeReference,'));
+    assert(source.includes('onReferenceFallback:'));
+    assert(source.includes('speakCompanionLine(companion, sampleText, finish)'));
 });
 
 test('cloud media endpoints and CSP are wired into the production paths', () => {

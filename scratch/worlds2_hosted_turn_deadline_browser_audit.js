@@ -1,4 +1,4 @@
-/** Hosted Worlds turns must end even when a provider only drips keepalive chunks. */
+/** Production Worlds deadlines and restore behavior with compressed fixture timers. */
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -56,102 +56,162 @@ const host = 'world-hosted-deadline.test';
             const realFetch = window.fetch;
             const realSetTimeout = window.setTimeout;
             const realClearTimeout = window.clearTimeout;
-            let phase = '';
-            let scheduledCaps = 0;
-            let clearedCaps = 0;
-            const capIds = new Set();
+            const hostedIdleMs = 45000;
+            const localIdleMs = 20000;
+            const timers = new Map();
+            let current;
             window.setTimeout = (callback, ms, ...args) => {
-                if (ms === WORLD_HOSTED_TURN_DEADLINE_MS) {
-                    scheduledCaps++;
-                    const id = realSetTimeout(callback, 75, ...args);
-                    capIds.add(id);
-                    return id;
-                }
-                if (phase === 'keepalive' && ms === 45000) return realSetTimeout(callback, 30, ...args);
-                if (phase === 'hosted_idle' && ms === 45000) return realSetTimeout(callback, 35, ...args);
-                return realSetTimeout(callback, ms, ...args);
+                const kind = ms === WORLD_TURN_MAX_DURATION_MS ? 'cap'
+                    : ms === hostedIdleMs || ms === localIdleMs ? 'idle' : null;
+                if (!current || !kind) return realSetTimeout(callback, ms, ...args);
+                const record = { kind, ms, fired: false, cleared: false };
+                const id = realSetTimeout(() => { record.fired = true; callback(...args); },
+                    kind === 'cap' ? 420 : 110);
+                timers.set(id, record);
+                current.timers.push(record);
+                return id;
             };
             window.clearTimeout = id => {
-                if (capIds.delete(id)) clearedCaps++;
+                const record = timers.get(id);
+                if (record) {
+                    record.cleared = true;
+                    timers.delete(id);
+                }
                 return realClearTimeout(id);
             };
             window.fetch = async (url, options = {}) => {
                 if (!String(url).includes('/chat/completions')) return realFetch(url, options);
                 const body = JSON.parse(options.body || '{}');
-                if (!body.stream) throw new Error('An aborted stream must not spawn a repair request.');
-                if (phase === 'keepalive') {
-                    return new Response(new ReadableStream({
-                        start(controller) {
-                            const bytes = new TextEncoder().encode(': keepalive\n\n');
-                            const interval = setInterval(() => controller.enqueue(bytes), 5);
-                            options.signal?.addEventListener('abort', () => clearInterval(interval), { once: true });
+                const scenario = current;
+                scenario?.calls.push(body.stream ? 'stream' : 'json');
+                if (!body.stream) throw new Error('A stopped stream must not spawn a repair request.');
+                let interval;
+                const cancel = () => clearInterval(interval);
+                const stream = new ReadableStream({
+                    start(controller) {
+                        const encoder = new TextEncoder();
+                        const send = chunk => {
+                            if (options.signal?.aborted) return;
+                            scenario.chunks++;
+                            controller.enqueue(encoder.encode(chunk));
+                        };
+                        const delta = content => 'data: ' + JSON.stringify({ choices: [{ delta: content }] }) + '\n\n';
+                        if (scenario.name === 'progress') {
+                            const tick = () => send(delta({ reasoning: 'Still considering the room. ' }));
+                            tick();
+                            interval = setInterval(tick, 15);
+                        } else if (scenario.name === 'keepalive') {
+                            const tick = () => send(': keepalive\n\n');
+                            tick();
+                            interval = setInterval(tick, 15);
+                        } else if (scenario.name === 'body_stall') {
+                            send(delta({ content: 'An unverified figure runs into the hall.' }));
                         }
-                    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
-                }
-                return new Response(new ReadableStream({ start() {} }),
-                    { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+                        options.signal?.addEventListener('abort', cancel, { once: true });
+                    },
+                    cancel
+                });
+                if (scenario.name === 'local_stop') realSetTimeout(() => worldGenController?.abort(), 30);
+                return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
             };
-            const run = async (name, provider, input) => {
-                phase = name;
+            const sessionState = session => ({
+                history: session.history.map(({ id, role, text }) => ({ id, role, text })),
+                location: session.playerLocation, turn: session.turnCount, clock: JSON.stringify(session.worldClock),
+                inventory: JSON.stringify(session.inventory)
+            });
+            const run = async (name, provider, input, idle = 0) => {
+                current = { name, timers: [], calls: [], chunks: 0 };
                 state.globalSettings.apiProvider = provider;
-                if (provider === 'local') state.globalSettings.localGenerationTimeoutSeconds = 0;
+                state.globalSettings.localBaseUrl = 'http://127.0.0.1:1234/v1';
+                state.globalSettings.localGenerationTimeoutSeconds = idle;
                 document.getElementById('world-user-input').value = input;
-                const before = sess.history.length;
-                const capBefore = scheduledCaps;
-                const clearBefore = clearedCaps;
+                getWorldTimeData(world, sess);
+                const before = sessionState(sess);
                 const started = performance.now();
-                const pending = executeWorldTurn();
-                if (name === 'local_user_stop') realSetTimeout(() => worldGenController?.abort(), 35);
-                await Promise.race([pending, new Promise((_, reject) => realSetTimeout(() =>
-                    reject(new Error(`${name} did not release the World turn`)), 1500))]);
+                let watchdog;
+                try {
+                    await Promise.race([executeWorldTurn(), new Promise((_, reject) => {
+                        watchdog = realSetTimeout(() => reject(new Error(`${name} did not release the World turn`)), 2500);
+                    })]);
+                } finally { realClearTimeout(watchdog); }
+                const elapsed = performance.now() - started;
+                const saved = await HordeDB.get('worldInstance:' + world.id);
+                const savedSession = saved?.sessions.find(item => item.id === sess.id);
+                const restored = document.getElementById('world-user-input').value;
+                const send = document.getElementById('world-send-btn');
                 return {
-                    elapsed: performance.now() - started,
-                    caps: scheduledCaps - capBefore,
-                    clears: clearedCaps - clearBefore,
-                    historyBefore: before,
-                    historyAfter: sess.history.length,
-                    input: document.getElementById('world-user-input').value,
-                    busy: worldTurnInProgress,
-                    stopButton: document.getElementById('world-send-btn').classList.contains('stop'),
+                    ...current, elapsed, before, after: sessionState(sess),
+                    onDisk: savedSession ? sessionState(savedSession) : null,
+                    input, restored,
+                    busy: worldTurnInProgress || !!worldGenController,
+                    stopButton: send.classList.contains('stop') || send.getAttribute('aria-label') !== 'Send message',
+                    pending: !!document.querySelector('[data-world-pending-status]') || !!worldPendingTurnUI,
+                    transcript: document.getElementById('world-messages-container').innerText,
                     toast: document.querySelector('#toast-container .toast:last-child')?.textContent || '',
                     error: document.getElementById('world-turn-error-text')?.textContent || '',
                     errorVisible: !document.getElementById('world-turn-error')?.classList.contains('hidden')
                 };
             };
-            const outcomes = {
-                keepalive: await run('keepalive', 'openrouter', 'I listen in the hall.'),
-                bodyHang: await run('body_hang', 'openrouter', 'I inspect the walls.'),
-                hostedIdle: await run('hosted_idle', 'openrouter', 'I wait for an answer.'),
-                localStop: await run('local_user_stop', 'local', 'I listen to the local storyteller.')
-            };
-            window.fetch = realFetch;
-            window.setTimeout = realSetTimeout;
-            window.clearTimeout = realClearTimeout;
-            return outcomes;
+            try {
+                return {
+                    progress: await run('progress', 'openrouter', 'I listen in the hall.'),
+                    keepalive: await run('keepalive', 'openrouter', 'I inspect the walls.'),
+                    bodyStall: await run('body_stall', 'openrouter', 'I peer into the mist.'),
+                    localIdle: await run('local_idle', 'local', 'I listen to the local storyteller.', 20),
+                    localStop: await run('local_stop', 'local', 'I consider the local tale.'),
+                    localCap: await run('local_cap', 'local', 'I consider the empty hall.')
+                };
+            } finally {
+                window.fetch = realFetch;
+                window.setTimeout = realSetTimeout;
+                window.clearTimeout = realClearTimeout;
+            }
         });
         for (const [name, outcome] of Object.entries(result)) {
-            assert(outcome.elapsed < 1000, `${name} took ${outcome.elapsed}ms`);
-            assert.equal(outcome.historyAfter, outcome.historyBefore, `${name} committed an unverified reply`);
-            assert(outcome.input, `${name} lost the player action`);
+            assert(outcome.elapsed < 2300, `${name} took ${outcome.elapsed}ms`);
+            assert.deepEqual(outcome.after, outcome.before, `${name} committed unverified timeline changes`);
+            assert.deepEqual(outcome.onDisk, outcome.before, `${name} saved unverified timeline changes`);
+            assert.equal(outcome.restored, outcome.input, `${name} lost the player action`);
             assert.equal(outcome.busy, false, `${name} left the composer busy`);
             assert.equal(outcome.stopButton, false, `${name} left a Stop button`);
+            assert.equal(outcome.pending, false, `${name} left a provisional transcript entry`);
+            assert.deepEqual(outcome.calls, ['stream'], `${name} requested a follow-up after abort`);
+            assert.doesNotMatch(outcome.transcript, /unverified figure runs into the hall/i);
+            const caps = outcome.timers.filter(timer => timer.kind === 'cap');
+            assert.equal(caps.length, 1, `${name} must start exactly one overall turn timer`);
+            assert.equal(caps[0].ms, 300000);
+            assert(caps[0].cleared, `${name} did not clear the overall turn timer`);
         }
-        for (const outcome of [result.keepalive, result.bodyHang]) {
-            assert.equal(outcome.caps, 1);
-            assert.equal(outcome.clears, 1);
-            assert(outcome.errorVisible, 'hosted timeout must stay visible');
-            assert.match(outcome.error, /Hosted Worlds turn exceeded 150s/i);
+        const fired = outcome => outcome.timers.filter(timer => timer.fired).map(timer => [timer.kind, timer.ms]);
+        assert(result.progress.chunks > 3);
+        assert(result.progress.timers.filter(timer => timer.kind === 'idle').length > 3, 'Actual reasoning resets idle');
+        assert.deepEqual(fired(result.progress), [['cap', 300000]], 'Ongoing progress cannot extend the overall cap');
+        assert.deepEqual(fired(result.localCap), [['cap', 300000]], 'Disabling local idle preserves the overall cap');
+        for (const outcome of [result.progress, result.localCap]) {
+            assert(outcome.errorVisible, 'The overall timeout must stay visible');
+            assert.match(outcome.error, /World turn reached its time limit/i);
+        }
+        assert(result.keepalive.chunks > 2);
+        assert.equal(result.keepalive.timers.filter(timer => timer.kind === 'idle').length, 1,
+            'SSE comments do not rearm idle');
+        assert.equal(result.bodyStall.chunks, 1);
+        assert.equal(result.bodyStall.timers.filter(timer => timer.kind === 'idle').length, 2,
+            'The first content delta rearms idle before the body stalls');
+        for (const outcome of [result.keepalive, result.bodyStall]) {
+            assert.deepEqual(fired(outcome), [['idle', 45000]]);
+            assert(outcome.errorVisible, 'Hosted idle timeout must stay visible');
+            assert.match(outcome.error, /Hosted model sent no data for 45s/i);
             assert.doesNotMatch(outcome.error, /local timeout/i);
         }
-        assert.equal(result.hostedIdle.caps, 1);
-        assert.equal(result.hostedIdle.clears, 1);
-        assert(result.hostedIdle.errorVisible, 'idle timeout must stay visible');
-        assert.match(result.hostedIdle.error, /Hosted model sent no data for 45s/i);
-        assert.doesNotMatch(result.hostedIdle.error, /local timeout/i);
-        assert.equal(result.localStop.caps, 0, 'local generation must not have a hosted hard cap');
+        assert.deepEqual(fired(result.localIdle), [['idle', 20000]]);
+        assert(result.localIdle.errorVisible);
+        assert.match(result.localIdle.error, /no data for 20s.*local timeout in Settings/i);
+        assert.equal(result.localStop.timers.filter(timer => timer.kind === 'idle').length, 0);
+        assert.deepEqual(fired(result.localStop), []);
+        assert.equal(result.localStop.errorVisible, false);
         assert.match(result.localStop.toast, /Generation stopped/i);
         assert.deepEqual(errors, []);
-        console.log('PASS: hosted keepalive/body stalls hit an absolute cap, hosted idle copy is accurate, local generation remains idle-only');
+        console.log('PASS: shared turn cap, hosted and local idle, user Stop, prompt restoration, and unchanged saved state');
     } finally {
         await browser.close();
     }

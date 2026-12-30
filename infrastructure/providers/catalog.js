@@ -32,6 +32,14 @@ async function getOpenRouterModels(force = false) {
     return models;
 }
 
+function getTextModelCatalogEntry(modelId, source = (0, __hordeExtractPorts__________.apiBase)()) {
+    if (!modelId) return null;
+    const models = source === (0, __hordeExtractPorts__________.modelCatalogSource)
+        ? (0, __hordeExtractPorts__________.openRouterModels)
+        : (0, __hordeExtractPorts__________.companionOutputModelCache)?.get(`${source}|text`)?.models;
+    return models?.find(model => model.id === modelId) || null;
+}
+
 function verifyModelCapabilities(model, prefix) {
     const badge = document.getElementById(prefix + 'builder-verification-badge');
     const card = document.getElementById(prefix + 'builder-verification-card');
@@ -55,7 +63,7 @@ function verifyModelCapabilities(model, prefix) {
         return;
     }
 
-    const context = model.context_length || 8192;
+    const context = Number(model.context_length) || 0;
     const params = model.supported_parameters || [];
     const pricing = model.pricing || {};
     const promptPrice = Number.isFinite(parseFloat(pricing.prompt)) ? (parseFloat(pricing.prompt) * 1000000).toFixed(2) : '—';
@@ -64,7 +72,7 @@ function verifyModelCapabilities(model, prefix) {
     const hasTools = params.includes('tools') || params.includes('tool_choice');
     const hasJson = params.includes('response_format') || params.includes('structured_outputs');
 
-    detailContext.textContent = `👁️ Context: ${Math.round(context / 1000)}k tokens`;
+    detailContext.textContent = context ? `👁️ Context: ${Math.round(context / 1000)}k tokens` : '❓ Context: —';
     detailPrice.textContent = `💰 $${promptPrice} / $${completionPrice} (per M)`;
 
     if (hasTools) {
@@ -97,33 +105,6 @@ function verifyModelCapabilities(model, prefix) {
         card.className = "verification-card tier-weak";
     }
 
-    // Dynamically adjust the context limit slider max and stepping
-    const sliderId = prefix === 'w-' ? 'w-studio-context-size' : 'studio-context-size';
-    const slider = document.getElementById(sliderId);
-    if (slider && model && model.context_length) {
-        const physicalLimit = model.context_length;
-        slider.max = physicalLimit;
-        
-        if (physicalLimit <= 32768) {
-            slider.step = 1024;
-        } else if (physicalLimit <= 131072) {
-            slider.step = 2048;
-        } else if (physicalLimit <= 524288) {
-            slider.step = 8192;
-        } else {
-            slider.step = 16384;
-        }
-
-        // Clamp value if it exceeds new maximum context
-        if (parseInt(slider.value) > physicalLimit) {
-            slider.value = physicalLimit;
-        }
-        
-        // Refresh slider badge & readout
-        const valId = prefix === 'w-' ? 'w-studio-context-size-val' : 'studio-context-size-val';
-        const badgeId = prefix === 'w-' ? 'w-studio-context-size-badge' : 'studio-context-size-badge';
-        (0, __hordeExtractPorts__________.updateContextSliderUI)(sliderId, valId, badgeId);
-    }
 }
 
 async function getSettingsProviderCatalog() {
@@ -202,6 +183,12 @@ function setupCatalogModelSearchFields() {
             }
             catch (error) { console.warn(`Could not load models for ${definition.inputId}:`, error); }
             if (request !== discoveryEpoch) return;
+            const refreshRoomBudget = () => {
+                if (definition.inputId !== 'room-model') return;
+                (0, __hordeExtractPorts__________.configureContextSliderForModel)('room-context-size', input.value.trim());
+                (0, __hordeExtractPorts__________.updateContextSliderUI)('room-context-size', 'room-context-size-val', 'room-context-size-badge');
+            };
+            refreshRoomBudget();
             const models = definition.kind === 'embedding'
                 ? rawModels.filter(model => {
                     const outputs = (0, __hordeExtractPorts__________.modelOutputModalities)(model);
@@ -221,6 +208,7 @@ function setupCatalogModelSearchFields() {
                 !query || `${option.label} ${option.meta}`.toLowerCase().includes(query)).slice(0, 60);
             (0, __hordeExtractPorts__________.renderCompanionSearchResults)(results, options, option => {
                 input.value = option.value;
+                refreshRoomBudget();
                 (0, __hordeExtractPorts__________.setCompanionSearchOpen)(input, results, false);
             }, definition.kind === 'embedding'
                 ? 'No embedding model matches. You can still enter an exact custom model ID.'
@@ -239,7 +227,7 @@ function setupCatalogModelSearchFields() {
         });
     });
 }
-return { normalizeProviderCatalogModel, getOpenRouterModels, verifyModelCapabilities, getSettingsProviderCatalog, getSettingsEmbeddingCatalog, setupCatalogModelSearchFields };
+return { normalizeProviderCatalogModel, getOpenRouterModels, getTextModelCatalogEntry, verifyModelCapabilities, getSettingsProviderCatalog, getSettingsEmbeddingCatalog, setupCatalogModelSearchFields };
 }
 __hordeExtractRoot__________.HordeProviderCatalog = { create };
 })(globalThis);

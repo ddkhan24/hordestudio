@@ -58,7 +58,7 @@ function companionAlwaysOnManifest(companion, nowMs = Date.now()) {
         messagesEnabled: (0, __hordeExtractPorts_____________________.state).globalSettings.companionAlwaysOnMessages !== false,
         snapshotId: `${timeline.id}:${companionContinuity(companion).revision || 0}:${messages.at(-1)?.id || 'empty'}`,
         baseMessageIds: messages.filter(message => !message.invalidated).map(message => message.id),
-        contextSize: companion.contextSize,
+        contextSize: (0, __hordeExtractPorts_____________________.companionRequestContextSize)(companion),
         simulation: (0, __hordeExtractPorts_____________________.companionAlwaysOnSnapshot)(companion, timeline),
         socialEnabled: (0, __hordeExtractPorts_____________________.state).globalSettings.companionAlwaysOnSocial !== false
             && companion.socialFeedEnabled && companion.socialPostFrequency !== 'manual',

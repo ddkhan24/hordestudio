@@ -10,8 +10,8 @@ const WORLD_SHARD_FORMAT = 'gzip-json-v1';
 const SETTINGS_MIRROR_KEY = 'horde_settings_mirror_v1';
 // Bump this when publishing a GitHub Release. The checker accepts tags such as
 // v10.1.0, 10.1 or Horde-Studio-10.1.0.
-const HORDE_STUDIO_VERSION = '18.3.6';
-const HORDE_STUDIO_RELEASED_AT = '2026-10-09T18:47:15Z';
+const HORDE_STUDIO_VERSION = '18.3.8';
+const HORDE_STUDIO_RELEASED_AT = '2026-12-09T10:39:55Z';
 const HORDE_STUDIO_RELEASE_API = 'https://api.github.com/repos/ddkhan24/hordestudio/releases/latest';
 const HORDE_STUDIO_RELEASES_URL = 'https://github.com/ddkhan24/hordestudio/releases/latest';
 let worldMediaDirty = false;
@@ -1232,7 +1232,9 @@ window.addEventListener('unhandledrejection', (event) => {
 const STARTER_WORLDS = [
     createThronefallSandboxWorld(),
     createBellwether2005World(),
-    HordeAldenmereWorld.createAldenmereWorld()
+    HordeAldenmereWorld.createAldenmereWorld(),
+    HordeCedarStationWorld.createCedarStationWorld(),
+    HordeLinnetReachWorld.createLinnetReachWorld()
 ];
 
 
@@ -1437,9 +1439,15 @@ async function setupConfigSearchableDropdown(prefix) {
     const resultsDiv = document.getElementById(resultsId);
 
     if (!searchInput || !resultsDiv) return;
+    const contextId = prefix === 'w-' ? 'w-studio-context-size' : 'studio-context-size';
+    const refreshContextLimit = () => {
+        configureContextSliderForModel(contextId, searchInput.value.trim());
+        updateContextSliderUI(contextId, `${contextId}-val`, `${contextId}-badge`);
+    };
 
     searchInput.onfocus = async () => {
         const models = await getOpenRouterModels();
+        refreshContextLimit();
         renderResults(models, searchInput.value.trim());
     };
 
@@ -1452,7 +1460,9 @@ async function setupConfigSearchableDropdown(prefix) {
     searchInput.oninput = async () => {
         const target = prefix === 'w-' ? state.editingWorld : state.editingChar;
         if (target) target.model = searchInput.value.trim();
+        refreshContextLimit();
         const models = await getOpenRouterModels();
+        refreshContextLimit();
         renderResults(models, searchInput.value.trim());
     };
 
@@ -1846,6 +1856,14 @@ function setupNavigation() {
 
 function switchView(viewName) {
     const previousView = state.view;
+    if (previousView === 'worldPlay' && viewName !== 'worldPlay' && state.worldPlaytest) {
+        if (worldTurnInProgress || worldMutationInProgress) {
+            showToast('Finish or stop the playtest action before leaving.', 'info');
+            return;
+        }
+        getWorldEditorController().endWorldPlaytest();
+        if (viewName === 'worlds') viewName = 'worldStudio';
+    }
     if (viewName !== 'manual' && location.hash.startsWith('#manual/')) history.replaceState(null, '', location.pathname + location.search);
     if(viewName!=='companionChat'&&typeof closeCompanionSocialDrawer==='function'&&!document.getElementById('companion-social-panel')?.classList.contains('hidden'))closeCompanionSocialDrawer();
     state.view = viewName;

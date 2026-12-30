@@ -30,13 +30,17 @@ const root = path.resolve(process.env.HORDE_WORLD_INSIGHTS_ROOT || path.resolve(
             clearInterval(companionAlwaysOnTimer);
             const world = { id: 'insight_fixture', name: 'Insight Fixture', startLocationId: 'home',
                 locations: [
-                    { id: 'home', name: 'Home', description: 'Starting place.', exits: [] },
+                    { id: 'home', name: 'Home', description: 'Starting place.', exits: [
+                        { text: 'to Market', targetLocationId: 'market' },
+                        { text: 'to Secret Hideout', targetLocationId: 'hidden', hidden: true }
+                    ] },
                     { id: 'market', name: 'Market', description: 'A market.', exits: [] },
-                    { id: 'hidden', name: 'Secret Hideout', description: 'Not known to the player.', exits: [] }
+                    { id: 'hidden', name: 'Secret Hideout', description: 'Not known to the player.', exits: [], hidden: true }
                 ],
                 entities: [
-                    { id: 'ada', type: 'npc', name: 'Ada', startLocation: 'home', description: 'A friend.' },
+                    { id: 'ada', type: 'npc', name: 'Ada', startLocation: 'home', description: 'A friend.', knownToPlayer: true },
                     { id: 'bob', type: 'npc', name: 'Bob', startLocation: 'market', description: 'A merchant.' },
+                    { id: 'newcomer', type: 'npc', name: 'Jane Green', startLocation: 'home', playerLabel: 'a newcomer in blue' },
                     { id: 'unmet', type: 'npc', name: 'Unmet Secret', startLocation: 'hidden' }
                 ],
                 hudConfig: { startTimeHours: 8, stats: [], showClock: true, showQuests: true, showLedger: true } };
@@ -45,6 +49,7 @@ const root = path.resolve(process.env.HORDE_WORLD_INSIGHTS_ROOT || path.resolve(
                 history.push({ id: `u${i}`, role: 'user', text: `Player message ${i}`, location: 'home' });
                 history.push({ id: `d${i}`, role: 'dm', text: `Scene number ${i}. Bob talks to Ada.`,
                     location: i === 0 ? 'market' : 'home', witnesses: i === 0 ? ['bob'] : ['ada'],
+                    speechAttributions: i === 0 ? [{ speaker: 'bob', statement: 'My name is Bob.', listeners: ['player'] }] : undefined,
                     ledgerEntry: i === 0 ? 'Bob sold a map at the market.' : undefined,
                     worldAudit: i === 319 ? { turn: 320, accepted: 2, rejected: 1 } : undefined,
                     callAudit: i === 319 ? { foregroundTotal: 1, calls: [{ kind: 'main', model: 'fixture/model',
@@ -63,8 +68,10 @@ const root = path.resolve(process.env.HORDE_WORLD_INSIGHTS_ROOT || path.resolve(
                         evidence: 'A secret bargain.', witnessed_by: ['bob'], committed: true }
                 ],
                 entityStates: {
-                    ada: { location: 'home', status: 'alive', goal: 'A private goal', disposition: 87 },
+                    ada: { location: 'home', status: 'alive', goal: 'A private goal', disposition: 87,
+                        observations: [{ text: 'A private observation' }] },
                     bob: { location: 'hidden', status: 'alive' },
+                    newcomer: { location: 'home', status: 'alive' },
                     unmet: { location: 'hidden', status: 'alive' }
                 }, playerStats: {}, inventory: [], quests: [] };
             state.worlds = [world];
@@ -94,7 +101,7 @@ const root = path.resolve(process.env.HORDE_WORLD_INSIGHTS_ROOT || path.resolve(
             const stableNodes = first === container.children[0] && last === container.lastElementChild;
             const stableScroll = Math.abs(container.scrollTop - beforeScroll) < 2;
             const honestStorySize = document.getElementById('world-context-label').textContent.includes('tokens')
-                && document.getElementById('world-context-label').title.includes('not billed usage');
+                && document.getElementById('world-context-label').title.includes('saved story');
             sess.history.push({ id: 'd320', role: 'dm', text: 'The next scene arrives.', location: 'home', witnesses: ['ada'] });
             renderWorldPlayState();
             // A reader intentionally above the bottom stays anchored; the new
@@ -121,18 +128,41 @@ const root = path.resolve(process.env.HORDE_WORLD_INSIGHTS_ROOT || path.resolve(
             const peopleText = document.getElementById('world-people-list').textContent;
             const bobCard = [...document.querySelectorAll('#world-people-list .world-insight-card')]
                 .find(card => card.dataset.personId === 'bob');
-            const peopleSafe = peopleText.includes('Ada') && peopleText.includes('Bob')
+            const peopleSafe = peopleText.includes('Ada') && peopleText.includes('Bob') && peopleText.includes('a newcomer in blue')
+                && !peopleText.includes('Jane Green')
                 && !peopleText.includes('Unmet Secret') && !peopleText.includes('Secret Hideout')
                 && bobCard?.textContent.includes('Last seen at Market');
             openNpcDossier('ada');
+            const publicDossier = document.getElementById('npc-dossier-content');
+            const privateByDefault = !publicDossier.querySelector('.world-director-details')
+                && !publicDossier.textContent.includes('A private observation');
+            document.getElementById('npc-dossier-overlay').classList.add('hidden');
+            openNpcDossier('ada', { director: true });
             const directorDetails = document.querySelector('#npc-dossier-content .world-director-details');
-            const privateByDefault = directorDetails && !directorDetails.open
-                && document.getElementById('dossier-goal').getBoundingClientRect().height === 0;
             directorDetails.open = true;
             const controlsRetained = document.getElementById('dossier-goal').value === 'A private goal';
             document.getElementById('npc-dossier-overlay').classList.add('hidden');
             bobCard?.click();
+            document.querySelector('#npc-dossier-content button')?.click();
             const jumped = container.querySelector('.world-message-highlight')?.dataset.worldMessageId === 'd0';
+            const mapButton = document.getElementById('world-map-btn');
+            mapButton.focus();
+            mapButton.click();
+            const mapNodes = [...document.querySelectorAll('#map-container .semantic-map-node')];
+            const closeMap = document.getElementById('close-map-modal');
+            const focusedMap = document.activeElement === closeMap;
+            mapNodes.find(node => node.textContent.includes('Market'))?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            const route = document.getElementById('world-map-route-preview').textContent;
+            closeMap.click();
+            const mapSafe = focusedMap && document.activeElement === mapButton && mapNodes.length === 2
+                && route.includes('Home → Market') && !document.getElementById('world-exits-list').textContent.includes('Secret Hideout');
+            world.mapLayout = { version: 1, width: 900, height: 600, nodes: {}, routes: {} };
+            renderWorldMap();
+            const visualMarket = document.querySelector('#map-container .semantic-map-node[data-id="market"]');
+            visualMarket?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            const visualMapSafe = document.getElementById('world-map-route-preview').textContent.includes('Home → Market')
+                && !document.querySelector('#map-container .semantic-map-node[data-id="hidden"]');
+            closeMap.click();
             setWorldStatusTab('history');
             const historyCount = document.getElementById('world-history-count').textContent;
             const publicChanges = document.querySelector('#world-history-list .world-insight-card')?.textContent.includes('Moved to Home')
@@ -184,11 +214,11 @@ const root = path.resolve(process.env.HORDE_WORLD_INSIGHTS_ROOT || path.resolve(
             const isolated = container.children.length === 1
                 && container.firstElementChild !== oldSessionMessage
                 && container.firstElementChild.dataset.worldMessageId === 'other-dm';
-            return { boundedInitial, olderLoaded, latestRestored, stableNodes, stableScroll, honestStorySize, appended, preservedAfterAppend, rerollUpdated, peopleSafe, privateByDefault, controlsRetained, jumped, publicChanges, relationshipEvidence, directorExplains, snapshotCompaction,
+            return { boundedInitial, olderLoaded, latestRestored, stableNodes, stableScroll, honestStorySize, appended, preservedAfterAppend, rerollUpdated, peopleSafe, privateByDefault, controlsRetained, jumped, mapSafe, visualMapSafe, publicChanges, relationshipEvidence, directorExplains, snapshotCompaction,
                 historyCount, paged, isolated, repeatMs };
         });
         for (const key of ['boundedInitial', 'olderLoaded', 'latestRestored', 'stableNodes', 'stableScroll', 'honestStorySize', 'appended', 'preservedAfterAppend', 'rerollUpdated',
-            'peopleSafe', 'privateByDefault', 'controlsRetained', 'jumped', 'publicChanges', 'relationshipEvidence', 'directorExplains', 'snapshotCompaction', 'paged', 'isolated']) assert.equal(result[key], true, key);
+            'peopleSafe', 'privateByDefault', 'controlsRetained', 'jumped', 'mapSafe', 'visualMapSafe', 'publicChanges', 'relationshipEvidence', 'directorExplains', 'snapshotCompaction', 'paged', 'isolated']) assert.equal(result[key], true, key);
         assert.equal(result.historyCount, '321');
         assert.deepEqual(errors, []);
         if (process.env.HORDE_WORLD_INSIGHTS_DIRECTOR_SCREENSHOT) {
@@ -275,7 +305,7 @@ const root = path.resolve(process.env.HORDE_WORLD_INSIGHTS_ROOT || path.resolve(
                 guestMode: view.classList.contains('multiplayer-guest-view'),
                 safeTab: document.querySelector('.world-status-col').dataset.tab === 'now',
                 directorTabHidden: getComputedStyle(directorButton).display === 'none',
-                timelineSelectorHidden: getComputedStyle(document.querySelector('.world-toolbar-primary .session-selector-wrap')).display === 'none',
+                timelineSelectorHidden: document.getElementById('world-timeline-btn').getBoundingClientRect().width === 0,
                 contextMeterHidden: getComputedStyle(document.getElementById('world-context-meter-wrap')).display === 'none',
                 privateGoalCleared: !document.getElementById('world-director-minds').textContent.includes('A private goal'),
                 peopleCleared: document.getElementById('world-people-list').textContent === ''
@@ -288,7 +318,7 @@ const root = path.resolve(process.env.HORDE_WORLD_INSIGHTS_ROOT || path.resolve(
         }, 'guest snapshots must redact private Director state');
         await page.setViewportSize({ width: 1280, height: 800 });
         const desktopGuestPrivacy = await page.evaluate(() => ({
-            timelineSelectorHidden: getComputedStyle(document.querySelector('.world-toolbar-primary .session-selector-wrap')).display === 'none',
+            timelineSelectorHidden: document.getElementById('world-timeline-btn').getBoundingClientRect().width === 0,
             contextMeterHidden: getComputedStyle(document.getElementById('world-context-meter-wrap')).display === 'none',
             directorTabHidden: getComputedStyle(document.querySelector('[data-world-status-tab="director"]')).display === 'none'
         }));
@@ -298,9 +328,54 @@ const root = path.resolve(process.env.HORDE_WORLD_INSIGHTS_ROOT || path.resolve(
         if (process.env.HORDE_WORLD_INSIGHTS_SCREENSHOT) {
             await page.screenshot({ path: process.env.HORDE_WORLD_INSIGHTS_SCREENSHOT });
         }
+        const agendaEditing = await page.evaluate(() => {
+            const world = HordeLinnetReachWorld.createLinnetReachWorld();
+            state.editingWorld = world;
+            const npc = world.entities.find(entity => entity.id === 'lr_mara');
+            const primary = structuredClone(npc.goalActionSteps);
+            const followUp = structuredClone(npc.goalPool[0]);
+            openWorldRecordInspector('entity', npc.id, 'overview', 'people');
+            const set = (selector, value, event = 'input') => {
+                const field = document.querySelector(`#world-record-body ${selector}`);
+                if (field.type === 'checkbox') field.checked = value;
+                else field.value = value;
+                field.dispatchEvent(new Event(event, { bubbles: true }));
+            };
+            set('.ent-player-label', 'a clerk with a sharpened red pencil');
+            set('.ent-player-description', 'The clerk flips a rain-stained notice.');
+            set('.ent-speech-style', 'Checks each number out loud.');
+            set('.ent-known-to-player', true, 'change');
+            document.querySelector('#world-record-tabs [data-tab="simulation"]').click();
+            const actionsVisible = [...document.querySelectorAll('#world-record-body .ent-agenda-actions')].every(list => list.checkVisibility())
+                && document.querySelector('#world-record-body .ent-agenda-actions').textContent.includes('Dispatch House')
+                && document.querySelector('#world-record-body .ent-follow-up-goal .ent-agenda-actions').textContent.includes('returned to the notice board');
+            set('.ent-goal', 'Prepare the visiting registry desk.');
+            set('.ent-follow-up-goal-name', 'Go back to the public board.', 'change');
+            set('.ent-follow-up-goal-name', '', 'change');
+            set('.ent-new-follow-up-goal', 'Read the notices');
+            document.querySelector('#world-record-body .ent-add-follow-up-goal').click();
+            const addedAsProse = npc.goalPool[1] === 'Read the notices';
+            document.querySelectorAll('#world-record-body .ent-remove-follow-up-goal')[1].click();
+            openWorldRecordInspector('entity', npc.id, 'simulation', 'people');
+            const editedFollowUp = { ...followUp, goal: 'Go back to the public board.' };
+            return {
+                actionsVisible, addedAsProse,
+                poolRetained: JSON.stringify(npc.goalPool) === JSON.stringify([editedFollowUp]),
+                primaryRetained: npc.goal === 'Prepare the visiting registry desk.'
+                    && JSON.stringify(npc.goalActionSteps) === JSON.stringify(primary),
+                pointOfViewRetained: npc.playerLabel === 'a clerk with a sharpened red pencil'
+                    && npc.speechStyle === 'Checks each number out loud.'
+                    && npc.playerDescription === 'The clerk flips a rain-stained notice.' && npc.knownToPlayer === true,
+                renameVisible: document.querySelector('#world-record-body .ent-follow-up-goal-name').value === editedFollowUp.goal
+            };
+        });
+        assert.deepEqual(agendaEditing, { actionsVisible: true, addedAsProse: true, poolRetained: true,
+            primaryRetained: true, pointOfViewRetained: true, renameVisible: true });
+        assert.deepEqual(errors, []);
         console.log(`PASS: Worlds insights, private cast, history pagination and 641-message transcript reconciliation (${result.repeatMs.toFixed(1)}ms repeat render)`);
         console.log('PASS: Worlds insight navigation and search remain usable at 390px');
         console.log('PASS: Shared-world guest view redacts private Director state');
+        console.log('PASS: Editing Linnet Reach goals preserves executable actions and player-facing identity fields');
     } finally {
         await browser.close();
     }

@@ -19,4 +19,10 @@ const failed=[...history,{role:'dm',text:'Unverified reply discarded.',stateSour
 const retryContext=ctx.history({...options,history:failed,start:3});
 assert(!JSON.stringify(retryContext).includes('Unverified'));
 assert(!JSON.stringify(retryContext).includes('I leave the cellar.'));
+const direct = [{ role: 'system', roomAction: 'ask', text: '“I’m Mara.”', id: 'talk' },
+    { role: 'system', text: 'Unrelated debug notice' },
+    { role: 'user', text: 'Can you show me the letter?' }];
+assert.deepEqual(ctx.history({ ...options, history: direct, maxTurns: 5, start: 2 }), [
+    { role: 'assistant', content: '“I’m Mara.”' }, { role: 'user', content: 'Can you show me the letter?' }
+]);
 console.log('PASS context selection, testimony provenance, source deletion and budget');

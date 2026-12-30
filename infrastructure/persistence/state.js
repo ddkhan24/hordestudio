@@ -404,35 +404,28 @@ async function loadState() {
         
         // --- MIGRATION: Convert chats to sessions if needed ---
         let migrated = false;
-        Object.keys((0, __hordeExtractPorts_________.state).chats).forEach(id => {
-            // 1. Un-nest corrupted nested sessions safely (Max 5 levels deep to prevent infinite loops)
+        const { chats, activeSessionId } = __hordeExtractPorts_________.state;
+        Object.keys(chats).forEach(id => {
+            // Older saves could wrap a list of sessions in a single session.
             for (let i = 0; i < 5; i++) {
-                if (
-                    Array.isArray((0, __hordeExtractPorts_________.state).chats[id]) && 
-                    (0, __hordeExtractPorts_________.state).chats[id].length > 0 && 
-                    (0, __hordeExtractPorts_________.state).chats[id][0]?.id && 
-                    Array.isArray((0, __hordeExtractPorts_________.state).chats[id][0]?.messages) &&
-                    (0, __hordeExtractPorts_________.state).chats[id][0].messages.length > 0 &&
-                    (0, __hordeExtractPorts_________.state).chats[id][0].messages[0]?.id
-                ) {
-                    (0, __hordeExtractPorts_________.state).chats[id] = (0, __hordeExtractPorts_________.state).chats[id][0].messages;
-                    migrated = true;
-                } else {
-                    break;
-                }
+                const sessions = chats[id];
+                const nested = sessions?.[0]?.messages;
+                if (!Array.isArray(sessions) || sessions.length !== 1 ||
+                    !Array.isArray(nested) || !nested.length ||
+                    !nested.every(entry => entry?.id && !entry.role && Array.isArray(entry.messages))) break;
+                chats[id] = nested;
+                migrated = true;
             }
 
-            // 2. Wrap raw messages into a session (only if it's actually raw messages)
-            if (Array.isArray((0, __hordeExtractPorts_________.state).chats[id]) && ((0, __hordeExtractPorts_________.state).chats[id].length === 0 || (0, __hordeExtractPorts_________.state).chats[id][0]?.role)) {
-                const messages = (0, __hordeExtractPorts_________.state).chats[id];
-                (0, __hordeExtractPorts_________.state).chats[id] = [{
+            // Preserve session IDs and memory links when reloading normal chats.
+            const messages = chats[id];
+            if (Array.isArray(messages) && (!messages.length || messages[0]?.role)) {
+                chats[id] = [{
                     id: 'session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
                     name: 'Default Session',
                     messages: messages
                 }];
-                if ((0, __hordeExtractPorts_________.state).chats[id][0] && (0, __hordeExtractPorts_________.state).chats[id][0].id) {
-                    (0, __hordeExtractPorts_________.state).activeSessionId[id] = (0, __hordeExtractPorts_________.state).chats[id][0].id;
-                }
+                activeSessionId[id] = chats[id][0].id;
                 migrated = true;
             }
         });
@@ -666,6 +659,19 @@ async function loadState() {
             }
         });
         if (changed) await (0, __hordeExtractPorts_________.saveState)();
+    }
+    // Apply official content revisions to definitions without altering any
+    // saved timeline. An exact match on old values preserves author edits.
+    if (globalThis.HordeBundledContent) {
+        let changed = false;
+        for (const world of __hordeExtractPorts_________.state.worlds) {
+            const result = globalThis.HordeBundledContent.update(world);
+            if (!result.changed) continue;
+            __hordeExtractPorts_________.normalizeAuthoredWorld(world);
+            changed = true;
+            if (result.skipped.length) console.info('Preserved edited bundled World records', world.id, result.skipped);
+        }
+        if (changed) await __hordeExtractPorts_________.saveState();
     }
 }
 

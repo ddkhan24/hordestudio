@@ -193,12 +193,19 @@ function worldNarrativeSegments(world, text, speechAttributions = []) {
     return segments;
 }
 
-function renderWorldNarrativeHtml(world, text, speechAttributions = []) {
-    const segments = (0, __hordeExtractPorts____.worldNarrativeSegments)(world,text,speechAttributions);
-    if (!segments.some(segment => segment.kind === 'dialogue')) return (0, __hordeExtractPorts____.parseHordeMarkdown)(String(text || ''));
+function renderWorldNarrativeHtml(world, text, speechAttributions = [], playerView = null) {
+    const pov = globalThis.HordeWorldPlayerView;
+    const audible = speechAttributions.filter(item => !Array.isArray(item?.listeners) || item.speaker === 'player' || item.listeners.includes('player'));
+    if (playerView) text = pov.audibleNarration(text, speechAttributions);
+    const segments = (0, __hordeExtractPorts____.worldNarrativeSegments)(world,text,audible);
+    const prose = source => (0, __hordeExtractPorts____.parseHordeMarkdown)(playerView
+        ? pov.redactNarration(world, playerView, source) : String(source || ''));
+    const publicSpeaker = speaker => playerView ? { ...speaker,
+        name: playerView.names.get(speaker.id) || speaker.playerLabel || 'An unfamiliar person' } : speaker;
+    if (!segments.some(segment => segment.kind === 'dialogue')) return prose(text);
     return segments.map(segment => segment.kind === 'dialogue'
-        ? (0, __hordeExtractPorts____.renderWorldDialogueCard)(world,segment.speaker,segment.text)
-        : `<div class="world-narrative-prose">${(0, __hordeExtractPorts____.parseHordeMarkdown)(segment.text)}</div>`).join('');
+        ? (0, __hordeExtractPorts____.renderWorldDialogueCard)(world,publicSpeaker(segment.speaker),segment.text)
+        : `<div class="world-narrative-prose">${prose(segment.text)}</div>`).join('');
 }
 
 function worldPlayerMessageForReply(sess, replyIndex) {
@@ -413,6 +420,8 @@ function appendWorldMessageUI(msg, index = null) {
     const container = document.getElementById('world-messages-container');
     const div = document.createElement('div');
     div.className = `msg msg-${msg.role}`;
+    const roomAction = msg.role === 'system' && !!msg.roomAction;
+    if (roomAction) div.classList.add('world-room-result');
     
     const versions = msg.versions || [msg.text];
     const currentVersionIdx = msg.currentVersion !== undefined ? msg.currentVersion : (versions.length - 1);
@@ -425,14 +434,20 @@ function appendWorldMessageUI(msg, index = null) {
     const presentationMode = ['classic', 'cinematic'].includes(activeSession?.presentationMode)
         ? activeSession.presentationMode
         : (presentation?.enabled ? presentation.mode : 'classic');
+    const pov = globalThis.HordeWorldPlayerView;
+    const playerView = msg.role === 'dm' && world && activeSession && pov
+        ? pov.project(world, activeSession, { beforeMessage: msg, includeMessage: true }) : null;
+    const playerProse = playerView
+        ? pov.redactNarration(world, playerView, pov.audibleNarration(displayText, msg.speechAttributions)) : displayText;
     const messageHtml = msg.role === 'dm' && world?.activePresetId === FREAKY_FRANKENSTEIN_5_4_ID
-        ? renderFreakyPresetMessage(displayText)
+        && !msg.speechAttributions?.length
+        ? renderFreakyPresetMessage(playerProse)
         : msg.role === 'dm' && (presentationMode !== 'classic'
             || Array.isArray(msg.speechAttributions) && msg.speechAttributions.length > 0)
-        ? (0, __hordeExtractPorts____.renderWorldNarrativeHtml)(world, displayText, msg.speechAttributions || [])
+        ? (0, __hordeExtractPorts____.renderWorldNarrativeHtml)(world, displayText, msg.speechAttributions || [], playerView)
         : msg.role === 'user' && presentationMode !== 'classic'
             ? (0, __hordeExtractPorts____.renderWorldPlayerMessageHtml)(activeSession, displayText)
-            : (0, __hordeExtractPorts____.parseHordeMarkdown)(displayText);
+            : (0, __hordeExtractPorts____.parseHordeMarkdown)(playerProse);
     const metaParts = [];
     if (msg.location) {
         const locObj = world ? world.locations.find(l => l.id === msg.location) : null;
@@ -506,7 +521,8 @@ function appendWorldMessageUI(msg, index = null) {
         }).join('') : '';
     const changesHtml = msg.role === 'dm' && Array.isArray(msg.turnChanges) && msg.turnChanges.length
         ? `<details class="world-turn-changes"><summary>What changed this turn</summary><ul>${msg.turnChanges
-            .map(change => `<li>${(0, __hordeExtractPorts____.escapeHTML)(change)}</li>`).join('')}</ul></details>` : '';
+            .map(change => `<li>${(0, __hordeExtractPorts____.escapeHTML)(playerView
+                ? pov.redactNarration(world, playerView, change) : change)}</li>`).join('')}</ul></details>` : '';
 
     // Version nav restores that take's world-state snapshot — only safe on the
     // LAST entry. Allowing it mid-history rewound stats/NPCs/ledger underneath
@@ -520,7 +536,7 @@ function appendWorldMessageUI(msg, index = null) {
             <div class="msg-text">${messageHtml}</div>
             ${msg.role === 'dm' && (msg.debugTurnId || msg.sceneMemory?.receiptId || msg.debugAttemptId)
                 && !document.getElementById('world-play-view')?.classList.contains('multiplayer-guest-view')
-                ? '<button type="button" class="world-message-debug-link tool-btn">Runde · Debug</button>' : ''}
+                ? '<button type="button" class="world-message-debug-link tool-btn">Turn · Debug</button>' : ''}
             ${checksHtml}
             ${changesHtml}
             ${metaHtml}
@@ -537,7 +553,7 @@ function appendWorldMessageUI(msg, index = null) {
             ` : ''}
 
             <div class="msg-actions" style="display:flex; gap:8px; margin-top:8px; justify-content:flex-end;">
-                ${index !== null ? `
+                ${index !== null && !roomAction ? `
                 <button class="msg-edit-btn" style="background:none; border:none; color:var(--text-3); font-size:0.7rem; cursor:pointer;">✎ Edit</button>
                 <button class="msg-cancel-edit-btn hidden" style="background:none; border:none; color:var(--text-3); font-size:0.7rem; cursor:pointer;">Cancel</button>
                 <button class="msg-del-btn" style="background:none; border:none; color:var(--text-3); font-size:0.7rem; cursor:pointer;">🗑️ Delete</button>
@@ -549,7 +565,7 @@ function appendWorldMessageUI(msg, index = null) {
     const debugLink = div.querySelector('.world-message-debug-link');
     if (debugLink) {
         const turnId = msg.debugTurnId || msg.sceneMemory?.receiptId;
-        debugLink.textContent = `Runde ${msg.worldAudit?.turn ?? '—'} · Debug`;
+        debugLink.textContent = `Turn ${msg.worldAudit?.turn ?? '—'} · Debug`;
         debugLink.onclick = () => {
             (0, __hordeExtractPorts____.setWorldStatusTab)('debug');
             const rows = (0, __hordeExtractPorts____.worldTurnDebugRows)(world, activeSession);
@@ -560,7 +576,7 @@ function appendWorldMessageUI(msg, index = null) {
         };
     }
 
-    if (index !== null) {
+    if (index !== null && !roomAction) {
         const editBtn = div.querySelector('.msg-edit-btn');
         const delBtn = div.querySelector('.msg-del-btn');
         const cancelBtn = div.querySelector('.msg-cancel-edit-btn');
@@ -730,6 +746,7 @@ function addWorldMessage(role, text, metadata = {}, targetSession = null, target
     if (!sess) return;
     
     const msgId = Date.now().toString(36) + Math.random().toString(36).substring(2);
+    const currentWorld = () => targetWorld || (0, __hordeExtractPorts____.state).worlds.find(w => w.id === (0, __hordeExtractPorts____.state).activeWorldId);
 
     let targetMsgRef = null;
 
@@ -817,6 +834,7 @@ function addWorldMessage(role, text, metadata = {}, targetSession = null, target
 
             // Canon text changed → drop any episodic memory covering this message
             (0, __hordeExtractPorts____.invalidateEpisodicFrom)(sess, sess.history.length - 1);
+            globalThis.HordeWorldPlayerView?.remember(currentWorld(), sess, lastMsg);
 
             if (!metadata.deferPersist) {
                 (0, __hordeExtractPorts____.saveWorldsState)({ worldId: targetWorld?.id || (0, __hordeExtractPorts____.state).activeWorldId }).catch(() => {});
@@ -853,6 +871,7 @@ function addWorldMessage(role, text, metadata = {}, targetSession = null, target
             });
         }
 
+        if (role === 'dm' || role === 'system') globalThis.HordeWorldPlayerView?.remember(world, sess, newMsg);
         if (!metadata.deferPersist) {
             (0, __hordeExtractPorts____.saveWorldsState)({ worldId: targetWorld?.id || (0, __hordeExtractPorts____.state).activeWorldId }).catch(() => {});
             (0, __hordeExtractPorts____.renderWorldPlayState)();

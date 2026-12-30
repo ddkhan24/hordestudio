@@ -9,69 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-
-// Lexer-aware span matcher: skips strings, template literals, line/block
-// comments, and regex literals (the naive quote-only scanner used by older
-// suites is poisoned by patterns like /[’']/g and comments with apostrophes).
-function matchSpan(startIndex, openChar, closeChar, label, searchFrom = startIndex) {
-    const open = app.indexOf(openChar, searchFrom);
-    assert(open >= 0, `No opening ${openChar} for ${label}`);
-    let depth = 0;
-    let lastSignificant = '';
-    for (let i = open; i < app.length; i++) {
-        const char = app[i];
-        const next = app[i + 1];
-        if (char === '/' && next === '/') {
-            i = app.indexOf('\n', i);
-            if (i < 0) break;
-            continue;
-        }
-        if (char === '/' && next === '*') {
-            i = app.indexOf('*/', i + 2) + 1;
-            continue;
-        }
-        if (char === '"' || char === "'" || char === '`') {
-            for (i++; i < app.length; i++) {
-                if (app[i] === '\\') { i++; continue; }
-                if (app[i] === char) break;
-            }
-            lastSignificant = char;
-            continue;
-        }
-        if (char === '/' && /[(,=:[!&|?{};\n+\-*%^~<>]/.test(lastSignificant || '\n')) {
-            // Regex literal: scan to its unescaped closing slash, honoring [...]
-            let inClass = false;
-            for (i++; i < app.length; i++) {
-                if (app[i] === '\\') { i++; continue; }
-                if (app[i] === '[') inClass = true;
-                else if (app[i] === ']') inClass = false;
-                else if (app[i] === '/' && !inClass) break;
-            }
-            lastSignificant = '/';
-            continue;
-        }
-        if (!/\s/.test(char)) lastSignificant = char;
-        if (char === openChar) depth++;
-        else if (char === closeChar && --depth === 0) return app.slice(startIndex, i + 1);
-    }
-    throw new Error(`Unclosed ${label}`);
-}
-
-function functionSource(name) {
-    const start = app.indexOf(`function ${name}(`);
-    assert(start >= 0, `Missing function: ${name}`);
-    // Default parameters like `options = {}` put braces inside the parameter
-    // list; resolve the parameter span first, then match the body after it.
-    const params = matchSpan(start, '(', ')', `params of ${name}`);
-    return matchSpan(start, '{', '}', `function ${name}`, start + params.length);
-}
-
-function constSource(name) {
-    const start = app.indexOf(`const ${name} = [`);
-    assert(start >= 0, `Missing const: ${name}`);
-    return matchSpan(start, '[', ']', `const ${name}`) + ';';
-}
+const { createAldenmereWorld } = require('../worlds/bundled/aldenmere.js');
 
 const context = {
     console,
@@ -84,12 +22,6 @@ const context = {
 };
 vm.createContext(context);
 const sourceNames = [
-    // STARTER_WORLDS is evaluated in production after both factory-backed
-    // presets are defined. Keep the audit harness on that same boot path so
-    // changes to the registry cannot make this focused movement suite fail
-    // before it reaches the Aldenmere fixture it actually exercises.
-    'createThronefallSandboxWorld',
-    'createBellwether2005World',
     'getExitTargetName',
     'getExitDirection',
     'normalizeLocationSearchText',
@@ -110,11 +42,7 @@ const sourceNames = [
     'extractUserMovementTarget'
 ];
 require('./app_source').buildContext(vm, sourceNames, context);
-vm.runInContext(constSource('STARTER_WORLDS') + '\nthis.STARTER_WORLDS = STARTER_WORLDS;', context);
-
-const aldenmere = context.STARTER_WORLDS.find(candidate => candidate?.id === 'world_aldenmere');
-assert(aldenmere, 'Aldenmere starter world is present');
-const world = JSON.parse(JSON.stringify(aldenmere));
+const world = createAldenmereWorld();
 const byId = Object.fromEntries(world.locations.map(l => [l.id, l]));
 
 const tests = [];

@@ -390,14 +390,18 @@ function buildWorldResolvedIntentDraft(world, session, input, rawIntent, bound =
                 if (!objectId) return null;
                 const mappedDoor = (view.locations || []).some(location =>
                     (location.exits || []).some(exit => typeof exit === 'object'
-                        && !!exit.doorId && exit.doorId === objectId));
-                const toState = step.to_state || (step.operation === 'open' || step.operation === 'unlock'
-                    ? 'open' : step.operation === 'close' ? 'closed' : 'locked');
+                        && exit.physicalDoor !== false && !!exit.doorId && exit.doorId === objectId));
+                const requested = { open: 'open', unlock: 'open', close: 'closed', lock: 'locked' }[step.operation];
+                const toState = mappedDoor ? requested : step.to_state || requested;
                 effect.interactable_transition = [{ target_id: objectId,
                     to_state: toState, actor_id: 'player' }];
                 localEvents.push({ type: 'environment', actor_id: 'player',
                     target_id: objectId, status: 'completed', action: step.operation });
-                if (toState === 'open') {
+                if (!mappedDoor) {
+                    projected.entityStates ||= {};
+                    projected.entityStates[objectId] ||= {};
+                    projected.entityStates[objectId].interactableState = toState;
+                } else if (toState === 'open') {
                     projected.unlockedExits ||= {};
                     projected.unlockedExits[objectId] = true;
                 } else if (toState === 'closed') {
@@ -516,33 +520,34 @@ function buildWorldResolvedIntentDraft(world, session, input, rawIntent, bound =
 }
 
 function worldResolvedIntentPeople(world, beforeSession, afterSession, input, excludedMessageId = null) {
+    const scene = globalThis.HordeWorldPlayerView?.scene(world, afterSession);
+    const byId = new Map(scene?.people.map(person => [person.id, person]));
     return (0, __hordeExtractPorts__.sessionNpcs)(world, afterSession).filter(npc =>
         afterSession.entityStates?.[npc.id]?.location === afterSession.playerLocation
         && (0, __hordeExtractPorts__.isNpcActive)(afterSession.entityStates[npc.id])
         && afterSession.entityStates[npc.id].visible !== false
         && afterSession.entityStates[npc.id].hidden !== true
-        && npc.visible !== false).map(npc => {
+        && npc.visible !== false && (!scene || byId.has(npc.id))).map(npc => {
             const npcState = afterSession.entityStates?.[npc.id] || {};
+            const perceived = byId.get(npc.id);
             const observations = (npcState.observations || []).map(item =>
                 typeof item === 'string' ? { text: item } : item)
                 .filter(item => item && (!excludedMessageId || item.msgId !== excludedMessageId));
-            // Only witnessed, committed scenes belong in an NPC's context.
-            // Legacy saves without witness stamps retain authored/own memories.
-            // State snapshots intentionally omit history. The prepared session
-            // still carries committed messages; exclude the take being rerolled.
-            const conversation = (beforeSession.history || afterSession.history || []).filter(message =>
-                ['user', 'dm'].includes(message.role) && message.stateSource !== 'frozen_no_receipt'
-                && (!excludedMessageId || message.id !== excludedMessageId)
-                && Array.isArray(message.witnesses) && message.witnesses.includes(npc.id))
-                .slice(-6).map(message => ({ role: message.role,
-                    text: String(message.text || '').slice(0, 600) }));
+            const conversation = HordeWorldNarration.conversation(
+                beforeSession.history || afterSession.history, npc.id, excludedMessageId);
             const knowledgeQuery = [input, npcState.goal,
                 npcState.goalSteps?.[npcState.goalStepIndex || 0]].filter(Boolean).join(' ');
-            return { id: npc.id, name: npc.name,
+            return { id: npc.id, name: perceived?.name || npc.name,
+                description: perceived?.description || '',
+                ...(perceived && !perceived.knownName ? { nameKnown: false, privateCharacterName: npc.name } : { nameKnown: true }),
                 visible: npcState.visible !== false && npc.visible !== false
                     && npcState.hidden !== true,
-                reachable: npcState.reachable !== false,
-                persona: String(npc.persona || '').slice(0, 800),
+                reachable: npcState.reachable !== false && npc.reachable !== false,
+                persona: String(npc.persona || npc.personality || '').slice(0, 800),
+                voice: HordeWorldNarration.voice(world, npc),
+                topics: (Array.isArray(npc.dialogueTopics) ? npc.dialogueTopics : []).slice(0, 10)
+                    .map(entry => ({ topic: String(entry.topic || '').slice(0, 100),
+                        reply: String(entry.reply || '').slice(0, 500) })),
                 activity: npcState.activityVisible === false || npcState.activityPrivate === true
                     ? null : npcState.currentActivity ?? npcState.activity ?? null,
                 goal: npcState.goal || npc.goal || '',
@@ -557,30 +562,24 @@ function worldArrivalSceneFrame(world, beforeSession, afterSession, input,
     const location = (0, __hordeExtractPorts__.getLocationRef)(view, afterSession.playerLocation);
     const people = (0, __hordeExtractPorts__.worldResolvedIntentPeople)(world, beforeSession, afterSession,
         input, excludedMessageId);
+    const pov = globalThis.HordeWorldPlayerView;
+    const publicView = pov?.scene(view, afterSession);
+    const visible = text => publicView && typeof text === 'string'
+        ? pov.redactNarration(view, publicView, text) : text;
     return { locationId: afterSession.playerLocation,
-        locationName: location?.name || '',
-        scene: String(location?.description || '').slice(0, 400),
-        presentPeople: conversationNeeded ? people : people.map(person => ({
+        locationName: visible(location?.name || ''),
+        scene: visible(String(location?.playerDescription || location?.description || '').slice(0, 900)),
+        presentPeople: conversationNeeded ? people.map(person => HordeWorldNarration.speaker(person, input)) : people.map(person => ({
             id: person.id, name: person.name, visible: person.visible,
-            reachable: person.reachable, activity: person.activity,
+            nameKnown: person.nameKnown, description: visible(person.description),
+            reachable: person.reachable, activity: visible(person.activity),
             persona: '', goal: '', relationship: '', knowledge: [], conversation: [] })) };
 }
 
 function worldNarrationWithArrivalPeople(world, beforeSession, afterSession, input, narrative) {
-    if (beforeSession.playerLocation === afterSession.playerLocation) return narrative;
-    const people = (0, __hordeExtractPorts__.worldArrivalSceneFrame)(world, beforeSession, afterSession, input)
-        .presentPeople.filter(person => person.visible);
-    const prose = String(narrative).normalize('NFKC').toLocaleLowerCase();
-    const named = name => new RegExp(`(?<![\\p{L}\\p{N}])${name.normalize('NFKC')
-        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(prose);
-    const missing = people.filter(person => !named(person.name)
-        || person.activity && !prose.includes(String(person.activity).normalize('NFKC').toLocaleLowerCase()));
-    if (!missing.length) return narrative;
-    const lines = missing.map(person => `${person.name}${person.activity
-        ? ` — ${String(person.activity).slice(0, 180)}` : ''}`);
-    const heading = ({ en: 'Present here', de: 'Hier anwesend',
-        fr: 'Personnes présentes', es: 'Presentes aquí' })[(0, __hordeExtractPorts__.worldOutputLanguage)(world)];
-    return `${narrative}\n\n${heading}: ${lines.join('; ')}.`;
+    const pov = globalThis.HordeWorldPlayerView;
+    if (!pov || !afterSession) return narrative;
+    return pov.redactNarration(world, pov.project(world, afterSession), narrative);
 }
 
 function worldComposeNpcTravelDraft(modelDraft, intent, compiledDraft, world, session) {

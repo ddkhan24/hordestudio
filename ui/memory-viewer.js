@@ -73,6 +73,15 @@ function setupVectorMemoryViewerEvents() {
     // Force Archive Now — bypass 8-turn wait and immediately consolidate all history
     const forceArchiveBtn = document.getElementById('force-archive-now-btn');
     if (forceArchiveBtn) {
+        const archiveHistory = async (session, config, messages) => {
+            while (messages.length - (session.lastConsolidatedIndex || 0) >= 8) {
+                const previousIndex = session.lastConsolidatedIndex || 0;
+                await __hordeExtractPorts____________.consolidateSessionEpisodicMemory(session, config);
+                if ((session.lastConsolidatedIndex || 0) <= previousIndex) {
+                    throw new Error('The memory model did not archive the next batch. Check its connection before retrying.');
+                }
+            }
+        };
         forceArchiveBtn.onclick = async () => {
             forceArchiveBtn.disabled = true;
             forceArchiveBtn.textContent = '⏳ Archiving...';
@@ -83,27 +92,14 @@ function setupVectorMemoryViewerEvents() {
                     const world = (0, __hordeExtractPorts____________.state).worlds.find(w => w.id === (0, __hordeExtractPorts____________.state).activeWorldId);
                     const sess = (0, __hordeExtractPorts____________.getCurrentWorldSession)();
                     if (!sess || !world) throw new Error('No active world session');
-                    // Full rebuild: clear stale memories and re-consolidate from scratch
-                    // (otherwise we'd duplicate the entire archive on top of old entries).
-                    sess.episodicMemories = [];
-                    sess.lastConsolidatedIndex = 0;
-                    while (sess.history.length - (sess.lastConsolidatedIndex || 0) >= 8) {
-                        await (0, __hordeExtractPorts____________.consolidateSessionEpisodicMemory)(sess, world);
-                    }
+                    await archiveHistory(sess, world, sess.history);
                 } else {
                     const session = (0, __hordeExtractPorts____________.getCurrentSession)();
-                    const config = (0, __hordeExtractPorts____________.state).characters.find(c => c.id === (0, __hordeExtractPorts____________.state).activeCharId)
-                                || (0, __hordeExtractPorts____________.state).rooms.find(r => r.id === (0, __hordeExtractPorts____________.state).activeRoomId);
+                    const { characters, rooms, activeRoomId, activeCharId } = __hordeExtractPorts____________.state;
+                    const config = activeRoomId ? rooms.find(room => room.id === activeRoomId)
+                        : characters.find(character => character.id === activeCharId);
                     if (!session || !config) throw new Error('No active chat session');
-                    // Full rebuild: clear stale memories and re-consolidate from scratch
-                    // (otherwise we'd duplicate the entire archive on top of old entries).
-                    session.episodicMemories = [];
-                    const continuity = (0, __hordeExtractPorts____________.ensureChatContinuity)(session, config.id);
-                    continuity.records = continuity.records.filter(memory => memory.sourceSessionId !== session.id);
-                    session.lastConsolidatedIndex = 0;
-                    while (session.messages.length - (session.lastConsolidatedIndex || 0) >= 8) {
-                        await (0, __hordeExtractPorts____________.consolidateSessionEpisodicMemory)(session, config);
-                    }
+                    await archiveHistory(session, config, session.messages);
                 }
                 // Refresh the list
                 (0, __hordeExtractPorts____________.renderVectorMemoryList)();
@@ -111,7 +107,7 @@ function setupVectorMemoryViewerEvents() {
                 (0, __hordeExtractPorts____________.showToast)('Force archive failed: ' + e.message, 'error');
             } finally {
                 forceArchiveBtn.disabled = false;
-                forceArchiveBtn.textContent = '⚡ Force Archive Now';
+                forceArchiveBtn.textContent = '⚡ Archive new messages';
             }
         };
     }
@@ -170,7 +166,11 @@ async function renderVectorMemoryList(filterQuery = "") {
             if (session) {
                 const continuity = (0, __hordeExtractPorts____________.ensureChatContinuity)(session, (0, __hordeExtractPorts____________.chatOwnerId)());
                 __hordeExtractPorts____________.currentEpisodicStore = continuity.records;
-                candidates = continuity.records.map(m => ({ ...m, source: 'continuity', ref: m }));
+                const ownerId = __hordeExtractPorts____________.chatOwnerId();
+                const sessionNames = new Map((__hordeExtractPorts____________.state.chats[ownerId] || [])
+                    .map(chat => [chat.id, chat.name]));
+                candidates = continuity.records.map(m => ({ ...m, source: 'continuity', ref: m,
+                    sourceSessionName: sessionNames.get(m.sourceSessionId) }));
             }
         }
     } else {
@@ -288,7 +288,7 @@ async function renderVectorMemoryList(filterQuery = "") {
                         type: cand.type,
                         status: cand.status,
                         importance: cand.importance,
-                        sourceSessionId: cand.sourceSessionId,
+                        sourceSessionName: cand.sourceSessionName,
                         pinned: cand.pinned
                     };
                 });
@@ -320,7 +320,7 @@ async function renderVectorMemoryList(filterQuery = "") {
             type: c.type,
             status: c.status,
             importance: c.importance,
-            sourceSessionId: c.sourceSessionId,
+            sourceSessionName: c.sourceSessionName,
             pinned: c.pinned
         }));
     }
@@ -378,7 +378,7 @@ async function renderVectorMemoryList(filterQuery = "") {
             String(item.ref.type || 'episode').replace('_', ' '),
             item.ref.status || 'active',
             `importance ${Math.round((Number(item.ref.importance) || 0.5) * 100)}%`,
-            item.ref.sourceSessionId ? `source ${item.ref.sourceSessionId}` : '',
+            item.sourceSessionName ? `From ${item.sourceSessionName}` : '',
             Number.isFinite(Number(item.ref.startIndex)) ? `messages ${item.ref.startIndex}–${item.ref.endIndex ?? '?'}` : ''
         ].filter(Boolean).join(' · ') : '';
 

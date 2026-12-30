@@ -47,6 +47,10 @@ function companionPhotoCapturePlan(companion, sceneDescription, atMs = Date.now(
                 label: 'Timer / propped phone',
                 instruction: `The subject has propped their own phone on a plausible stable surface and used a timer. The fixed viewpoint, distance and camera height must make physical sense for that surface. No person is behind the camera and no unseen photographer is implied.`
             },
+            personal_photograph: {
+                label: 'Personal photograph',
+                instruction: 'Follow the requested framing from a plausible viewpoint. Keep the phone, camera, tripod, selfie stick and photographer outside the frame.'
+            },
             taken_by_someone: {
                 label: `Taken by ${photographer || 'someone present'}`,
                 instruction: `The camera is physically held by ${photographer || 'a person already present in the established situation'}. The viewpoint belongs to that person, so the subject is not holding the camera. This third-person framing is permitted only because the photographer is already present; do not add any other unseen people.`
@@ -72,6 +76,9 @@ function companionPhotoCapturePlan(companion, sceneDescription, atMs = Date.now(
     if (requestedType === 'front_camera_selfie') {
         return plan('front_camera_selfie', 'The turn explicitly selected the front camera.');
     }
+    if (requestedType === 'personal_photograph') {
+        return plan('personal_photograph', 'The turn selected a personal photograph.');
+    }
 
     if (policy === 'self_capture') {
         if (mirrorRequested && mirrorPlausible) return plan('mirror_selfie', 'Self-capture policy and a mirror are established.');
@@ -88,6 +95,9 @@ function companionPhotoCapturePlan(companion, sceneDescription, atMs = Date.now(
         return plan('taken_by_someone', 'The scene asks for a photographer who is already present.', plausiblePhotographer);
     }
     if (frontRequested) return plan('front_camera_selfie', 'The scene asks for a selfie.');
+    if (policy === 'auto' && requestedType === 'auto') {
+        return plan('personal_photograph', 'The scene leaves the equipment and camera setup unspecified.');
+    }
     if (outfitFraming && mirrorPlausible) return plan('mirror_selfie', 'A mirror is the natural self-captured setup for this outfit photo.');
     if ((policy === 'social' || policy === 'scene') && distantFraming && canUseOtherPhotographer) {
         return plan('taken_by_someone', 'Wider candid framing is plausible because company is present.', plausiblePhotographer);
@@ -98,10 +108,19 @@ function companionPhotoCapturePlan(companion, sceneDescription, atMs = Date.now(
         : 'The subject is alone and no mirror or timer was established.');
 }
 
+function companionPhotoSceneOverrides(scene) {
+    const text = String(scene || '');
+    return {
+        setting: /\b(?:in|at|inside|outside|near|by|beside|on)\s+(?:(?:the|a|an|my|your|her|his)\s+)?(?:living room|bedroom|kitchen|bathroom|office|studio|garden|park|beach|street|caf[eé]|coffee shop|store|shop|car|train|bus|hotel|apartment|home|room|bed|sofa|couch|porch|yard|balcony|classroom|restaurant)\b/i.test(text),
+        clothing: /\b(?:wear(?:ing)?|dressed? in|outfit|clothes|clothing|garments?|bra|bralette|camisole|tank\s+top|crop\s+top|t-?shirt|shirt|blouse|sweater|hoodie|jacket|coat|dress|skirt|shorts|pants|jeans|leggings|underwear|lingerie)\b/i.test(text)
+    };
+}
+
 function companionPhotoLocationReference(companion, scene, options = {}) {
     if(options.includeReference===false||options.locationReferenceOnly)return null;
     const locations=[...(companion.lifeProfile?.places||[]),...(companion.photoLocations||[])].filter(p=>p.photo&&!p.referenceDisabled);
-    if(options.photoLocationId)return locations.find(p=>p.id===options.photoLocationId)||null;
+    const { setting } = companionPhotoSceneOverrides(scene);
+    if(options.photoLocationId && !setting)return locations.find(p=>p.id===options.photoLocationId)||null;
     const present=options.photoContext||(!options.historicalPhoto?companionSituationAt(companion,Number(options.atMs)||Date.now()):{});
     const words=' '+String(scene||'').toLowerCase().replace(/[^a-z0-9]+/g,' ')+' ';
     const matches=locations.filter(p=>{
@@ -109,6 +128,7 @@ function companionPhotoLocationReference(companion, scene, options = {}) {
         return [p.label,p.referenceRole,...String(p.referenceAliases||'').split(',')].filter(Boolean).some(label=>{const text=String(label).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();return text&&words.includes(' '+text+' ');});
     });
     if(matches.length===1)return matches[0];
+    if(setting)return null;
     return locations.find(p=>p.id===present.placeId)||null;
 }
 
@@ -119,8 +139,14 @@ function companionPhotoSnapshot(companion,scene,atMs){
 
 function companionPhotoPrevious(messages,context,minutes=90,allowSameTime=false){
     if(minutes<=0||!context.placeId&&!context.placeLabel)return null;
-    return [...(messages||[])].reverse().find(m=>m.role==='companion'&&m.type==='photo'&&m.photo&&!m.invalidated&&m.photoContext&&(m.timestamp<context.atMs||(allowSameTime&&m.timestamp===context.atMs))&&context.atMs-m.timestamp<=minutes*60000
-        &&!(m.photoContext.environment?.isDay!=null&&context.environment?.isDay!=null&&m.photoContext.environment.isDay!==context.environment.isDay)&&m.photoContext.placeId===context.placeId&&m.photoContext.placeLabel===context.placeLabel&&m.photoContext.roomId===context.roomId&&m.photoContext.zoneId===context.zoneId&&m.photoContext.zoneRevision===context.zoneRevision&&m.photoContext.outfitRevision===context.outfitRevision&&m.photoContext.outfit===context.outfit)||null;
+    return [...(messages||[])].reverse().find(m=>{
+        const capturedAt=allowSameTime?(m.photoContext?.atMs??m.timestamp):m.timestamp;
+        if(m.role!=='companion'||m.type!=='photo'||!m.photo||m.invalidated||!m.photoContext)return false;
+        if(capturedAt>context.atMs||!allowSameTime&&capturedAt===context.atMs||context.atMs-capturedAt>minutes*60000)return false;
+        const photoDay=m.photoContext.environment?.isDay,day=context.environment?.isDay;
+        if(photoDay!=null&&day!=null&&photoDay!==day)return false;
+        return ['placeId','placeLabel','roomId','zoneId','zoneRevision','outfitRevision','outfit'].every(key=>m.photoContext[key]===context[key]);
+    })||null;
 }
 
 function companionPhotoReferences(companion,scene,options={}){
@@ -128,10 +154,18 @@ function companionPhotoReferences(companion,scene,options={}){
     if(Array.isArray(options.resolvedReferences))return options.resolvedReferences;
     if(options.photoContext?.assetStudy)return [...new Set((options.bibleReferences||[]).filter(Boolean))];
     if(options.photoContext?.referenceStudy)return [...new Set([companion.basePhoto,...(options.bibleReferences||[])].filter(Boolean))];
+    const { setting, clothing } = companionPhotoSceneOverrides(scene);
     const room=(0, __hordeExtractPorts___________.companionPhotoLocationReference)(companion,scene,{...options,photoLocationId:options.photoContext?.roomId||options.photoLocationId});
     const ids=options.photoContext?.garmentIds||companion.lifeRuntime?.world?.outfit?.ids||[];
-    const garments=companion.lifeProfile?.world?.closet.mode==='items'&&!options.historicalPhoto?ids.map(id=>companion.lifeProfile.world.items.find(i=>i.id===id)?.photo).filter(Boolean):[];
-    return [...new Set([companion.basePhoto,options.previousPhoto?.photo,room?.photo,...garments,...(options.bibleReferences||[])].filter(Boolean))];
+    const garments=!clothing&&companion.lifeProfile?.world?.closet?.mode==='items'&&!options.historicalPhoto?ids.map(id=>companion.lifeProfile.world.items.find(i=>i.id===id)?.photo).filter(Boolean):[];
+    const bible = (options.bibleReferences || []).filter((_, index) => {
+        const role = options.photoContext?.bibleRoles?.[index];
+        if (clothing && role?.role === 'garment') return false;
+        if (!setting || !['place', 'zone'].includes(role?.role)) return true;
+        const label = String(role?.label || '').trim().toLowerCase();
+        return !!label && String(scene || '').toLowerCase().includes(label);
+    });
+    return [...new Set([companion.basePhoto,setting||clothing?null:options.previousPhoto?.photo,room?.photo,...garments,...bible].filter(Boolean))];
 }
 
 function companionPhotoReferenceSources(companion,scene,options={},references=(0, __hordeExtractPorts___________.companionPhotoReferences)(companion,scene,options)){
@@ -214,11 +248,12 @@ function companionPhotoReferenceGuide(companion,scene,options={}){
 function buildCompanionPhotoPrompt(companion, sceneDescription, options = {}) {
     if(options.photoContext?.assetStudy)return options.photoContext.assetStudy.prompt;
     if(options.photoContext?.referenceStudy)return `Identity production reference, ${options.photoContext.referenceStudy.replaceAll('_',' ')} view of the same ${Number(companion.age)||'adult'}-year-old person in the identity references. Preserve exact face and natural proportions. Plain neutral light background, even lighting, no props, no phone, no mirror, no lettering, no other people. Neutral expression and simple plain opaque clothing. This is a studio reference study, not a moment from their life.`;
-    const style = (0, __hordeExtractPorts___________.COMPANION_PHOTO_STYLES)[(0, __hordeExtractPorts___________.normalizeCompanionPhotoStyle)(options.photoContext?.style||companion.photoStyle)];
+    const styleId = (0, __hordeExtractPorts___________.normalizeCompanionPhotoStyle)(options.photoContext?.style || companion.photoStyle);
+    const style = (0, __hordeExtractPorts___________.COMPANION_PHOTO_STYLES)[styleId];
+    const naturalComfyCapture = options.vh2Capture === true && companion.imageSource === 'comfyui' && styleId === 'realistic';
     const atMs = Number(options.atMs) || Date.now();
     const capture = (0, __hordeExtractPorts___________.companionPhotoCapturePlan)(companion, sceneDescription, atMs, options);
     const situation = options.photoContext ? {...capture.situation,...options.photoContext} : capture.situation;
-    const environment = (0, __hordeExtractPorts___________.companionWeatherLabel)(situation.environment);
     if (options.locationReferenceOnly) return `Photograph of a place, with no people. ${sceneDescription}. Preserve the described room layout, architecture, furniture and materials. Natural available light. No captions, labels, diagrams or text overlays.`;
     const hasReference = options.hasReference === false ? false : options.hasReference === true || !!companion.basePhoto || options.photoContext?.bibleRoles?.some(r=>r.role==='identity');
     const age = Number(companion.age);
@@ -226,37 +261,64 @@ function buildCompanionPhotoPrompt(companion, sceneDescription, options = {}) {
     const subject = hasReference
         ? `${ageText}. Use the identity reference for the same face, body shape, proportions and distinguishing features. Do not redesign or idealize the person based on incidental scene wording.`
         : `${ageText}. ${companion.appearance || 'A natural-looking person'}`;
-    let scene = String(sceneDescription || '').trim().replace(/[.]+$/, '');
+    let scene = String(sceneDescription || '').trim();
     for (const look of companion.lifeProfile?.wardrobe || []) {
         if (look.id && look.items) scene = scene.replaceAll(look.id, look.items);
     }
-    const locationReference = (0, __hordeExtractPorts___________.companionPhotoLocationReference)(companion, sceneDescription, {...options,photoLocationId:options.photoContext?.roomId||options.photoLocationId});
-    const continuity = options.previousPhoto ? 'Same photographic moment as the attached previous image: preserve its exact outfit, accessories, room, lighting and time of day. Visual evidence in that image wins over conflicting clothing or setting words in this follow-up request.' : options.historicalPhoto
-        ? 'This is an earlier photograph. Use the requested scene for its place, clothing and lighting; do not substitute the present-day schedule or weather.'
-        : `Current setting: ${situation.outfit ? `wearing ${situation.outfit}` : companion.currentOutfit ? `wearing ${companion.currentOutfit}` : 'outfit not otherwise established'}; ${situation.placeLabel || companion.currentLocationDetail || companion.locationLabel || 'specific surroundings not otherwise established'}${environment ? `; local conditions are ${environment}` : ''}.
-People present: ${situation.withNames?.length ? situation.withNames.join(', ') : 'no additional people established'}.
-${(companion.lifeProfile?.socialCircle||[]).filter(p=>situation.personIds?situation.personIds.includes(p.id):(situation.withNames||[]).includes(p.name)).map(p=>p.name+': '+(p.appearance||'Use their assigned person reference; physical appearance is otherwise unspecified.')+(p.age!=null?' Age: '+p.age+'.':'')).join('\n')}
-Do not derive anyone's physical appearance from their job, relationship, personality or name.
-Keep the established setting, clothing and time of day. Do not add an unseen friend or photographer.`;
-    return `${options.photoContext?.destination==='gallery'?'A personal photograph kept in the character’s camera gallery. It has not been shared or published.':'A personal photograph shared in a conversation.'}
+    const { setting, clothing } = companionPhotoSceneOverrides(scene);
+    const previous = !setting && !clothing ? options.previousPhoto : null;
+    const outfit = situation.outfit || companion.currentOutfit;
+    const place = situation.placeLabel || companion.currentLocationDetail || companion.locationLabel;
+    const environment = __hordeExtractPorts___________.companionWeatherLabel(situation.environment);
+    const continuity = [];
+    if (previous) continuity.push('Use the attached photo for unchanged clothing, setting and lighting.');
+    else if (options.historicalPhoto) continuity.push('Use the earlier setting, clothing and lighting described in the requested scene.');
+    else {
+        if (!clothing && outfit) continuity.push('Current outfit: ' + outfit + '.');
+        if (!setting && place) continuity.push('Current setting: ' + place + (environment ? '; local conditions: ' + environment : '') + '.');
+    }
+    if (clothing) continuity.push('Follow the requested clothing and coverage exactly, including explicit exclusions.');
+    const present = (companion.lifeProfile?.socialCircle || [])
+        .filter(person => situation.personIds ? situation.personIds.includes(person.id) : (situation.withNames || []).includes(person.name))
+        .map(person => person.name + ': ' + (person.appearance || 'Use their assigned person reference; appearance otherwise unspecified.')
+            + (person.age != null ? ' Age: ' + person.age + '.' : ''));
+    if (present.length) continuity.push('People present: ' + present.join(' '));
+    continuity.push(present.length || capture.photographer
+        ? 'Use only people established by the scene and their own appearance.'
+        : 'Do not add other people or a photographer.');
+    const references = { ...options, previousPhoto: previous };
+    const direction = options.photoContext?.direction ?? companion.photoDirection ?? '';
+    const directionOverrides = companionPhotoSceneOverrides(direction);
+    const compatibleDirection = direction && !(clothing && directionOverrides.clothing) && !(setting && directionOverrides.setting);
+    const personality = options.photoContext?.personality || companion.personality;
+    const visualTreatment = naturalComfyCapture
+        ? 'Natural, photorealistic personal photograph with realistic skin texture and lighting. Preserve the character\'s facial identity and natural proportions. Follow the requested pose, camera angle, clothing, and framing.'
+        : style.appendix;
+    const cameraDirection = naturalComfyCapture && capture.type === 'personal_photograph'
+        ? 'Keep unspecified equipment out of the image.'
+        : `${capture.instruction} Follow the requested camera angle and distance ahead of any style defaults.`;
+    return `Requested scene:
+${scene}
 
-Subject: ${subject}
-Photographic personality: ${options.photoContext?.personality||companion.personality||'Use the established character'}. Translate personality into expression, posture and framing, without changing appearance or inventing company.
-Personal photo direction: ${options.photoContext?.direction??companion.photoDirection??'Use natural expressions and the established visual treatment.'}
-${options.previousPhoto ? `FOLLOW-UP TO THE SUPPLIED PREVIOUS PHOTO: Preserve the exact same garments, including cut, fabric, pattern, accessories and fit; the same room, lighting and time of day. The earlier image is visual ground truth. Change only the requested gesture or framing. Earlier scene: ${options.previousPhoto.scene}. Earlier outfit: ${options.previousPhoto.photoContext?.outfit||'match the attached photo exactly'}. Ignore contradictory outfit or room suggestions in the new scene. Earlier photo direction: ${options.previousPhoto.photoContext?.direction||''}` : ''}
+Subject identity:
+${subject}
+Use identity references to preserve face, hair, and proportions. Do not copy incidental clothing from identity references when the current scene specifies different clothing.
+The current scene controls clothing, colors, coverage, pose, and setting.
+
+${options.photoContext?.destination === 'gallery' ? 'A personal photograph kept in the character’s private camera gallery.' : 'A personal photograph shared in a conversation.'}
+${personality && !naturalComfyCapture ? `Photographic personality: ${personality}. Translate personality into expression, posture and framing.` : ''}
+${compatibleDirection ? `Personal photo direction (where compatible with the requested scene): ${direction}` : ''}
 ${companion.photoLargeBreasts === true ? 'Appearance emphasis: large breasts, with natural anatomy and realistic clothing fit. Retain this bust size even when using the identity reference; preserve the rest of the referenced identity and the established outfit.' : ''}
-${options.previousPhoto?'Follow-up gesture/framing request (ignore conflicting outfit or background suggestions)':'Scene'}: ${scene}.
-${continuity}
-${situation.zoneId ? `Current room zone: ${situation.zoneDescription || situation.zoneId}. Preserve this zone's layout and reviewed zone references; do not substitute another room within the same place.` : ''}
-${(0, __hordeExtractPorts___________.companionPhotoReferenceGuide)(companion,sceneDescription,options)}
+${continuity.join('\n')}
+${situation.zoneId && !setting ? 'Current room zone: ' + (situation.zoneDescription || situation.zoneId) + '.' : ''}
+${__hordeExtractPorts___________.companionPhotoReferenceGuide(companion,sceneDescription,references)}
 
 
-Camera provenance — ${capture.label}:
-${capture.instruction}
-This camera provenance overrides any generic camera-angle wording in the visual style below.
+Camera setup (${capture.label}):
+${cameraDirection}
 
-Visual treatment — ${style.label}:
-${style.appendix}
+Visual treatment:
+${visualTreatment}
 
 Create one photograph of this moment, not a reference sheet, collage or multiple views. If an identity reference is a turnaround sheet, use its views to identify one person; do not reproduce its layout. Keep the scene clear, the person consistent, and the moment believable. Do not render instructions or labels as image text.`;
 }
@@ -789,7 +851,7 @@ async function performCompanionPendingPhoto(companion, pendingPhoto) {
         if ((0, __hordeExtractPorts___________.state).activeCompanionId === companion.id) (0, __hordeExtractPorts___________.renderCompanionThread)();
     }
 }
-return { companionPhotoCapturePlan, companionPhotoLocationReference, companionPhotoSnapshot, companionPhotoPrevious, companionPhotoReferences, companionPhotoReferenceSources, companionComfyReferencePlan, companionPhotoReferenceGuide, buildCompanionPhotoPrompt, buildCompanionImageRequest, companionImageErrorMessage, isCompanionReferencePrivacyError, requestCompanionPhoto, companionMcpGenerationArguments, generateCompanionMcpPhoto, generateCompanionLocalPhoto, generateCompanionPhoto, resolveCompanionSocialPhoto, resolveCompanionPendingPhoto, performCompanionPendingPhoto };
+return { companionPhotoCapturePlan, companionPhotoSceneOverrides, companionPhotoLocationReference, companionPhotoSnapshot, companionPhotoPrevious, companionPhotoReferences, companionPhotoReferenceSources, companionComfyReferencePlan, companionPhotoReferenceGuide, buildCompanionPhotoPrompt, buildCompanionImageRequest, companionImageErrorMessage, isCompanionReferencePrivacyError, requestCompanionPhoto, companionMcpGenerationArguments, generateCompanionMcpPhoto, generateCompanionLocalPhoto, generateCompanionPhoto, resolveCompanionSocialPhoto, resolveCompanionPendingPhoto, performCompanionPendingPhoto };
 }
 __hordeExtractRoot___________.HordeCompanionPhotoService = { create };
 })(globalThis);

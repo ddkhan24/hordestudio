@@ -65,7 +65,7 @@ function normalizeQuestObjective(rawObjective, index = 0, usedIds = new Set()) {
         text,
         type,
         target: String(raw.target || '').trim().slice(0, 160),
-        expected: String(raw.expected || raw.value || '').trim().slice(0, 80),
+        expected: String(raw.expected || raw.value || '').trim().slice(0, type === 'interactable_state' ? 320 : 80),
         required,
         current,
         status,
@@ -289,6 +289,13 @@ function evaluateQuestObjective(world, sess, objective) {
         const expected = expectedRaw === 'departed' ? 'gone' : expectedRaw;
         const actual = (0, __hordeExtractPorts___.questTextKey)(sess.entityStates?.[npcId]?.status || 'alive');
         current = npcId && actual === expected ? objective.required : 0;
+    } else if (objective.type === 'interactable_state') {
+        const fixture = (world.entities || []).find(entity => entity.id === objective.target && entity.interactable
+            && (!entity.sessionOrigin || entity.sessionOrigin === sess.id));
+        const actual = String(sess.entityStates?.[fixture?.id]?.interactableState ?? fixture?.interactable.initialState ?? '')
+            .trim().toLowerCase();
+        const expected = String(objective.expected || '').split('|').map(state => state.trim().toLowerCase()).filter(Boolean);
+        current = fixture && expected.includes(actual) ? objective.required : 0;
     } else if (objective.type === 'thread') {
         const target = (0, __hordeExtractPorts___.questTextKey)(objective.target);
         const thread = (sess.threads || []).find(item =>
@@ -349,6 +356,7 @@ function applyQuestUpdates(world, sess, updates) {
     updates.slice(0, 100).forEach(rawUpdate => {
         if (!isPlainObject(rawUpdate)) return;
         let quest = (0, __hordeExtractPorts___.findSessionQuest)(sess, rawUpdate.id, rawUpdate.title);
+        const engineTracked = quest?.objectives.some(objective => objective.type === 'interactable_state');
         if (!quest) {
             const title = String(rawUpdate.title || '').trim().slice(0, 200);
             if (!title || sess.quests.length >= 500) return;
@@ -371,30 +379,37 @@ function applyQuestUpdates(world, sess, updates) {
             sess.quests.push(quest);
             (0, __hordeExtractPorts___.showToast)(`New quest: ${quest.title}`, 'success');
         }
-        if (rawUpdate.title !== undefined) quest.title = String(rawUpdate.title || quest.title).trim().slice(0, 200);
-        if (rawUpdate.description !== undefined) quest.description = String(rawUpdate.description || '').trim().slice(0, 1000);
-        if (rawUpdate.giver !== undefined) quest.giver = String(rawUpdate.giver || '').trim().slice(0, 160);
-        if (rawUpdate.completion_note !== undefined) quest.completionNote = String(rawUpdate.completion_note || '').trim().slice(0, 500);
-        if (rawUpdate.rewards !== undefined && !quest.rewardsGranted) quest.rewards = (0, __hordeExtractPorts___.normalizeQuestRewards)(rawUpdate.rewards);
+        if (!engineTracked) {
+            if (rawUpdate.title !== undefined) quest.title = String(rawUpdate.title || quest.title).trim().slice(0, 200);
+            if (rawUpdate.description !== undefined) quest.description = String(rawUpdate.description || '').trim().slice(0, 1000);
+            if (rawUpdate.giver !== undefined) quest.giver = String(rawUpdate.giver || '').trim().slice(0, 160);
+            if (rawUpdate.completion_note !== undefined) quest.completionNote = String(rawUpdate.completion_note || '').trim().slice(0, 500);
+            if (rawUpdate.rewards !== undefined && !quest.rewardsGranted) quest.rewards = (0, __hordeExtractPorts___.normalizeQuestRewards)(rawUpdate.rewards);
+        }
         if (Array.isArray(rawUpdate.objectives)) {
             rawUpdate.objectives.slice(0, 100).forEach((rawObjective, objectiveIndex) => {
-                if (!isPlainObject(rawObjective)) return;
+                if (!isPlainObject(rawObjective) || rawObjective.type === 'interactable_state') return;
                 let objective = quest.objectives.find(item =>
                     (rawObjective.id && (0, __hordeExtractPorts___.questTextKey)(item.id) === (0, __hordeExtractPorts___.questTextKey)(rawObjective.id))
                     || (rawObjective.text && (0, __hordeExtractPorts___.questTextKey)(item.text) === (0, __hordeExtractPorts___.questTextKey)(rawObjective.text)));
+                // Preserve the quest contract, while still allowing witnessed
+                // progress on an authored manual objective in a mixed quest.
+                if (engineTracked && objective?.type !== 'manual') return;
                 if (!objective) {
                     if (quest.objectives.length >= 100) return;
                     const ids = new Set(quest.objectives.map(item => item.id.toLowerCase()));
                     objective = (0, __hordeExtractPorts___.normalizeQuestObjective)(rawObjective, objectiveIndex, ids);
                     quest.objectives.push(objective);
                 } else {
-                    if (rawObjective.text !== undefined) objective.text = String(rawObjective.text || objective.text).trim().slice(0, 240);
-                    if ((0, __hordeExtractPorts___.QUEST_OBJECTIVE_TYPES).has(rawObjective.type)) objective.type = rawObjective.type;
-                    if (rawObjective.target !== undefined) objective.target = String(rawObjective.target || '').trim().slice(0, 160);
-                    if (rawObjective.expected !== undefined || rawObjective.value !== undefined) {
-                        objective.expected = String(rawObjective.expected || rawObjective.value || '').trim().slice(0, 80);
+                    if (!engineTracked) {
+                        if (rawObjective.text !== undefined) objective.text = String(rawObjective.text || objective.text).trim().slice(0, 240);
+                        if ((0, __hordeExtractPorts___.QUEST_OBJECTIVE_TYPES).has(rawObjective.type)) objective.type = rawObjective.type;
+                        if (rawObjective.target !== undefined) objective.target = String(rawObjective.target || '').trim().slice(0, 160);
+                        if (rawObjective.expected !== undefined || rawObjective.value !== undefined)
+                            objective.expected = String(rawObjective.expected || rawObjective.value || '').trim().slice(0, 80);
+                        if (rawObjective.required !== undefined) objective.required = Math.max(1, Math.min(1e9, Number(rawObjective.required) || 1));
+                        if (rawObjective.optional !== undefined) objective.optional = !!rawObjective.optional;
                     }
-                    if (rawObjective.required !== undefined) objective.required = Math.max(1, Math.min(1e9, Number(rawObjective.required) || 1));
                     const hasAbsoluteProgress = rawObjective.current !== undefined;
                     if (hasAbsoluteProgress) objective.current = Math.max(0, Math.min(1e9, Number(rawObjective.current) || 0));
                     // Some models supply both an absolute value and a delta.
@@ -403,14 +418,13 @@ function applyQuestUpdates(world, sess, updates) {
                         objective.current = Math.max(0, Math.min(1e9, objective.current + Number(rawObjective.progress_change || 0)));
                     }
                     if (['active', 'completed', 'failed'].includes(rawObjective.status)) objective.status = rawObjective.status;
-                    if (rawObjective.optional !== undefined) objective.optional = !!rawObjective.optional;
                     if (objective.status === 'completed') objective.current = Math.max(objective.current, objective.required);
                     if (objective.type === 'manual') objective.current = Math.min(objective.current, objective.required);
                 }
             });
         }
         const previousStatus = quest.status;
-        if ((0, __hordeExtractPorts___.QUEST_STATUSES).has(rawUpdate.status)) quest.status = rawUpdate.status;
+        if (!engineTracked && (0, __hordeExtractPorts___.QUEST_STATUSES).has(rawUpdate.status)) quest.status = rawUpdate.status;
         if (quest.status !== previousStatus) {
             quest.resolvedTurn = ['completed', 'failed', 'abandoned'].includes(quest.status) ? (sess.turnCount || 1) : null;
         }
@@ -445,6 +459,8 @@ function getQuestPrompt(world, sess) {
     // never started. State plainly when a quest comes into existence.
     lines.push('WHEN TO OPEN A QUEST: record a new quest only when the current player action knowingly accepts a concrete objective or explicitly sets one. An NPC offer, warning, wish, sarcastic remark, question or open-ended conversation does not create a player obligation. Keep proposals in dialogue until accepted. Update existing quests using their exact IDs when direct evidence changes their progress. Do not invent a quest or deadline to give an ordinary conversation a persistent effect.');
     lines.push('Use these exact quest and objective IDs in quests_update. Never recreate an existing quest under a new title. Manual objectives do not advance automatically: when direct, on-screen evidence fulfills one, include its exact quest ID and objective ID with current set to required and status completed in this turn receipt. Merely reaching an NPC location or knowing hidden lore is not confirmation; leave the objective active until the player witnesses or establishes the fact. The engine evaluates structured objectives and grants declared rewards exactly once; do not duplicate declared rewards through inventory_add or stat_changes.');
+    if (active.some(quest => quest.objectives.some(objective => objective.type === 'interactable_state')))
+        lines.push('The engine tracks interactable_state objectives from committed fixture states. For a quest with one of these objectives, use quests_update only to report progress on its manual objectives.');
     return `\n${lines.join('\n')}\n`;
 }
 

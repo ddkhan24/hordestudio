@@ -1,0 +1,188 @@
+{
+  "runs": [
+    {
+      "name": "public",
+      "steps": [
+        "go to Market Passage",
+        "go to Transfer Court",
+        "wait 5 minutes",
+        "go to Intake Office",
+        "open Records Case",
+        "take Flood Ledger",
+        "I keep hold of the Flood Ledger and compare the two signed gate entries. What stands out?",
+        "@reload",
+        "go to Transfer Court",
+        "go to Market Passage",
+        "go to Ferry Square",
+        "go to Dispatch House",
+        "Post a public hearing",
+        "@reload",
+        "I check the dispatch slot again. Could a second notice go out?"
+      ],
+      "expect": {
+        "3": {
+          "at": "lr_transfer",
+          "minute": 1027
+        },
+        "6": {
+          "inventory": [
+            "lr_flood_ledger"
+          ]
+        },
+        "14": {
+          "press": "public hearing",
+          "quest": "completed"
+        },
+        "15": {
+          "press": "public hearing",
+          "quest": "completed"
+        }
+      }
+    },
+    {
+      "name": "protected",
+      "steps": [
+        "I slip through the doorway into Dispatch House, shaking rain off my sleeves.",
+        "Without touching the press, I lean in to read the card. What exactly would each setting do?",
+        "I head upstairs to Council Landing. I try the Registry Room door without a key.",
+        "I listen at the door. Can I hear anyone moving on the other side?",
+        "@reload",
+        "I walk down to Dispatch House and take the Registry Key out of the open key drawer.",
+        "I climb the stairs to Council Landing, unlock the Registry Room door with my key, and enter the Registry Room.",
+        "I take a moment to look around the room without opening anything. What can I see?",
+        "open Witness Cabinet",
+        "take Witness Slip",
+        "I hold up the Witness Slip to read it. Has anyone signed it?",
+        "go to Council Landing",
+        "go to Dispatch House",
+        "File a protected review",
+        "@reload",
+        "I check the press again. What went out on the night copy?"
+      ],
+      "expect": {
+        "3": {
+          "at": "lr_council_stairs"
+        },
+        "6": {
+          "inventory": [
+            "lr_registry_key"
+          ]
+        },
+        "7": {
+          "at": "lr_registry",
+          "door": "locked"
+        },
+        "10": {
+          "inventory": [
+            "lr_registry_key",
+            "lr_witness_slip"
+          ]
+        },
+        "15": {
+          "press": "protected review",
+          "quest": "completed"
+        },
+        "16": {
+          "press": "protected review",
+          "quest": "completed"
+        }
+      }
+    },
+    {
+      "name": "district",
+      "steps": [
+        "go to Dispatch House",
+        "I head upstairs to Council Landing. I try the Registry Room door without a key.",
+        "@reload",
+        "I walk down to Dispatch House and take the Registry Key out of the open key drawer.",
+        "I climb the stairs to Council Landing, unlock the Registry Room door with my key, and enter the Registry Room.",
+        "I take a moment to look around the room without opening anything. What can I see?",
+        "I go back down to Dispatch House by way of Council Landing.",
+        "open Witness Cabinet",
+        "go to Ferry Square",
+        "go to Market Passage",
+        "go to Transfer Court",
+        "go to Intake Office",
+        "“Why is the case closed? Am I allowed to see the ledger?” I ask the man with the ink-stained cuff.",
+        "open Records Case",
+        "take Flood Ledger",
+        "I check the Flood Ledger for a name or an exact time. What can I actually make out?",
+        "@reload"
+      ],
+      "expect": {
+        "2": {
+          "at": "lr_council_stairs"
+        },
+        "5": {
+          "at": "lr_registry"
+        },
+        "7": {
+          "at": "lr_dispatch",
+          "minute": 1028
+        },
+        "8": {
+          "at": "lr_dispatch",
+          "minute": 1028,
+          "added": 0
+        },
+        "12": {
+          "at": "lr_intake"
+        },
+        "17": {
+          "at": "lr_intake",
+          "door": "locked",
+          "inventory": [
+            "lr_registry_key",
+            "lr_flood_ledger"
+          ]
+        }
+      }
+    },
+    {
+      "name": "clerk",
+      "steps": [
+        "I stop by the notice board. “Why cross out WEATHER? What should it have said?” I ask the clerk with the red pencil.",
+        "“I'm sorry, I didn't catch your name. What do people call you?” I ask the clerk.",
+        "@reload",
+        "“What do I risk by posting a public hearing instead of a protected review?” I ask her.",
+        "I slip through the doorway into Dispatch House, shaking rain off my sleeves.",
+        "I glance back toward the counter. Who's actually here with me?"
+      ],
+      "expect": {
+        "1": {
+          "names": {}
+        },
+        "3": {
+          "names": {
+            "lr_mara": "Mara Vale"
+          }
+        },
+        "5": {
+          "at": "lr_dispatch"
+        }
+      }
+    },
+    {
+      "name": "drawer",
+      "steps": [
+        "go to Dispatch House",
+        "go to Council Landing",
+        "go to Dispatch House",
+        "take Registry Key",
+        "I look into the open key drawer. What have I left in it?",
+        "@reload"
+      ],
+      "expect": {
+        "5": {
+          "at": "lr_dispatch",
+          "raw": "You see nothing inside the Key Drawer."
+        },
+        "6": {
+          "inventory": [
+            "lr_registry_key"
+          ]
+        }
+      }
+    }
+  ]
+}

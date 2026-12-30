@@ -3,31 +3,14 @@
  * Run with: node scratch/world_map_stress_test.js
  */
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
-
-const root = path.resolve(__dirname, '..');
-const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-const start = app.indexOf('const WORLD_MAP_TYPES');
-const end = app.indexOf('function focusWorldLocationCard', start);
-assert(start >= 0 && end > start, 'Semantic map engine source was not found');
-
-const context = {};
-vm.runInNewContext(`
-function getExitTargetName(exit) {
-    const text = typeof exit === 'string' ? exit : String(exit?.text || '');
-    const clean = text.trim();
-    if (/^to\\s+/i.test(clean)) return clean.replace(/^to\\s+/i, '').trim();
-    const parts = clean.split(/\\s+to\\s+/i);
-    return parts.length > 1 ? parts.slice(1).join(' to ').trim() : clean;
-}
-${app.slice(start, end)}
-this.buildGraph = buildSemanticWorldGraph;
-this.layoutGraph = layoutSemanticWorldGraph;
-this.routeEdges = routeSemanticMapEdges;
-this.inferType = inferWorldMapType;
-`, context);
+const vm = require('node:vm');
+const { buildContext } = require('./app_source.js');
+const context = buildContext(vm, ['buildSemanticWorldGraph', 'layoutSemanticWorldGraph',
+    'routeSemanticMapEdges', 'inferWorldMapType', 'renderSemanticWorldMap']);
+context.buildGraph = context.buildSemanticWorldGraph;
+context.layoutGraph = context.layoutSemanticWorldGraph;
+context.routeEdges = context.routeSemanticMapEdges;
+context.inferType = context.inferWorldMapType;
 
 const link = (text, extra = {}) => ({ text, ...extra });
 const world = {
@@ -320,9 +303,6 @@ function element() {
 context.document = { createElement: element, createElementNS: element };
 context.cssUrl = value => value;
 context.worldMediaSource = (value, id) => value.mediaAssets?.find(asset => asset.id === id)?.data || '';
-const renderStart = app.indexOf('function renderSemanticWorldMap(');
-const renderEnd = app.indexOf('\nfunction ', renderStart + 1);
-vm.runInNewContext(app.slice(renderStart, renderEnd), context);
 const image = 'data:image/png;base64,aGVsbG8=';
 const portableWorld = JSON.parse(JSON.stringify({ ...world, media: { mapBackground: image } }));
 const host = element();

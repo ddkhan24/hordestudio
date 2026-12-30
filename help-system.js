@@ -25,7 +25,10 @@
         'world-roll-btn': 'Resolve the pending authoritative check using this World’s configured dice rules. If no check is pending, opens a manual roll.',
         'world-continue-btn': 'Advance the scene without a new player action. The clock and living-world systems may still progress.',
         'world-session-zero-btn': 'Review the timeline’s Persona, Starting Life and story preferences. Existing canonical history is not silently rewritten.',
-        'world-map-btn': 'Open the interactive canonical map. Routes come from authored world connections, not narrative guesses.',
+        'world-map-btn': 'Review places you have visited and nearby exits. Check the route before travelling.',
+        'playtest-world-btn': 'Try the current draft in a temporary timeline. Exit returns to the editor and discards your test progress.',
+        'w-direct-actions': 'Use the same local rules for exact typed commands and room buttons. Freeform roleplay still goes to the narrator.',
+        'w-action-minutes': 'Set how many minutes a successful room action takes. Looking is free and waiting uses the duration you choose.',
         'world-reroll-btn': 'Regenerate the latest DM response and restore the turn snapshot before applying the replacement.',
         'world-toggle-headers-btn': 'Show or hide technical metadata attached to World messages.',
         'world-presentation-btn': 'Switch between Classic reading mode and the World’s optional visual presentation.',
@@ -132,7 +135,7 @@
         'cs-tts-mode': 'Choose browser speech, your active cloud provider, or a dedicated local OpenAI-compatible speech server. Text, image and voice providers remain independent.',
         'cs-tts-model': 'Model used only for voice notes and calls. Changing an image or text model will not change the voice.',
         'cs-tts-response-format': 'Audio container requested from the provider. Horde Studio normalizes or decodes supported formats when possible.',
-        'cs-builder-model': 'Model used to turn your notes into an editable Virtual Human. It does not become their chat model automatically.',
+        'cs-life-builder-model': 'Choose the model for generating an Active Life. Leave blank to use the conversation model.',
 
         'global-api-provider': 'Default provider for text models. Choose Custom API for any OpenAI-compatible service. Individual Worlds and Virtual Humans may override text, image and voice independently.',
         'global-nanogpt-key': 'NanoGPT key used only when NanoGPT is selected for text, images or neural speech. It does not replace your OpenRouter or GPTProto key.',
@@ -290,6 +293,10 @@
 
     function show(target, event) {
         if (!target?.dataset?.help) return;
+        // Small screens reserve the space below the World toolbar for exits.
+        // Keep contextual help available to keyboards without trapping a tap.
+        if (target.closest('#world-play-view .chat-header') && window.matchMedia('(max-width: 600px)').matches
+            && (event?.type !== 'focusin' || !target.matches(':focus-visible'))) return;
         activeTarget = target;
         tooltip.textContent = target.dataset.help;
         tooltip.hidden = false;
@@ -321,6 +328,7 @@
         tooltip.setAttribute('role', 'tooltip');
         tooltip.hidden = true;
         document.body.appendChild(tooltip);
+        window.addEventListener('resize', () => { if (activeTarget) hide(); });
         enhance();
 
         const enter = event => {

@@ -298,17 +298,25 @@ globalThis.FileReader=class{readAsDataURL(blob){blob.arrayBuffer().then(bytes=>{
   assert.match(await page.evaluate(()=>buildCompanionPhotoPrompt(getCompanion('integrated-alex'),'A room',{photoContext:{zoneId:'test-zone',zoneDescription:'Blue sofa beside a tall lamp.'}})),/Current room zone: Blue sofa beside a tall lamp/);
   const imageSummary=page.locator('summary').filter({hasText:'Background images & routes',exact:true});
   const imagePanel=page.locator('details').filter({has:imageSummary}).last();
-  const renderSocialPhotos=imagePanel.getByLabel('Render photos selected for social posts',{exact:true});
-  for(let attempt=0;attempt<5&&!await renderSocialPhotos.isVisible();attempt++){
+  const allowAutomaticPhotos=imagePanel.getByLabel('Allow spontaneous automatic photos',{exact:true});
+  for(let attempt=0;attempt<5&&!await allowAutomaticPhotos.isVisible();attempt++){
    await revealSummary(imageSummary);
-   if(!await renderSocialPhotos.isVisible())await page.waitForTimeout(100);
+   if(!await allowAutomaticPhotos.isVisible())await page.waitForTimeout(100);
   }
   await page.evaluate(()=>{providerAuthHeaders=()=>({Authorization:'Bearer OFFLINE_IMAGE_KEY'});});
-  await renderSocialPhotos.check();
+  await allowAutomaticPhotos.check();
+  await imagePanel.getByLabel('Explicit chat photo requests per day',{exact:true}).fill('7');
+  await imagePanel.getByLabel('Character photo behavior',{exact:true}).selectOption('request_only');
   await imagePanel.getByLabel('Image model',{exact:true}).fill('fixture/image');
   assert.deepEqual(await imagePanel.getByLabel('Background image provider',{exact:true}).locator('option').evaluateAll(options=>options.map(o=>o.value)),['openrouter','gemini','magnific','higgsfield']);
   await imagePanel.getByRole('button',{name:'Save image settings',exact:true}).click();
-  await page.waitForFunction(()=>getActiveCompanionTimeline('integrated-alex').vh2.imageProvider?.enabled);
+  await page.waitForFunction(()=>getActiveCompanionTimeline('integrated-alex').vh2.imageProvider?.enabled
+   &&getActiveCompanionTimeline('integrated-alex').vh2.imageProvider.explicitDailyLimit===7);
+  await page.waitForFunction(async()=>{
+   const timeline=getActiveCompanionTimeline('integrated-alex');
+   const projection=await mcpBridgeRequest('/vh2/projection?worldId='+encodeURIComponent(timeline.vh2.worldId));
+   return projection.state.truth.companion.photoBehaviorMode==='request_only';
+  });
   await page.evaluate(async()=>{const c=getCompanion('integrated-alex'),t=getActiveCompanionTimeline(c.id);await vh2Enqueue(t,'capture_photo',{scene:'An offline background fixture',destination:'gallery'});await vh2Poll(c,t);});
   await page.waitForFunction(()=>getActiveCompanionTimeline('integrated-alex').vh2.photos.some(p=>p.scene==='An offline background fixture'&&p.status==='captured'));
   await page.evaluate(()=>vh2RenderControls(getCompanion('integrated-alex')));

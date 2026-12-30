@@ -311,12 +311,12 @@ function updateWorldTokenCount() {
     const desc = document.getElementById('w-studio-desc').value;
     const prompt = document.getElementById('w-studio-dm-prompt').value;
     const intro = document.getElementById('w-studio-intro').value;
-    const note = document.getElementById('w-studio-note').value;
+    const note = document.getElementById('w-studio-note').value + (document.getElementById('w-narration-style')?.value || '');
 
     // Estimate based on current state + inputs
     const lore = (w.lorebook || []).map(l => (l.keyword || '') + (l.text || '')).join('');
     const locations = (w.locations || []).map(l => (l.name || '') + (l.description || '') + (l.hiddenDescription || '')).join('');
-    const entities = (w.entities || []).map(e => (e.name || '') + (e.description || '') + (e.persona || '')).join('');
+    const entities = (w.entities || []).map(e => (e.name || '') + (e.description || '') + (e.persona || '') + (e.speechStyle || '')).join('');
 
     // The shop, faction and standing editors all call this, so what they add
     // has to move the number — otherwise the counter silently under-reports.
@@ -559,6 +559,77 @@ function renderWorldItems() {
     renderWorldEntities('items');
 }
 
+function renderAgendaActions(world, steps) {
+    if (!Array.isArray(steps) || !steps.length) return '<p class="form-hint">No executable actions are assigned to this goal.</p>';
+    const escape = ports.escapeHTML;
+    const name = id => world.locations.find(place => place.id === id)?.name
+        || world.entities.find(entity => entity.id === id)?.name || id;
+    const describe = ({ type, payload = {} } = {}) => {
+        if (type === 'actor_move') return `Move to ${name(payload.to_location_id) || 'unspecified destination'}`;
+        if (type === 'item_transfer') return `Move ${name(payload.item_id) || 'item'}${payload.from_id ? ` from ${name(payload.from_id)}` : ''}${payload.to_id ? ` to ${name(payload.to_id)}` : ''}`;
+        if (type === 'interactable_transition') return `Set ${name(payload.target_id) || 'object'} to ${payload.to_state || 'unspecified state'}`;
+        return type ? String(type).replaceAll('_', ' ') : 'Action';
+    };
+    return `<ol class="ent-agenda-actions">${steps.map(step => {
+        const action = describe(step?.effect || undefined);
+        return `<li><strong>${escape(step?.label || action)}</strong>${step?.label ? ` · ${escape(action)}` : ''}</li>`;
+    }).join('')}</ol>`;
+}
+
+function bindFollowUpGoals(world, entity, section) {
+    const list = section.querySelector('.ent-follow-up-goal-list');
+    const addButton = section.querySelector('.ent-add-follow-up-goal');
+    const addField = section.querySelector('.ent-new-follow-up-goal');
+    const render = () => {
+        const goals = Array.isArray(entity.goalPool) ? entity.goalPool : [];
+        list.innerHTML = goals.map((entry, index) => {
+            const structured = typeof entry === 'object' && entry !== null;
+            return `<div class="ent-follow-up-goal">
+                <label class="form-label">Follow-up goal ${index + 1}
+                    <input class="form-input ent-follow-up-goal-name" maxlength="200" required value="${ports.escapeHTML((structured ? entry.goal : entry) || '')}">
+                </label>
+                ${renderAgendaActions(world, structured ? entry.actionSteps : [])}
+                <button class="btn btn-ghost ent-remove-follow-up-goal" type="button" aria-label="Remove follow-up goal ${index + 1}">Remove goal</button>
+            </div>`;
+        }).join('');
+        addField.disabled = addButton.disabled = goals.length >= 20;
+        [...list.querySelectorAll('.ent-follow-up-goal')].forEach((row, index) => {
+            const field = row.querySelector('.ent-follow-up-goal-name');
+            field.onchange = () => {
+                const entry = entity.goalPool[index];
+                const previous = typeof entry === 'string' ? entry : entry.goal;
+                const goal = field.value.trim() || previous;
+                if (typeof entry === 'string') entity.goalPool[index] = goal;
+                else entry.goal = goal;
+                field.value = goal;
+                updateWorldTokenCount();
+            };
+            row.querySelector('.ent-remove-follow-up-goal').onclick = () => {
+                entity.goalPool.splice(index, 1);
+                render();
+                (list.querySelectorAll('.ent-follow-up-goal-name')[index] || addField).focus();
+                updateWorldTokenCount();
+            };
+        });
+    };
+    const add = () => {
+        const goal = addField.value.trim();
+        if (!goal || addField.disabled) return;
+        (entity.goalPool ||= []).push(goal);
+        addField.value = '';
+        render();
+        [...list.querySelectorAll('.ent-follow-up-goal-name')].at(-1)?.focus();
+        updateWorldTokenCount();
+    };
+    addButton.onclick = add;
+    addField.onkeydown = event => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        add();
+    };
+    render();
+}
+
 function renderWorldEntities(mode = 'people') {
     const world = ports.state.editingWorld;
     if (!world) return;
@@ -604,8 +675,18 @@ function renderWorldEntities(mode = 'people') {
             <div style="display:flex; flex-direction:column; gap:12px;">
                 <div class="world-inspector-section" data-inspector-section="overview">
                     ${ent.type === 'npc' ? `<label class="sandbox-toggle-card"><input class="ent-playable" type="checkbox" ${ent.playable === true ? 'checked' : ''}><span><strong>Playable Character</strong><small>Enabled: selectable when starting a new session. Until then this person remains an autonomous member of the world. Disabled: always an NPC.</small></span></label>` : ''}
+                    ${ent.type === 'npc' ? `<label class="sandbox-toggle-card"><input class="ent-sparring" type="checkbox" ${ent.sparringPartner === true ? 'checked' : ''}><span><strong>Offers practice bouts</strong><small>Players can start a nonlethal duel in the same room. Requires Resolve exact commands locally under Systems, Stats &amp; Quests.</small></span></label>` : ''}
                     <label class="form-label" style="font-size:0.75rem;">${ent.type !== 'npc' ? 'Description & purpose' : 'Appearance & public impression'}</label>
                     <textarea class="form-textarea ent-desc" rows="2" placeholder="${ent.type !== 'npc' ? 'What the object looks like, what it does and why it matters…' : 'What another person notices: appearance, role, visible condition and reputation…'}">${(0, ports.escapeHTML)(ent.description)}</textarea>
+                    ${ent.type === 'npc' ? `
+                        <label class="form-label">Label before introduction
+                            <input class="form-input ent-player-label" maxlength="120" value="${ports.escapeHTML(ent.playerLabel || '')}" placeholder="a clerk with a red pencil">
+                        </label>
+                        <label class="form-label">What the player can see or hear
+                            <textarea class="form-textarea ent-player-description" rows="2" maxlength="1000" placeholder="A short, observable detail.">${ports.escapeHTML(ent.playerDescription || '')}</textarea>
+                        </label>
+                        <label class="sandbox-toggle-card"><input class="ent-known-to-player" type="checkbox" ${ent.knownToPlayer === true ? 'checked' : ''}><span><strong>The player already knows this name</strong><small>Use for people the player recognizes at the start of every timeline.</small></span></label>
+                    ` : ''}
                     <label class="form-label" style="font-size:.72rem;margin-top:10px;">Search tags <span class="form-hint">(classification only—not relationships)</span></label>
                     <input class="form-input ent-tags" value="${(0, ports.escapeHTML)((ent.tags || []).join(', '))}" placeholder="${ent.type !== 'npc' ? 'evidence, key, weapon, fragile…' : 'student, wealthy, guard, suspicious…'}">
                 </div>
@@ -640,6 +721,10 @@ function renderWorldEntities(mode = 'people') {
                         <label class="form-label" style="font-size:0.75rem; color:var(--red);">Persona &amp; voice</label>
                         <textarea class="form-textarea ent-persona" rows="6" placeholder="Temperament, values, contradictions, mannerisms, speech rhythm, boundaries and how they behave under pressure…">${(0, ports.escapeHTML)(ent.persona || '')}</textarea>
                         <p class="form-hint">Personality applies at either priority. Priority cast is favored when a crowded scene cannot include everyone.</p>
+                        <label class="form-label">Dialogue style
+                            <textarea class="form-textarea ent-speech-style" rows="3" maxlength="320" placeholder="${ports.escapeHTML(globalThis.HordeBundledWriting?.lookup(world.id, ent.id) || 'Answers in short bursts. When nervous she switches to formal, careful sentences.')}">${ports.escapeHTML(ent.speechStyle || '')}</textarea>
+                        </label>
+                        <p class="form-hint">Describe how they speak or give a sample line. Leave blank to use their default voice and personality.</p>
                         <div class="ent-voice-settings" ${ports.state.globalSettings.ttsProvider !== 'kokoro' ? 'hidden' : ''} style="margin-top:16px; padding:14px; border:1px solid var(--border); border-radius:12px;">
                             <h3 style="margin:0 0 8px;">Voice designer · Kokoro</h3>
                             <label class="form-label">Voice source</label>
@@ -715,19 +800,26 @@ function renderWorldEntities(mode = 'people') {
                         </div>
                     </div>
 
-                    <!-- Agenda depth: the fields the living world actually
-                         simulates. Written by calibration, but never invisible. -->
                     <div class="world-inspector-section" data-inspector-section="simulation" style="margin-top:10px; padding:10px 12px; background:var(--surface2); border-radius:8px;">
+                        <h3>Executable actions for the starting agenda</h3>
+                        <p class="form-hint">These steps can change the world. Movement, object transfers and other effects use the same rules as play.</p>
+                        ${renderAgendaActions(world, ent.goalActionSteps)}
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                            <label class="form-label" style="font-size:0.72rem; margin:0;">Beats — the concrete things they do, one per line</label>
+                            <label class="form-label" style="font-size:0.72rem; margin:0;">Story beats, one per line</label>
                             <button class="btn btn-ghost ent-generate-beats" data-idx="${idx}" style="font-size:0.65rem; padding:3px 8px; white-space:nowrap;">✨ Generate</button>
                         </div>
                         <textarea class="form-textarea ent-goal-steps" rows="4" placeholder="asked the mason about the old seal&#10;copied the seal onto wax&#10;bought a crowbar and told no one">${(0, ports.escapeHTML)((ent.goalSteps || []).join('\n'))}</textarea>
-                        <div class="form-hint" style="margin-top:4px;">Each beat is reported once, in order, as something the player can later discover. Without these the world can only say "made progress".</div>
+                        <div class="form-hint" style="margin-top:4px;">Beats guide the story and can appear in progress reports. Only executable actions can move a person, transfer an object or change a fixture.</div>
 
-                        <label class="form-label" style="font-size:0.72rem; margin-top:10px;">What they turn to next, one per line</label>
-                        <textarea class="form-textarea ent-goal-pool" rows="2" placeholder="Stand watch over the village&#10;Find out who paid the rider">${(0, ports.escapeHTML)((ent.goalPool || []).map(entry => typeof entry === 'string' ? entry : (entry?.goal || '')).filter(Boolean).join('\n'))}</textarea>
-                        <div class="form-hint" style="margin-top:4px;">When this agenda resolves they take the next one up, instead of going inert for the rest of the campaign.</div>
+                        <div class="ent-follow-up-goals">
+                            <h3>Follow-up goals</h3>
+                            <p class="form-hint">The character can take up another goal after resolving the current one. A goal keeps its executable actions when renamed.</p>
+                            <div class="ent-follow-up-goal-list"></div>
+                            <label class="form-label">New follow-up goal
+                                <input class="form-input ent-new-follow-up-goal" maxlength="200" placeholder="Stand watch over the village">
+                            </label>
+                            <button class="btn btn-ghost ent-add-follow-up-goal" type="button">Add follow-up goal</button>
+                        </div>
 
                         <div style="display:flex; gap:12px; margin-top:10px;">
                             <div style="flex:1;">
@@ -792,7 +884,8 @@ function renderWorldEntities(mode = 'people') {
                     <option value="empty" ${ent.contentsMode === 'empty' ? 'selected' : ''}>Explicitly empty · no discoveries</option>
                 </select>
                 <label class="form-label" style="margin-top:10px;">Initially inside another object</label>
-                <select class="form-select ent-container"><option value="">No container</option>${world.entities.filter(other => other.id !== ent.id && other.type === 'item' && other.interactable && other.startLocation === ent.startLocation).map(other => `<option value="${(0, ports.escapeHTML)(other.id)}" ${ent.properties?.containerId === other.id ? 'selected' : ''}>${(0, ports.escapeHTML)(other.name || other.id)}</option>`).join('')}</select>
+                <select class="form-select ent-container"><option value="">No container</option>${world.entities.filter(other => other.id !== ent.id && other.type !== 'npc' && other.interactable && other.startLocation === ent.startLocation).map(other => `<option value="${(0, ports.escapeHTML)(other.id)}" ${ent.properties?.containerId === other.id ? 'selected' : ''}>${(0, ports.escapeHTML)(other.name || other.id)}</option>`).join('')}</select>
+                <label class="canon-link"><input type="checkbox" class="ent-supports-items" ${ent.properties?.supportsItems ? 'checked' : ''}> Acts as a surface for placed items</label>
                 <p class="form-hint">This is where the object exists at the start of a new session. It is not a person, household member or autonomous actor.</p>
             </div>`}
             ${ent.type === 'npc' ? `<div class="world-inspector-section" data-inspector-section="relationships" style="margin-top:12px; padding:12px; border:1px solid var(--border); border-radius:12px;">
@@ -864,6 +957,17 @@ function renderWorldEntities(mode = 'people') {
         };
         
         if (ent.type === 'npc') {
+            div.querySelector('.ent-player-label').oninput = event => {
+                ent.playerLabel = event.target.value;
+                updateWorldTokenCount();
+            };
+            div.querySelector('.ent-player-description').oninput = event => {
+                ent.playerDescription = event.target.value;
+                updateWorldTokenCount();
+            };
+            div.querySelector('.ent-known-to-player').onchange = event => {
+                ent.knownToPlayer = event.target.checked;
+            };
             renderNpcNeedsEditor(ent, div);
             renderNpcHealthEditor(ent, div);
             renderNpcPersonalityEditor(ent, div);
@@ -917,7 +1021,13 @@ function renderWorldEntities(mode = 'people') {
                 ent.playable = event.target.checked;
                 updateWorldTokenCount();
             };
+            div.querySelector('.ent-sparring').onchange = event => { ent.sparringPartner = event.target.checked; };
             const personaInput = div.querySelector('.ent-persona');
+            div.querySelector('.ent-speech-style').oninput = event => {
+                if (event.target.value.trim()) ent.speechStyle = event.target.value;
+                else delete ent.speechStyle;
+                updateWorldTokenCount();
+            };
             personaInput.oninput = (e) => {
                 ent.persona = e.target.value;
                 const status = div.querySelector('.personality-status');
@@ -1260,17 +1370,14 @@ function renderWorldEntities(mode = 'people') {
             };
             div.querySelector('.ent-goal-autonomy').onchange = (e) => { ent.goalAutonomy = e.target.value; };
 
-            // Agenda depth. Stored as arrays, edited as one-per-line text.
+            // Story beats are prose. Follow-up plans may carry executable effects.
             const linesToArray = value => String(value || '').split('\n')
                 .map(line => line.trim()).filter(Boolean).slice(0, 20);
             div.querySelector('.ent-goal-steps').oninput = (e) => {
                 ent.goalSteps = linesToArray(e.target.value);
                 updateWorldTokenCount();
             };
-            div.querySelector('.ent-goal-pool').oninput = (e) => {
-                ent.goalPool = linesToArray(e.target.value);
-                updateWorldTokenCount();
-            };
+            bindFollowUpGoals(world, ent, div.querySelector('.ent-follow-up-goals'));
             div.querySelector('.ent-goal-difficulty').onchange = (e) => {
                 const value = parseInt(e.target.value);
                 ent.goalDifficulty = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 50;
@@ -1390,6 +1497,11 @@ function renderWorldEntities(mode = 'people') {
                 ent.properties ||= {};
                 if (event.target.value) ent.properties.containerId = event.target.value;
                 else delete ent.properties.containerId;
+                updateWorldTokenCount();
+            };
+            div.querySelector('.ent-supports-items').onchange = event => {
+                ent.properties ||= {};
+                ent.properties.supportsItems = event.target.checked;
                 updateWorldTokenCount();
             };
         }

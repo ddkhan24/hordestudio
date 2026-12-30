@@ -11,7 +11,12 @@ const root = path.resolve(__dirname, '..');
         const page = await browser.newPage({ viewport: { width: 1300, height: 1000 } });
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
+        const models = [];
         await page.route('**/*', route => {
+            if (route.request().method() === 'POST' && route.request().url().includes('/chat/completions')) {
+                models.push(route.request().postDataJSON().model);
+                return route.fulfill({ json: { choices: [{ message: { content: '{"proposals":[]}' } }] } });
+            }
             const url = new URL(route.request().url());
             if (url.hostname !== 'world-lore.test') return route.abort();
             const file = path.resolve(root, '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)));
@@ -112,9 +117,7 @@ const root = path.resolve(__dirname, '..');
             document.querySelector('.world-studio-tab[data-tab="w-overview"]').click();
         });
         await page.setViewportSize({ width: 1300, height: 1000 });
-        assert.equal(await page.locator('[data-generate-world-structure]').count(), 2);
-        await page.locator('#tab-w-overview [data-generate-world-structure]').click();
-        await page.waitForFunction(() => !!state.editingWorld.worldStructure && !document.querySelector('[data-generate-world-structure]').disabled);
+        assert.equal(await page.locator('[data-generate-world-structure]').count(), 1);
         assert.equal(await page.evaluate(() => state.editingWorld.lorebook[0].text), 'Keep this original lore.');
         assert.equal(await page.evaluate(() => state.editingWorld.lorebook[0].customField), 'keep me');
 
@@ -123,27 +126,18 @@ const root = path.resolve(__dirname, '..');
         await page.locator('#tab-w-lore .world-lore-structure-panel > summary').click();
         assert(await page.locator('#tab-w-lore [data-generate-world-structure]').isVisible());
         await page.locator('#tab-w-lore [data-generate-world-structure]').click();
-        await page.waitForFunction(() => !document.querySelector('#tab-w-lore [data-generate-world-structure]').disabled);
+        await page.waitForFunction(() => !!state.editingWorld.worldStructure && !document.querySelector('#tab-w-lore [data-generate-world-structure]').disabled);
         assert.equal(await page.evaluate(() => state.editingWorld.lorebook.length), 1);
         assert.equal(await page.locator('#w-lore-browser .lore-directory-item').count(), 3);
 
-        const models = await page.evaluate(async () => {
-            const originalBatch = suggestWorldLoreBatch;
-            const originalCredentials = hasApiCredentials;
-            const called = [];
-            suggestWorldLoreBatch = async (_world, _rows, model) => { called.push(model); return { added: 0, errors: [] }; };
-            hasApiCredentials = () => true;
-            try {
-                state.editingWorld.loreGeneration = { mode: 'custom', model: 'test/custom' };
-                await generateWorldStructure();
-                state.editingWorld.loreGeneration = { mode: 'world' };
-                document.getElementById('w-studio-model').value = 'test/world';
-                await generateWorldStructure();
-                return called;
-            } finally {
-                suggestWorldLoreBatch = originalBatch;
-                hasApiCredentials = originalCredentials;
-            }
+        await page.evaluate(async () => {
+            state.apiKey = 'offline-test';
+            state.globalSettings.apiProvider = 'openrouter';
+            state.editingWorld.loreGeneration = { mode: 'custom', model: 'test/custom' };
+            await generateWorldStructure();
+            state.editingWorld.loreGeneration = { mode: 'world' };
+            document.getElementById('w-studio-model').value = 'test/world';
+            await generateWorldStructure();
         });
         assert.deepEqual(models, ['test/custom', 'test/world']);
         assert.equal(await page.evaluate(() => state.editingWorld.lorebook[0].text), 'Keep this original lore.');
@@ -159,7 +153,7 @@ const root = path.resolve(__dirname, '..');
         assert.equal(await page.evaluate(() => HordeWorldLore.structureStatus(state.editingWorld).state), 'current');
         assert.equal(await page.evaluate(() => state.editingWorld.lorebook[0].text), 'Keep this original lore.');
         assert.deepEqual(errors, []);
-        console.log('PASS: World Lore place guide, review, game view, both generation buttons, model selection and lore preservation');
+        console.log('PASS: World Lore place guide, review, game view, structure generation, model selection and lore preservation');
     } finally {
         await browser.close();
     }

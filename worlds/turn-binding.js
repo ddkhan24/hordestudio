@@ -228,7 +228,14 @@ function playerIntentErrors(input, actions, spans, context) {
         const request = input.slice(spans[index].start, spans[index].end).trim();
         const act = directPlayerAct(request);
         if (!act) return;
-        if (/^(?:(?:try|attempt)\s+to\s+)?(?:dance|hold|restrain|bind|tie|release|tanze|halte|fessele|binde|lasse\s+los)\b/iu.test(act.body)
+        // A read-only inspection of a named item can begin “I hold up
+        // the letter to read it”. It proves neither pickup nor possession.
+        // Keep the physical guard for restraining people and other actions.
+        const read = action.kind === 'observation' && !Object.values(normalizedEffects(action.effects)).some(
+            effects => !Array.isArray(effects) || effects.length)
+            && /^hold (?:up )?(?:the |my )?(.{1,120}?)(?: up)? to (?:read|inspect|examine) (?:it|them)[.,!; ]*$/iu.exec(act.body);
+        const reading = read && references.some(ref => ref.type === 'item' && norm(ref.name) === norm(read[1]));
+        if (!reading && /^(?:(?:try|attempt)\s+to\s+)?(?:dance|hold|restrain|bind|tie|release|tanze|halte|fessele|binde|lasse\s+los)\b/iu.test(act.body)
             && action.kind !== 'physical')
             errors.push({ reason: 'player_action_kind_mismatch', detail: `actions.${index}.kind`,
                 expected: 'physical', request });

@@ -23,6 +23,10 @@ East gallery is inside the museum; the cafe is a separate building.
 
 ## People, knowledge and NPC schedules
 
+Give strangers a **Label before introduction** that someone in the room could pick out, such as “the clerk with a red pencil”. Put observable details in **What the player can see or hear**. Keep private motives and past events in the character's own notes. Select **The player already knows this name** for an established friend. In Playtest, compare the People tab before and after an introduction.
+
+A schedule tells someone where to be. A plan gives them specific work. To see the difference, open a copy of Linnet Reach and follow the Flood Ledger through Transfer Court. Wait five minutes and check the table again. Try taking the ledger first on a new timeline. The courier needs the same physical ledger you took to complete the handoff.
+
 
 World Studio > People defines persistent NPCs. Add a stable identity, personality, appearance, current/default place and relevant knowledge. A public description introduces the person; private facts and beliefs belong in the appropriate knowledge/authoring fields.
 Use authored relationships and affiliations when they matter. Avoid making every NPC know all hidden World facts. Distinguish what Jo saw from what Jo suspects. NPC identity remains active even when optional RPG modules are off.

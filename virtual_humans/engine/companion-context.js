@@ -624,7 +624,13 @@ ${VHConversationEngine.dialogueGuidance(messages, nowMs, companion)}
 function companionRequestContextSize(companion, modelId = companion.model) {
     const selected = Math.max(1024, Number(companion.contextSize) || 8192);
     const catalog = typeof (0, __hordeExtractPorts____.companionTextModelCatalog) !== 'undefined' ? (0, __hordeExtractPorts____.companionTextModelCatalog) : [];
-    const physical = Number(catalog.find(model => model.id === modelId)?.contextLength) || selected;
+    const effectiveModel = modelId || (0, __hordeExtractPorts____.state).globalSettings.defaultModel;
+    const provider = (0, __hordeExtractPorts____.companionTextProviderId)(companion);
+    const source = (0, __hordeExtractPorts____.providerApiBase)(provider);
+    const metadata = (0, __hordeExtractPorts____.getTextModelCatalogEntry)(effectiveModel, source);
+    const physical = Number(metadata?.context_length)
+        || (provider === (0, __hordeExtractPorts____.companionTextModelCatalogProvider)
+            && Number(catalog.find(model => model.id === effectiveModel)?.contextLength)) || selected;
     return Math.min(selected, physical);
 }
 

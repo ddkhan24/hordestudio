@@ -288,6 +288,12 @@ function access(world, npcId, placeId, kind = 'location') {
         : ['open', 'everyone'].includes(rule.default) ? 'allow' : 'deny';
     return { ok: decision === 'allow', reason: decisions.includes('deny') || decisions.includes('allow') ? `Faction ${decision}` : `Place default: ${rule.default || 'restricted'}`, source: ruleRow.source };
 }
+function hasPlaceAwarenessRules(rows) {
+    return rows.some(row => ['location', 'region'].includes(row.kind)
+        && ['npcs', 'factions'].some(bucket =>
+            Object.values(row.data.placeAwareness?.[bucket] || {})
+                .some(decision => decision === 'know' || decision === 'unknown')));
+}
 // Place awareness is deliberately independent of lore facts and entry rights.
 // A faction's area rule reaches descendants; a nearer rule or an individual
 // rule at the same place is more specific. Visits belong to one game only.
@@ -314,6 +320,12 @@ function placeAwareness(world, npcId, placeId, session = null, kind = 'location'
             ? session.npcScheduleOverrides[npcId] : npc.schedule).map(block => block.locationId || block.location)]
         .filter(Boolean);
     if (familiar.some(ref => ref === placeId || ref === place.name)) return { known: true, source: 'routine' };
+    // Imported maps without awareness rules still use their existing route
+    // and door permissions to decide where NPCs can go.
+    const index = indexes.get(world);
+    if (world.kernel?.sceneDraftProtocol !== 'scene_draft_v3'
+        && !(index ? (index.hasAwareness ??= hasPlaceAwarenessRules(index.rows)) : hasPlaceAwarenessRules(records(world))))
+        return { known: true, source: 'legacy_map' };
     return { known: false, source: null };
 }
 function rememberPlace(session, npcId, placeId) {

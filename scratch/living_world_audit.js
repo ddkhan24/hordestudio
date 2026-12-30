@@ -18,6 +18,9 @@ const { app, functionSource, buildContext } = require('./app_source.js');
 
 const context = {
     console: { log() {}, warn() {}, error() {} },
+    state: { settings: {} },
+    isLocalProvider: () => false,
+    HordeNpcGoalActions: require('../worlds/npc-goal-actions.js'),
     __ruleModules: {},
     normalizeWorldGameRules() { return { modules: context.__ruleModules }; },
     isPlainObject: value => !!value && typeof value === 'object' && !Array.isArray(value),
@@ -27,7 +30,7 @@ const context = {
 // What this suite is about. Everything else these reach is resolved for us.
 buildContext(vm, [
     'normalizeLivingWorldState', 'runLivingWorldTick', 'getLivingWorldPrompt',
-    'syncNPCSchedules', 'spreadWorldKnowledge', 'driftLocationStates',
+    'syncNPCSchedules', 'spreadWorldKnowledge',
     'shouldRunWorldAgent', 'buildWorldAgentDigest', 'sanitizeWorldAgentActions',
     'parseWorldAgentPayload', 'normalizeWorldAgentConfig',
     'resolveFactionVictory', 'driftFactionRelations', 'nextFactionAim',
@@ -36,7 +39,7 @@ buildContext(vm, [
     'relationshipKey', 'livingClamp', 'livingId', 'getLocationRef',
     'getWorldTimeData', 'isVisibleToSession', 'sessionNpcs', 'isNpcActive',
     'isNpcPinned', 'queueEngineEvent', 'addWorldNews', 'isValidScheduleTime',
-    'witnessesAt', 'buildNpcLocationIndex', 'conditionPressure', 'locationPressure',
+    'witnessesAt', 'buildNpcLocationIndex',
     'questTextKey'
 ], context);
 
@@ -196,104 +199,55 @@ test('an event influence change is bounded and applies to its faction', () => {
 
 // ------------------------------------------------------------ npc agendas
 
-test('an NPC agenda advances off-screen and completes at 100', () => {
-    setModules();
-    const world = makeWorld();
-    world.entities[0].goal = 'forge the key';
-    world.entities[0].goalAutonomy = 'high';
-    const sess = makeSession(world);
-    sess.entityStates.npc_1.location = 'loc_c';   // away from the player
-    context.normalizeLivingWorldState(world, sess);
-    assert.equal(sess.entityStates.npc_1.goal, 'forge the key', 'authored agenda was not adopted');
-    let progressed = 0;
-    for (let turn = 1; turn <= 200 && sess.entityStates.npc_1.goalStatus !== 'completed'; turn++) {
-        progressed += tickTurn(world, sess, turn).goals;
-    }
-    assert(progressed > 0, 'agenda never advanced');
-    assert.equal(sess.entityStates.npc_1.goalStatus, 'completed');
-    assert.equal(sess.entityStates.npc_1.goalProgress, 100);
-});
-
-test('an advancing agenda reports the concrete beat it reached, not a progress bar', () => {
-    setModules();
-    const world = makeWorld();
-    world.entities[0].goal = 'open the sealed vault';
-    world.entities[0].goalAutonomy = 'high';
-    world.entities[0].goalSteps = [
-        'asked the mason about the old seal',
-        'copied the seal onto wax',
-        'bought a crowbar and told no one'
-    ];
-    const sess = makeSession(world);
-    sess.entityStates.npc_1.location = 'loc_c';
-    context.normalizeLivingWorldState(world, sess);
-    assert.deepEqual(sess.entityStates.npc_1.goalSteps, world.entities[0].goalSteps,
-        'authored beats were not adopted into timeline state');
-
-    for (let turn = 1; turn <= 200 && sess.entityStates.npc_1.goalStatus !== 'completed'; turn++) {
-        tickTurn(world, sess, turn);
-    }
-    const goalNews = sess.worldNews.filter(n => n.type === 'npc_goal').map(n => n.text);
-    assert(goalNews.length >= 2, 'an agenda with beats produced almost no news');
-    assert(!goalNews.some(t => t.includes('made significant off-screen progress')),
-        'an agenda with authored beats still emitted the vague progress line');
-    assert(goalNews.some(t => t.includes('asked the mason about the old seal')),
-        'the first beat never surfaced as a concrete development');
-    assert(goalNews.some(t => t.includes('bought a crowbar')),
-        'the final beat never surfaced');
-    assert(goalNews.every(t => t.includes('Ada')), 'beats did not name the NPC');
-    // Beats are locatable, which is what later makes discovery possible.
-    assert(sess.worldNews.filter(n => n.type === 'npc_goal').every(n => n.locationId === 'loc_c'),
-        'beats were not tagged with where they happened');
-});
-
-test('each beat is reported once, in order', () => {
-    setModules();
-    const world = makeWorld();
-    world.entities[0].goal = 'finish the map';
-    world.entities[0].goalAutonomy = 'high';
-    world.entities[0].goalSteps = ['surveyed the ridge', 'inked the north road', 'sealed the map tube'];
-    const sess = makeSession(world);
-    sess.entityStates.npc_1.location = 'loc_c';
-    context.normalizeLivingWorldState(world, sess);
-    for (let turn = 1; turn <= 200 && sess.entityStates.npc_1.goalStatus !== 'completed'; turn++) {
-        tickTurn(world, sess, turn);
-    }
-    const texts = sess.worldNews.filter(n => n.type === 'npc_goal').map(n => n.text);
-    const seen = world.entities[0].goalSteps.map(step => texts.findIndex(t => t.includes(step)));
-    assert(seen.every(i => i >= 0), `not every beat surfaced: ${JSON.stringify(texts)}`);
-    assert.deepEqual([...seen].sort((a, b) => a - b), seen, 'beats surfaced out of order');
-    world.entities[0].goalSteps.forEach(step => {
-        assert.equal(texts.filter(t => t.includes(step)).length, 1, `beat repeated: ${step}`);
+function giveNpcPickupAgenda(world, labels) {
+    const npc = world.entities[0];
+    npc.goal = 'Collect the field samples';
+    npc.goalAutonomy = 'high';
+    npc.goalActionSteps = labels.map((label, index) => {
+        const itemId = `sample_${index}`;
+        world.entities.push({ id: itemId, name: `Sample ${index}`, type: 'item',
+            locationId: 'loc_c', startLocation: 'loc_c' });
+        return { label, effect: { type: 'item_transfer', payload: {
+            actor_id: npc.id, item_id: itemId, from_id: 'loc_c', to_id: npc.id, quantity: 1
+        } } };
     });
-});
+    return npc;
+}
 
-test('an agenda with no authored beats still reports milestones', () => {
+test('authored NPC steps commit a real transfer and complete in order', () => {
     setModules();
     const world = makeWorld();
-    world.entities[0].goal = 'brood in silence';
-    world.entities[0].goalAutonomy = 'high';
+    const labels = ['collected the first sample', 'collected the second sample'];
+    const npc = giveNpcPickupAgenda(world, labels);
     const sess = makeSession(world);
-    sess.entityStates.npc_1.location = 'loc_c';
+    sess.entityStates[npc.id].location = 'loc_c';
     context.normalizeLivingWorldState(world, sess);
-    for (let turn = 1; turn <= 200 && sess.entityStates.npc_1.goalStatus !== 'completed'; turn++) {
-        tickTurn(world, sess, turn);
-    }
-    assert(sess.worldNews.some(n => n.text.includes('made significant off-screen progress')),
-        'a beatless agenda lost its fallback milestone reporting');
+    assert.equal(sess.entityStates[npc.id].goal, npc.goal);
+    tickTurn(world, sess, 1);
+    assert.equal(sess.entityStates[npc.id].goalProgress, 50);
+    assert.equal(sess.entityStates[npc.id].inventory[0].id, 'sample_0');
+    assert(!sess.entityStates.sample_0.location);
+    tickTurn(world, sess, 2);
+    assert.equal(sess.entityStates[npc.id].goalStatus, 'completed');
+    assert.equal(sess.entityStates[npc.id].goalProgress, 100);
+    assert(sess.entityStates[npc.id].goalCompletionProof?.eventId);
+    tickTurn(world, sess, 3);
+    assert.deepEqual(sess.worldNews.filter(entry => entry.type === 'npc_goal').map(entry => entry.text),
+        labels.map(label => `${npc.name}: ${label}`));
 });
 
-test('the shipped campaign gives its goal-bearing NPCs authored beats', () => {
-    const campaign = app.slice(app.indexOf('const STARTER_WORLDS'), app.indexOf('\n];', app.indexOf('const STARTER_WORLDS')));
-    const withGoals = [...campaign.matchAll(/id: '(ent_\w+)'[^\n]*?goal: '/g)].map(m => m[1]);
-    assert(withGoals.length >= 6, `expected several NPCs with agendas, found ${withGoals.length}`);
-    withGoals.forEach(id => {
-        const line = campaign.slice(campaign.indexOf(`id: '${id}'`));
-        const seg = line.slice(0, line.indexOf('\n'));
-        assert(/goalSteps: \[/.test(seg), `${id} has an agenda but no authored beats`);
-        const steps = seg.match(/goalSteps: \[([\s\S]*?)\], goalAutonomy/);
-        assert(steps && steps[1].split("', '").length >= 3, `${id} has too few beats to pace an agenda`);
-    });
+test('prose-only agendas stay pending and publish no completed beats', () => {
+    setModules();
+    const world = makeWorld();
+    const npc = world.entities[0];
+    npc.goal = 'Find the missing seal';
+    npc.goalSteps = ['broke the seal open', 'carried the chamber key away'];
+    const sess = makeSession(world);
+    sess.entityStates[npc.id].location = 'loc_c';
+    for (let turn = 1; turn <= 40; turn++) tickTurn(world, sess, turn);
+    assert.equal(sess.entityStates[npc.id].goalProgress, 0);
+    assert.equal(sess.entityStates[npc.id].goalWaitStatus, 'awaiting_decision');
+    assert(!sess.worldNews.some(entry => entry.type === 'npc_goal'));
 });
 
 test('an NPC sharing the scene with the player does not advance off-screen', () => {
@@ -461,6 +415,7 @@ test('schedule arrivals and departures across the player scene are narrated', ()
         'an NPC walking into the scene was not narrated');
 
     sess.engineEvents = [];
+    sess.turnCount += 3;
     world.entities[0].schedule = [{ time: '00:00', locationId: 'loc_c', activity: 'foraging' }];
     context.syncNPCSchedules(world, sess);
     assert(sess.engineEvents.some(e => e.includes('Ada') && e.includes('leaving')),
@@ -469,9 +424,9 @@ test('schedule arrivals and departures across the player scene are narrated', ()
 
 test('turns freeze scheduled presence before simulation and never resync after prose', () => {
     const turnSource = functionSource('executeWorldTurn');
-    const freezeIndex = turnSource.indexOf('syncNPCSchedules(world, sess);',
+    const freezeIndex = turnSource.indexOf('syncNPCSchedules(world, sess, turnNpcPriority);',
         turnSource.indexOf('// Freeze scheduled presence'));
-    const tickIndex = turnSource.indexOf('runLivingWorldTick(world, sess);');
+    const tickIndex = turnSource.indexOf('runLivingWorldTick(world, sess, turnNpcPriority);');
     assert(freezeIndex >= 0 && freezeIndex < tickIndex,
         'living-world witnesses were computed before the scheduled cast was frozen');
     const postNarrative = turnSource.slice(turnSource.indexOf('// Successful turn: Increment'),
@@ -568,8 +523,8 @@ test('normalization repairs hostile and malformed state', () => {
     assert.equal(sess.factions[0].influence, 0);
     assert.equal(sess.factions[0].goalProgress, 0);
     assert.equal(sess.factions[0].status, 'active');
-    assert.equal(sess.locationStates.loc_a.danger, 100);
-    assert.equal(sess.locationStates.loc_a.prosperity, 0);
+    assert(!Object.hasOwn(sess.locationStates.loc_a, 'danger'));
+    assert(!Object.hasOwn(sess.locationStates.loc_a, 'prosperity'));
     assert.equal(sess.locationStates.loc_a.conditions[0].label, 'plain string');
     assert.equal(sess.npcRelationships['a|b'].score, 100);
     assert(Array.isArray(sess.worldNews));
@@ -767,9 +722,7 @@ test('the DM prompt exposes state without leaking it as public knowledge', () =>
 // Build a world where npc_1 acts alone far away and npc_2 can act as a courier.
 function makeDiscoveryWorld() {
     const world = makeWorld();
-    world.entities[0].goal = 'dig where nobody watches';
-    world.entities[0].goalAutonomy = 'high';
-    world.entities[0].goalSteps = ['broke the old seal open', 'carried something heavy uphill'];
+    giveNpcPickupAgenda(world, ['collected a sample in the woods']);
     return world;
 }
 
@@ -980,72 +933,27 @@ test('drift skips the player\'s own room and the relationships module gate', () 
         'drift ran with the relationships module disabled');
 });
 
-test('a resolved agenda regenerates from the pool after a rest, exactly once each', () => {
+test('a resolved agenda selects a follow-up without inventing its outcome', () => {
     setModules();
     const world = makeWorld();
-    world.entities[0].goal = 'first errand';
-    world.entities[0].goalAutonomy = 'high';
-    world.entities[0].goalSteps = ['did the first thing'];
-    world.entities[0].goalPool = [
-        { goal: 'second errand', steps: ['began the second thing', 'finished the second thing'] }
-    ];
+    const npc = giveNpcPickupAgenda(world, ['collected a sample']);
+    npc.goalPool = [{ goal: 'Document the findings', steps: ['noted the sample in the log'] }];
     const sess = makeSession(world);
-    sess.entityStates.npc_1.location = 'loc_c';
-    context.normalizeLivingWorldState(world, sess);
-
-    let turn = 1;
-    for (; turn <= 200 && sess.entityStates.npc_1.goalStatus !== 'completed'; turn++) tickTurn(world, sess, turn);
-    assert.equal(sess.entityStates.npc_1.goal, 'first errand');
-    const resolvedTurn = sess.entityStates.npc_1.goalResolvedTurn;
-    assert(resolvedTurn >= 1, 'completion did not record when it happened');
-
-    // The rest: no new goal inside the cooldown window.
-    for (; turn < resolvedTurn + 8; turn++) tickTurn(world, sess, turn);
-    assert.equal(sess.entityStates.npc_1.goal, 'first errand', 'regeneration skipped the rest period');
-
-    for (; turn <= resolvedTurn + 220 && sess.entityStates.npc_1.goal === 'first errand'; turn++) {
-        tickTurn(world, sess, turn);
-    }
-    const es = sess.entityStates.npc_1;
-    assert.equal(es.goal, 'second errand', 'the pool goal was never adopted');
-    assert.equal(es.goalStatus, 'active');
-    assert.equal(es.goalProgress, 0);
-    assert.deepEqual(es.goalSteps, ['began the second thing', 'finished the second thing']);
-    assert.equal(es.goalStepReported, -1, 'beat reporting was not reset for the new agenda');
-    assert(es.goalHistory.includes('first errand'), 'the finished goal was not remembered');
-    assert(sess.worldNews.some(n => n.text.includes('set their mind to something new: second errand')),
-        'adopting a new agenda left no trace');
-
-    // Run the second agenda to completion; the pool is now exhausted.
-    for (; turn <= 600 && es.goalStatus !== 'completed'; turn++) tickTurn(world, sess, turn);
-    assert.equal(es.goalStatus, 'completed', 'the regenerated agenda never completed');
-    for (let extra = turn; extra <= turn + 60; extra++) tickTurn(world, sess, extra);
-    assert.equal(es.goal, 'second errand', 'an exhausted pool kept regenerating');
+    sess.entityStates[npc.id].location = 'loc_c';
+    tickTurn(world, sess, 1);
+    assert.equal(sess.entityStates[npc.id].goalStatus, 'completed');
+    for (let turn = 2; turn <= 30; turn++) tickTurn(world, sess, turn);
+    assert.equal(sess.entityStates[npc.id].goal, 'Document the findings');
+    assert.equal(sess.entityStates[npc.id].goalProgress, 0);
+    assert.equal(sess.entityStates[npc.id].goalStates[npc.goal].goalStatus, 'completed');
+    assert(!sess.worldNews.some(entry => entry.text.includes('noted the sample')));
 });
 
-test('an NPC with no pool stays resolved instead of thrashing', () => {
-    setModules();
-    const world = makeWorld();
-    world.entities[0].goal = 'one and done';
-    world.entities[0].goalAutonomy = 'high';
-    const sess = makeSession(world);
-    sess.entityStates.npc_1.location = 'loc_c';
-    context.normalizeLivingWorldState(world, sess);
-    let turn = 1;
-    for (; turn <= 200 && sess.entityStates.npc_1.goalStatus !== 'completed'; turn++) tickTurn(world, sess, turn);
-    for (let extra = turn; extra <= turn + 40; extra++) tickTurn(world, sess, extra);
-    assert.equal(sess.entityStates.npc_1.goal, 'one and done');
-    assert.equal(sess.entityStates.npc_1.goalStatus, 'completed');
-});
-
-test('the shipped campaign gives every goal-bearing NPC a follow-up agenda', () => {
-    const campaign = app.slice(app.indexOf('const STARTER_WORLDS'), app.indexOf('\n];', app.indexOf('const STARTER_WORLDS')));
-    const withGoals = [...campaign.matchAll(/id: '(ent_\w+)'[^\n]*?goal: '/g)].map(m => m[1]);
-    withGoals.forEach(id => {
-        const line = campaign.slice(campaign.indexOf(`id: '${id}'`));
-        const seg = line.slice(0, line.indexOf('\n'));
-        assert(/goalPool: \[/.test(seg), `${id} has no follow-up agenda; their life ends with goal one`);
-    });
+test('the Aldenmere starter retains its authored goals, beats, and follow-ups', () => {
+    const { createAldenmereWorld } = require('../worlds/bundled/aldenmere');
+    const goalBearers = createAldenmereWorld().entities.filter(entity => entity.type === 'npc' && entity.goal);
+    assert(goalBearers.length >= 6);
+    assert(goalBearers.every(entity => entity.goalSteps?.length >= 3 && entity.goalPool?.length > 0));
 });
 
 // ------------------------------------------------- faction causation
@@ -1272,122 +1180,22 @@ function placeSession(world, locState = {}) {
     return sess;
 }
 
-test('a harmful condition makes a place dangerous and poorer over time', () => {
+test('authored location conditions persist and market prices retain their configured value', () => {
     setModules();
     const world = makeWorld();
-    const sess = placeSession(world, { conditions: [{ id: 'c1', label: 'Plague' }] });
-    context.normalizeLivingWorldState(world, sess);
-    for (let turn = 1; turn <= 150; turn++) tickTurn(world, sess, turn);
-    const place = sess.locationStates.loc_a;
-    assert(place.danger > 10, `plague did not raise danger (got ${place.danger})`);
-    assert(place.prosperity < 50, `plague did not depress prosperity (got ${place.prosperity})`);
+    const sess = placeSession(world, { conditions: [{ id: 'c1', label: 'Curfew' }],
+        danger: 90, prosperity: 5 });
+    sess.economy = { currency: 'coin', markets: { loc_a: {
+        rope: { item: 'Rope', price: 10, quantity: 1, maxQuantity: 4, regenPerTurn: 1 }
+    } } };
+    for (let turn = 1; turn <= 6; turn++) tickTurn(world, sess, turn);
+    assert.equal(sess.locationStates.loc_a.conditions[0].label, 'Curfew');
+    assert(!Object.hasOwn(sess.locationStates.loc_a, 'danger'));
+    assert.equal(sess.economy.markets.loc_a.rope.price, 10);
+    assert.equal(sess.economy.markets.loc_a.rope.quantity, 4);
 });
 
-test('a calming condition is not treated as trouble', () => {
-    setModules();
-    const world = makeWorld();
-    const sess = placeSession(world, { conditions: [{ id: 'c1', label: 'Harvest festival' }] });
-    context.normalizeLivingWorldState(world, sess);
-    for (let turn = 1; turn <= 150; turn++) tickTurn(world, sess, turn);
-    const place = sess.locationStates.loc_a;
-    assert.equal(place.danger, 0, 'a festival made the town dangerous');
-    assert(place.prosperity > 50, `a festival did not improve prosperity (got ${place.prosperity})`);
-});
-
-test('danger eases back to calm once the cause is gone — the world does not only ratchet', () => {
-    setModules();
-    const world = makeWorld();
-    const sess = placeSession(world, { danger: 90, prosperity: 10 });
-    context.normalizeLivingWorldState(world, sess);
-    for (let turn = 1; turn <= 400; turn++) tickTurn(world, sess, turn);
-    const place = sess.locationStates.loc_a;
-    assert(place.danger < 10, `danger never receded (stuck at ${place.danger})`);
-    assert(place.prosperity > 40, `prosperity never recovered (stuck at ${place.prosperity})`);
-});
-
-test('contested ground is dangerous ground', () => {
-    setModules();
-    const world = makeWorld();
-    const sess = placeSession(world);
-    sess.factions = [
-        { id: 'f1', name: 'Crown', territory: ['loc_a'], influence: 50 },
-        { id: 'f2', name: 'Ledger', territory: ['loc_a'], influence: 50 }
-    ];
-    context.normalizeLivingWorldState(world, sess);
-    for (let turn = 1; turn <= 150; turn++) tickTurn(world, sess, turn);
-    assert(sess.locationStates.loc_a.danger > 5,
-        `two factions claiming the same ground left it calm (${sess.locationStates.loc_a.danger})`);
-});
-
-test('firm single control settles a place; a collapsing holder does not', () => {
-    setModules();
-    const world = makeWorld();
-    const strong = placeSession(world, { danger: 40, controlFactionId: 'f1' });
-    strong.factions = [{ id: 'f1', name: 'Crown', territory: ['loc_a'], influence: 90, status: 'active' }];
-    context.normalizeLivingWorldState(world, strong);
-    for (let turn = 1; turn <= 200; turn++) tickTurn(world, strong, turn);
-
-    const weak = placeSession(world, { danger: 40, controlFactionId: 'f1' });
-    weak.factions = [{ id: 'f1', name: 'Crown', territory: ['loc_a'], influence: 20, status: 'weakened' }];
-    context.normalizeLivingWorldState(world, weak);
-    for (let turn = 1; turn <= 200; turn++) tickTurn(world, weak, turn);
-
-    assert(strong.locationStates.loc_a.danger < weak.locationStates.loc_a.danger,
-        `firm control (${strong.locationStates.loc_a.danger}) should be safer than a weakened holder (${weak.locationStates.loc_a.danger})`);
-});
-
-test('a turning tide is announced, and only to those who can see it', () => {
-    setModules();
-    const world = makeWorld();
-    const sess = placeSession(world, { conditions: [{ id: 'c1', label: 'Siege' }] });
-    sess.playerLocation = 'loc_c';
-    sess.entityStates.npc_1.location = 'loc_a';   // present to witness it
-    sess.entityStates.npc_2.location = 'loc_b';
-    context.normalizeLivingWorldState(world, sess);
-    for (let turn = 1; turn <= 200; turn++) tickTurn(world, sess, turn);
-    const notices = sess.worldNews.filter(n => n.text.includes('Town Square'));
-    assert(notices.length > 0, 'a place changed character with no word of it');
-    assert(notices.some(n => n.text.includes('dangerous')), 'the siege never registered as danger');
-    assert(notices.every(n => (n.knownBy || []).includes('npc_1')),
-        'the person standing there did not notice');
-    assert(notices.every(n => !(n.knownBy || []).includes('npc_2')),
-        'someone elsewhere somehow knew');
-});
-
-test('prices rise with danger and scarcity, and stay anchored to their base', () => {
-    setModules();
-    const world = makeWorld();
-    const sess = placeSession(world, { danger: 90, prosperity: 5, conditions: [{ id: 'c1', label: 'Siege' }] });
-    sess.economy = { currency: 'coin', markets: {
-        loc_a: { bread: { item: 'bread', quantity: 0, price: 10, regenPerTurn: 0, maxQuantity: 20 } }
-    } };
-    context.normalizeLivingWorldState(world, sess);
-    assert.equal(sess.economy.markets.loc_a.bread.basePrice, 10, 'the base rate was not captured');
-    for (let turn = 1; turn <= 300; turn++) tickTurn(world, sess, turn);
-    const bread = sess.economy.markets.loc_a.bread;
-    assert(bread.price > 10, `bread did not get dearer under siege (${bread.price})`);
-    assert(bread.price <= 20, `price drift escaped its ceiling (${bread.price})`);
-    assert.equal(bread.basePrice, 10, 'the anchor drifted with the price');
-});
-
-test('a thriving town undercuts a failing one for the same good', () => {
-    setModules();
-    const world = makeWorld();
-    const build = state => {
-        const sess = placeSession(world, state);
-        sess.economy = { currency: 'coin', markets: {
-            loc_a: { rope: { item: 'rope', quantity: 5, price: 20, regenPerTurn: 0, maxQuantity: 10 } }
-        } };
-        context.normalizeLivingWorldState(world, sess);
-        for (let turn = 1; turn <= 300; turn++) tickTurn(world, sess, turn);
-        return sess.economy.markets.loc_a.rope.price;
-    };
-    const rich = build({ danger: 0, prosperity: 95 });
-    const ruined = build({ danger: 85, prosperity: 5, conditions: [{ id: 'c1', label: 'Famine' }] });
-    assert(rich < ruined, `a thriving town (${rich}) should not be dearer than a ruined one (${ruined})`);
-});
-
-test('place drift is deterministic and skipped on a clock catch-up', () => {
+test('persistent location state stays deterministic across replay and clock catch-up', () => {
     setModules();
     const build = () => {
         const world = makeWorld();
@@ -1557,7 +1365,7 @@ test('a standing the DM declares is mutual, as it is everywhere else', () => {
     // both sides; the tool call was the odd one out.
     const handler = functionSource('processStructuredActions');
     const block = handler.slice(handler.indexOf('Array.isArray(update.relations)'));
-    assert(/adjustFactionRelation\(sess, faction, target/.test(block.slice(0, 900)),
+    assert(/adjustFactionRelation\(sess, faction, target/.test(block.slice(0, 1800)),
         'a declared standing is still written to only one side');
 
     // And the helper it now uses really is symmetric.

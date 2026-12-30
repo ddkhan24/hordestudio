@@ -280,9 +280,12 @@ function planWorldTimelineRollback(sess, messageId) {
     if (!Array.isArray(history)) throw new Error('Timeline history is unavailable.');
     const selected = history.findIndex(message => String(message?.id) === String(messageId));
     if (selected < 0 || !messageId) throw new Error('The selected message is no longer in this timeline.');
-    const previousReply = history.slice(0, selected).findLastIndex(message => message?.role === 'dm');
+    // Direct actions are already part of the next narration checkpoint. Keep
+    // their transcript entries when rewinding that following narration.
+    const boundary = message => message?.role === 'dm' || (message?.role === 'system' && message.roomAction);
+    const previousReply = history.slice(0, selected).findLastIndex(boundary);
     const start = previousReply + 1;
-    const replyIndex = history.findIndex((message, index) => index >= selected && message?.role === 'dm');
+    const replyIndex = history.findIndex((message, index) => index >= selected && boundary(message));
     if (replyIndex < 0) throw new Error('This turn has no completed reply or rewind checkpoint.');
     const reply = history[replyIndex];
     if (!reply?.turnSnapshot) throw new Error('This turn has no rewind checkpoint.');

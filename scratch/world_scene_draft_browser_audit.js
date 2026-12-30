@@ -255,10 +255,12 @@ const root = path.resolve(__dirname, '..');
             assert.match(result.transport.recovered.text,/doorway remains clear/);}
         const closeSettings = page.getByRole('button', { name: 'Close settings', exact: true });
         if (await closeSettings.isVisible()) await closeSettings.click();
-        const inspector = page.locator('.world-turn-changes').first();
+        const inspector = page.locator('.world-turn-changes').filter({ hasText: 'Deadline' }).first();
         assert(await inspector.count(), 'committed changes must be inspectable');
         await inspector.locator('summary').click();
-        assert.match(await inspector.innerText(), /Denton|Reserve files/);
+        assert.match(await inspector.innerText(), /files are due by 5 PM today/);
+        assert.doesNotMatch(await inspector.innerText(), /Denton|Reserve files/, 'Private notes stay out of the player summary');
+        assert(await page.locator('.world-turn-changes').filter({ hasText: 'wait eight hours' }).count());
         const correctionCheck = await page.evaluate(async () => {
             const world = state.worlds.find(w => w.id === state.activeWorldId), sess = getCurrentWorldSession();
             const before = sess.playerLocation, version = sess.worldStateVersion;
@@ -274,6 +276,7 @@ const root = path.resolve(__dirname, '..');
         assert.equal(correctionCheck.version, correctionCheck.afterVersion);
         assert.match(correctionCheck.error, /disk failure/);
         await page.setViewportSize({width:390,height:844});
+        await page.locator('#world-more-btn').click();
         await page.locator('#world-timeline-btn').click();
         await page.locator('#world-correct-state-btn').click();
         const dialogBounds=await page.locator('#world-state-correction').boundingBox();

@@ -26,9 +26,33 @@ Put HTTP dispatch in `BridgeHandler` in `horde_mcp_bridge.py`, and put substanti
 
 Browser World definitions live in `worlds/bundled/` (with the existing root `policy-panic-world.js`); add a new script to `index.html` before World Editor/Runtime registration and keep media under the appropriate `assets/` path. Treat prompts, descriptions, dialogue, and narrative strings as content. VH2 geography packs use `world-packs/catalog.json` and pack JSON files; `virtual_humans/backend/vh2_world_packs.py` handles installed packs. Bundled human assets use `assets/bundled/` and the `bundled-humans.js`/`human-package.js` path. Confirm the new path survives portable staging.
 
+`assets/worlds/bundled-content.js` applies versioned updates to starter definitions when they are added or loaded. Revision 1 repairs geography and opening schedules. Revision 2 adds local objects, NPC goal actions and witnessed cues to the original five Worlds. Preserve existing objects, edited goals and perception settings when updating a definition. Session state, including object placement and completed goals, belongs to the timeline. Run `node scratch/bundled_world_content_audit.js` and the Worlds browser gate after updating bundled content.
+
+## World simulation and narration
+
+Evennia models exits as links between rooms and supports locks on traversal. Inform distinguishes objects placed on supporters from objects put inside containers. TextWorld records facts about rooms, doors and entities that actions can inspect and change. Talemate uses world state to give language-model narration continuity. [Evennia exits](https://www.evennia.com/docs/5.x/Components/Exits.html) · [Inform standard rules](https://ganelson.github.io/inform/standard_rules/pwm.html) · [TextWorld world generator](https://github.com/microsoft/TextWorld/blob/main/textworld/generator/world.py) · [Talemate](https://github.com/vegu-ai/talemate)
+
+In Horde Studio, the map defines traversable exits. The timeline stores actor locations, item placement, door state, time and event receipts. Player controls can resolve directly through the engine. For freeform turns, Linked Actions turns the model’s interpretation into typed proposals. The engine checks the route, access, inventory or other prerequisites before committing any changes. The narrator receives the resolved outcomes and witnessed scene facts. Failed proposals can still leave room for dialogue or an observation of the last confirmed scene.
+
+Cedar Station is the bundled walkthrough for stair travel, doors, schedules, keys, fixtures and save/reload. Run `node scratch/cedar_station_browser_audit.js` along with the Worlds browser gate when changing the interaction pipeline.
+
+Linnet Reach exercises concurrent NPC plans, physical evidence handoffs, perception and an irreversible choice. Its `actionRules.unified` setting resolves button and matching typed actions through the same pipeline. Interactable transitions can supply an `actionLabel`, a `resultText`, a `requiredItem` and `explicitChoice: true` to require the player's direct action. A starting quest with an `interactable_state` objective tracks an object ID and accepts one or more declared states separated by `|`. Run `node scratch/linnet_reach_browser_audit.js` to cover both endings, provider failure, local files and timeline reload.
+
+The [Linnet Reach playtest](LINNET_REACH_PLAYTEST.md) covers the two endings, NPC deliveries, dialogue and player knowledge. It includes offline checks and optional paid OpenRouter runs.
+
+## Offline NPC checks
+
+Run `node scripts/check-engine.js` for the engine and `node scripts/check-worlds-browser.js` with Playwright and Chromium installed for the browser. Both runners include tests adapted from [Frief84’s fork at c76006e](https://github.com/Frief84/hordestudio/tree/c76006e3524612b3d8b20e7d4c6122aac03cc16b). The scripts in `worlds/tests/` cover rollback, travel, needs, health, motivation and debugging. The `scratch/world_npc_*.js` checks cover arrivals, knowledge, reactions, scheduled activity and goal execution.
+
+The arrival fixture is synthetic. Check the public arrival frame for visible activity and the Director view for private travel. A legacy map without awareness rules keeps its existing routes. An explicit unknown location stays unknown until discovery, even if a routine refers to it.
+
+Browser screenshots go to temporary directories by default. Set `HORDE_TEST_ARTIFACT_DIR` to retain them in one folder. The Virtual Human UX runner uses its `--output` folder. Keep these images outside the source tree.
+
 ## Portable package and checks
 
 `scripts/build-portable.sh` copies explicit root files, stages the `TREES` in `scripts/portable-package.py`, includes pinned Node runtimes, then invokes portable verifiers. Update the explicit root list or tree list when adding a runtime path; check bridge static serving for separately routed files. Keep private state and symlinks out of archives. Use the existing focused check for the touched domain; release workflows in `.github/workflows/` run broader browser, VH2, and package checks. Do not treat historical migration inventories as release gates.
+
+The ZIP uses `scripts/portable/README.md` as the offline getting-started page. Keep its links and the screenshots referenced from `docs/user/` inside the staged app. The portable verifier checks these files after extraction.
 
 ## Conventions and commits
 

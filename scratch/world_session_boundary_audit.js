@@ -1,7 +1,7 @@
 /** Explicit timeline preparation and pure session lookup regressions. */
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { app, buildContext } = require('./app_source.js');
+const { buildContext, functionSource } = require('./app_source.js');
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
@@ -64,14 +64,31 @@ test('legacy flat-world data migrates only at explicit preparation', () => {
     const state = {
         activeWorldId: 'w', worlds: [{ id: 'w', startLocationId: 'start', hudConfig: { stats: [] },
             locations: [{ id: 'start', name: 'Start', exits: [] }], entities: [] }],
-        worldInstances: { w: { history: [{ role: 'user', text: 'Saved' }], playerLocation: 'Start' } }
+        worldInstances: { w: { history: [{ role: 'user', text: 'Saved' }], playerLocation: 'Start',
+            scheduledEvents: [{ id: 'old_event', status: 'triggered' }] } }
     };
     const context = contextFor(state);
     assert.equal(context.getCurrentWorldSession(), null);
     const session = context.prepareCurrentWorldSession();
     assert.equal(session.history[0].text, 'Saved');
     assert.equal(session.playerLocation, 'start');
+    assert.equal(session.scheduledEvents[0].id, 'old_event');
+    assert.equal(state.worldInstances.w.scheduledEvents, undefined);
     assert.equal(state.worldInstances.w.sessions.length, 1);
+});
+
+test('the first timeline owns a copy of authored timed events', () => {
+    const authored = [{ id: 'deadline', dueMinute: 540 }];
+    const state = {
+        activeWorldId: 'w', worlds: [{ id: 'w', startLocationId: 'start', hudConfig: { stats: [] },
+            locations: [{ id: 'start', name: 'Start', exits: [] }], entities: [], scheduledEvents: authored }],
+        worldInstances: { w: { sessions: [] } }
+    };
+    const context = contextFor(state);
+    const session = context.prepareCurrentWorldSession();
+    assert.equal(session.scheduledEvents[0].id, 'deadline');
+    session.scheduledEvents[0].status = 'triggered';
+    assert.equal(authored[0].status, undefined);
 });
 
 test('chosen starting life keeps its own opening location', () => {
@@ -84,13 +101,17 @@ test('chosen starting life keeps its own opening location', () => {
     const context = contextFor(state);
     context.prepareCurrentWorldSession();
     assert.equal(session.playerLocation, 'home');
-    assert.doesNotMatch(app.slice(app.indexOf('function renderWorldPlayState()'), app.indexOf('// 1. Core Header', app.indexOf('function renderWorldPlayState()'))),
-        /sess\.playerLocation\s*=/, 'rendering cannot reset an authored opening location');
+    const render = functionSource('renderWorldPlayState');
+    assert.match(render, /worldPlayReadProjection\(sourceWorld, sourceSess\)/);
+    assert.doesNotMatch(render, /(?:sess|sourceSess)\.playerLocation\s*=(?!=)/,
+        'rendering cannot reset an authored opening location');
 });
 
 test('entry and timeline switches explicitly prepare before rendering', () => {
-    assert.match(app, /function enterWorld\(worldId\)[\s\S]*?const sess = prepareCurrentWorldSession\(\)/);
-    assert.match(app, /document\.getElementById\('world-session-select'\)\.onchange[\s\S]*?activeSessionId = e\.target\.value;\s*prepareCurrentWorldSession\(\)/);
+    assert.match(functionSource('enterWorld'),
+        /state\.activeWorldId = worldId;[\s\S]*?const sess = prepareCurrentWorldSession\(\)[\s\S]*?renderWorldPlayState\(\)/);
+    assert.match(functionSource('setupWorldPlayLogic'),
+        /document\.getElementById\('world-session-select'\)\.onchange[\s\S]*?activeSessionId = e\.target\.value;\s*prepareCurrentWorldSession\(\)[\s\S]*?renderWorldPlayState\(\)/);
 });
 
 let passed = 0;

@@ -312,7 +312,39 @@ function latencySummary(history) {
     });
 }
 
+// Only override defaults for known OpenRouter routes. Hidden tokens count
+// against max_tokens, including on JSON requests with no visible prose.
+function isAion2(provider, model) {
+    return provider === 'openrouter' && /^aion-labs\/aion-2\.0(?::|$)/i.test(model);
+}
+// Aion can spend the entire response allowance on reasoning. Retry only
+// a truncated interpretation, once, using the original input and IDs. No
+// partial text or state from the first completion is carried into the retry.
+function compactIntentRetry(body, provider, data) {
+    if (!isAion2(provider, body.model) || data?.choices?.[0]?.finish_reason !== 'length'
+        || data.choices[0].message?.refusal || !body.messages?.length) return null;
+    const request = body.messages.at(-1);
+    if (request.role !== 'user') return null;
+    return { ...body, messages: [{ role: 'system', content:
+        'Interpret the player message as one JSON object {"protocol":"resolved_intent_v1","steps":[{"kind":"observation","source_quote":"exact input"}]}. Use the schema. Cover all input in order with exact, non-overlapping source quotes. Choose canonical IDs from the supplied references. Keep reading and questions about what the player can see together as observation. Holding an already carried item to read it is observation. Use question with target_ids and utterance for addressed questions. Use travel with destination_id for movement, interaction with target_id and operation for doors, transfer with item_id and operation for items. Omit optional fields unless needed. No prose. Do not decide whether the action succeeds.' }, request] };
+}
+
+function worldRequestSettings(body, { provider, kind, reasoning, contextLimit, outputLimit, worldLimit }) {
+    if (provider !== 'openrouter' || body.reasoning || body.reasoning_effort) return body;
+    const compact = /^(?:resolvedIntent(?:Repair)?|objectResolution(?:Repair)?|receiptRepair|dialogueFallback|dialogueReply)$/.test(kind);
+    if (!compact && reasoning) return body;
+    if (isAion2(provider, body.model)) {
+        const room = contextLimit - Math.ceil(JSON.stringify(body).length / 3.2) - 1000;
+        const extra = Math.min(room, outputLimit, Number(worldLimit) || 4096, 4096);
+        return { ...body, reasoning: { effort: 'minimal' },
+            ...(body.max_tokens > 0 ? { max_tokens: Math.max(body.max_tokens, extra) } : {}) };
+    }
+    if (!/^deepseek\/deepseek-v4-flash(?:[-:]|$)/i.test(body.model)) return body;
+    return { ...body, reasoning: { effort: 'none' } };
+}
+
 root.HordeWorldModelClient = {
+    worldRequestSettings, isAion2, compactIntentRetry,
     prepareLocalModel,
     failureOutcome, responseError,
     latencySummary,

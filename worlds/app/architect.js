@@ -802,7 +802,7 @@ async function worldArchitectJSON(world, model, messages, maxTokens = 8000, expe
 }
 
 function worldArchitectSyncBasics(world) {
-    const fields = [['w-studio-name', 'name'], ['w-studio-desc', 'description'], ['w-studio-dm-prompt', 'dmPrompt'], ['w-studio-intro', 'intro'], ['w-studio-note', 'authorNote']];
+    const fields = [['w-studio-name', 'name'], ['w-studio-desc', 'description'], ['w-studio-dm-prompt', 'dmPrompt'], ['w-studio-intro', 'intro'], ['w-studio-note', 'authorNote'], ['w-narration-style', 'narrationStyle']];
     fields.forEach(([id, key]) => { const input = document.getElementById(id); if (input) world[key] = input.value; });
 }
 

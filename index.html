@@ -458,9 +458,9 @@
                         <div class="session-selector-wrap">
                             <select id="session-select" class="tool-select"></select>
                             <select id="new-session-continuity-mode" class="tool-select" title="How the next session should use long-term story memory" aria-label="New session continuity">
-                                <option value="continue">Continue memory</option>
-                                <option value="fork">Fork memory</option>
                                 <option value="fresh">Fresh memory</option>
+                                <option value="fork">Copy memory from this chat</option>
+                                <option value="continue">Share memory with this chat</option>
                             </select>
                             <button class="tool-btn" id="new-session-btn" title="New Session">➕ New</button>
                             <button class="tool-btn" id="rename-session-btn" title="Rename Session">✏️ Rename</button>
@@ -475,7 +475,7 @@
                         <button class="tool-btn" id="reroll-chat-btn" title="Reroll last AI response">🔄 Reroll</button>
                         <button class="tool-btn hidden" id="toggle-chat-hud-btn" title="Show or hide chat status">◫ HUD</button>
                         <button class="tool-btn" id="download-chat-btn" title="Download Transcript">💾 Save</button>
-                        <button class="tool-btn tool-btn-danger" id="clear-history-btn" title="Clear conversation">🗑️ Clear</button>
+                        <button class="tool-btn tool-btn-danger" id="clear-history-btn" title="Delete this chat">🗑️ Delete Chat</button>
                         <button class="tool-btn" id="open-in-studio-btn" title="Open character in Studio">⚙️ Studio</button>
                     </div>
                 </header>
@@ -553,7 +553,7 @@
                             <!-- Row 1: Primary Controls & Context -->
                             <div class="world-toolbar-row world-toolbar-primary">
                                 <div class="session-selector-wrap">
-                                    <select id="world-session-select" class="tool-select"></select>
+                                    <select id="world-session-select" aria-label="Active timeline" class="tool-select"></select>
                                     <div class="world-timeline-menu">
                                         <button class="tool-btn world-timeline-btn" id="world-timeline-btn" type="button" aria-expanded="false" aria-controls="world-timeline-actions">Timeline ▾</button>
                                         <div class="world-timeline-actions" id="world-timeline-actions">
@@ -613,6 +613,7 @@
                     <section class="world-mobile-context" aria-label="Current place and exits">
                         <div class="world-mobile-context-heading">
                             <div><span>Current place</span><strong id="world-mobile-loc-name">Unknown Realm</strong></div>
+                            <time id="world-mobile-clock" hidden></time>
                             <span id="world-mobile-exit-count">Exits</span>
                         </div>
                         <div id="world-mobile-exits-list" class="world-mobile-exits" aria-label="Travel routes"></div>
@@ -636,6 +637,11 @@
                         <span style="font-size:0.8rem; color:var(--text-3); font-style:italic;" id="world-dm-typing-label">DM is writing...</span>
                     </div>
                     <div class="input-wrap">
+                        <div id="world-room-quick-actions" class="world-room-quick-actions"></div>
+                        <div class="world-action-notice">
+                            <p id="world-room-action-feedback" role="status" aria-live="polite"></p>
+                            <button type="button" aria-label="Dismiss action result" class="tool-btn" id="world-action-dismiss">✕</button>
+                        </div>
                         <div id="world-turn-error" class="world-turn-error hidden" role="alert" aria-live="assertive">
                             <span id="world-turn-error-text"></span>
                             <button id="world-turn-error-debug" type="button" class="tool-btn" hidden>Versuch · Debug</button>
@@ -713,6 +719,11 @@
                         <div id="world-inventory-list" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;"></div>
                         <div id="world-present-list" style="display:flex; flex-direction:column; gap:6px;"></div>
                     </section>
+                    <section class="world-status-section" id="world-room-objects" data-world-panel="now" hidden>
+                        <h3>Room actions</h3>
+                        <div id="world-room-object-list"></div>
+                    </section>
+
 
                     <section class="world-status-section" id="hud-section-quests" data-world-panel="threads">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -842,15 +853,16 @@
             </div>
         </div>
 
-        <div id="map-modal" class="modal-bg hidden">
+        <div id="map-modal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="world-player-map-title">
             <div class="modal modal-xl world-map-modal">
                 <div class="modal-hd">
-                    <h2>World Map Visualization</h2>
+                    <h2 id="world-player-map-title">Known places</h2>
                     <button class="tool-btn" id="close-map-modal" type="button" aria-label="Close map">✕</button>
                 </div>
                 <div id="map-container" class="world-map-container">
                     <!-- Semantic world map is rendered here -->
                 </div>
+                <div id="world-map-route-preview" class="world-map-route-preview" aria-live="polite"></div>
             </div>
         </div>
 
@@ -858,32 +870,43 @@
         <section id="world-studio-view" class="view hidden">
             <div class="studio-wrap">
                 <div class="studio-nav">
+                    <select id="world-studio-section" class="form-select" aria-label="World Studio section"></select>
                     <div class="studio-tabs">
+                        <span class="world-studio-group">Start</span>
                         <button class="world-studio-tab active" data-tab="w-overview">Overview</button>
                         <button class="world-studio-tab" data-tab="w-basics">Basics</button>
                         <button class="world-studio-tab" data-tab="w-visuals">Visuals</button>
+                        <span class="world-studio-group">Places and people</span>
                         <button class="world-studio-tab" data-tab="w-locations">Locations</button>
                         <button class="world-studio-tab" data-tab="w-entities">People</button>
                         <button class="world-studio-tab" data-tab="w-items">Items</button>
                         <button class="world-studio-tab" data-tab="w-factions">Factions</button>
+                        <span class="world-studio-group">Story and rules</span>
                         <button class="world-studio-tab" data-tab="w-sandbox">Sandbox</button>
                         <button class="world-studio-tab" data-tab="w-lore">World Lore</button>
                         <button class="world-studio-tab" data-tab="w-note">Author's Note</button>
                         <button class="world-studio-tab" data-tab="w-ai">AI Config</button>
                         <button class="world-studio-tab" data-tab="w-hud">Systems, Stats &amp; Quests</button>
+                        <span class="world-studio-group">Creation tools</span>
                         <button class="world-studio-tab" data-tab="w-visual-map">World Architect</button>
                         <button class="world-studio-tab" data-tab="w-architect-agent" style="color:var(--accent); font-weight:700;">✦ Architect Agent</button>
                         <button class="world-studio-tab" data-tab="w-builder" style="color:var(--accent); font-weight:700;">✨ AI Builder</button>
                     </div>
                     <div class="studio-nav-actions">
-                        <button id="save-world-btn" class="btn btn-success btn-full">Save World</button>
-                        <button id="save-play-world-btn" class="btn btn-primary btn-full">Save &amp; Enter World</button>
-                        <button id="open-scheduler-btn" class="btn btn-ghost btn-full" style="color:var(--accent);">🕒 NPC Schedules</button>
-                        <button id="run-world-audit-btn" class="btn btn-ghost btn-full" style="color:var(--red);">🔍 World Audit</button>
-                        <button id="export-world-btn" class="btn btn-ghost btn-full" title="Exports the world template and media, not played timelines">Export world template</button>
-                        <button id="export-world-campaign-btn" class="btn btn-ghost btn-full" title="Download a verified portable ZIP with this world, every played timeline, and its media">Export playable campaign</button>
-                        <button id="close-world-studio-btn" class="btn btn-ghost btn-full">Exit Studio</button>
-                        <button id="delete-world-btn" class="btn btn-danger btn-full">Delete World</button>
+                        <button id="save-world-btn" class="btn btn-success btn-full">Save<span> World</span></button>
+                        <button type="button" id="playtest-world-btn" class="btn btn-ghost btn-full" title="Try this draft on a temporary timeline. Exit to return without saving.">Playtest<span> draft</span></button>
+                        <button id="save-play-world-btn" class="btn btn-primary btn-full">Save &amp; Enter<span> World</span></button>
+                        <details id="world-studio-tools">
+                            <summary class="btn btn-ghost btn-full">Tools<span> &amp; export</span> ▾</summary>
+                            <div>
+                                <button id="open-scheduler-btn" class="btn btn-ghost btn-full">NPC Schedules</button>
+                                <button id="run-world-audit-btn" class="btn btn-ghost btn-full">World Audit</button>
+                                <button id="export-world-btn" class="btn btn-ghost btn-full" title="Exports the template and media without played timelines">Export world template</button>
+                                <button id="export-world-campaign-btn" class="btn btn-ghost btn-full" title="Download a verified portable ZIP with this world, every played timeline, and its media">Export playable campaign</button>
+                                <button id="delete-world-btn" class="btn btn-danger btn-full">Delete World</button>
+                            </div>
+                        </details>
+                        <button id="close-world-studio-btn" class="btn btn-ghost btn-full">Exit<span> Studio</span></button>
                     </div>
                 </div>
 
@@ -1245,6 +1268,13 @@
                                 <p class="form-hint">Compiles a compact, authoritative scene packet instead of resending the whole world. Mechanics still resolve locally; model repairs and semantic-memory calls happen only when their selected policy requires them.</p>
                                 <div class="world-kernel-config-grid">
                                     <div>
+                                        <label class="form-label" for="w-kernel-scene-protocol">Turn mode</label>
+                                        <select id="w-kernel-scene-protocol" class="form-select">
+                                            <option value="scene_draft_v2">Structured Events</option>
+                                            <option value="scene_draft_v3">Linked Actions</option>
+                                        </select>
+                                    </div>
+                                    <div>
                                         <label class="form-label">Scene location budget</label>
                                         <input id="w-kernel-location-limit" type="number" class="form-input" min="8" max="80" value="24">
                                         <p class="form-hint">Current, adjacent and explicitly referenced places are always prioritized.</p>
@@ -1440,7 +1470,13 @@
                                         <input type="checkbox" id="w-hud-enable-schedules"> Enable NPC Schedules
                                     </label>
                                     <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
-                                        <input type="checkbox" id="w-time-advances-away"> Zeit läuft weiter wenn nicht im Spiel
+                                        <input type="checkbox" id="w-time-advances-away"> Advance time while away
+                                    </label>
+                                    <label title="Use the same rules for typed commands and room buttons. Freeform roleplay still goes to the DM.">
+                                        <input type="checkbox" id="w-direct-actions"> Resolve exact commands locally
+                                    </label>
+                                    <label>Minutes per item or dialogue action
+                                        <input id="w-action-minutes" type="number" class="form-input" min="0" max="60" step="1" value="1">
                                     </label>
                                 </div>
                             </div>
@@ -1684,9 +1720,12 @@
                                 <option value="es">Español</option>
                             </select>
                             <p class="form-hint">Controls World narration and safe movement replies. Automatic uses the browser language, then English if unavailable.</p>
-                            <label class="form-label">Note Content</label>
-                            <textarea id="w-studio-note" class="form-textarea" rows="10" placeholder="e.g. Narrate with heavy focus on sensory details. Use archaic language. Ensure the player feels constantly watched."></textarea>
-                            <p class="form-hint" style="margin-top:12px;">This note is appended to the DM's instructions every turn, giving it high influence over the current narrative style.</p>
+                            <label class="form-label" for="w-narration-style">Narration style</label>
+                            <textarea id="w-narration-style" class="form-textarea" rows="3" maxlength="480" placeholder="Keep it spare. Let a change in the background noise signal trouble."></textarea>
+                            <p class="form-hint">Set the tone and rhythm for generated scenes and conversation. Keep secrets and future events in the DM notes.</p>
+                            <label class="form-label" for="w-studio-note">DM notes</label>
+                            <textarea id="w-studio-note" class="form-textarea" rows="7" placeholder="Give the DM private guidance about the story, its conflicts and its pacing."></textarea>
+                            <p class="form-hint" style="margin-top:12px;">The DM reads these notes when planning a scene. Short descriptions and individual replies use the narration style above.</p>
                         </div>
                     </div>
 
@@ -3647,6 +3686,19 @@
                                     <div id="cs-image-request-preview" class="vh-image-request-preview">Request: model + prompt</div>
                                 </div>
                                 </div>
+                                <section class="vh-generation-test" aria-labelledby="cs-vh2-photo-settings-title">
+                                    <h3 id="cs-vh2-photo-settings-title">VH2 photo behavior and daily limits</h3>
+                                    <p class="form-hint">Spontaneous photos and direct chat requests have separate allowances that reset at 00:00 UTC. Manual generation uses its own confirmation.</p>
+                                    <label class="form-label">Automatic photographs per day<input id="cs-vh2-photo-daily-limit" class="form-input" type="number" min="1" max="100" value="100"></label>
+                                    <label class="form-label">Requested photographs per day<input id="cs-vh2-explicit-photo-daily-limit" class="form-input" type="number" min="1" max="100" value="100"></label>
+                                    <label class="form-label">Chat photo behavior<select id="cs-vh2-photo-behaviour" class="form-select">
+                                        <option value="natural">Natural</option>
+                                        <option value="request_only">Request only</option>
+                                        <option value="photo_friendly">Photo friendly</option>
+                                    </select></label>
+                                    <p id="cs-vh2-photo-budget-status" class="form-hint" role="status">Load saved allowances in Photos &amp; Voice.</p>
+                                    <button id="cs-vh2-photo-settings-save" class="btn btn-ghost" type="button">Save VH2 photo settings</button>
+                                </section>
                                 <div id="cs-mcp-image-controls" class="vh-mcp-image-controls hidden">
                                     <div class="vh-mcp-tool-head">
                                         <div>
@@ -5004,7 +5056,7 @@
             </div>
         </div>
         <div class="modal-ft" style="display:flex; justify-content:space-between; align-items:center;">
-            <button id="force-archive-now-btn" class="btn btn-ghost" style="color:var(--accent); border-color:var(--accent);">⚡ Force Archive Now</button>
+            <button id="force-archive-now-btn" class="btn btn-ghost" style="color:var(--accent); border-color:var(--accent);">⚡ Archive new messages</button>
             <button id="close-vector-memory-ft-btn" class="btn btn-ghost">Close</button>
         </div>
     </div>
@@ -5473,7 +5525,7 @@
 <script src="labs-embedded.js?v=20260810-pip-conversation-v2"></script>
 <script src="labs-core.js?v=20260822-v161"></script>
 <script src="labs-tasks.js?v=20260822-v161"></script>
-<script src="horde-handbook.js?v=20261010-rag"></script>
+<script src="horde-handbook.js?v=worlds-linnet-1"></script>
 <script src="horde-manual.js?v=20261010"></script>
 <script src="pip-knowledge.js?v=20261010-rag"></script>
 <script src="pip-assistant.js?v=20261010-rag"></script>
@@ -5520,18 +5572,24 @@
     <script src="worlds/npc-goal-actions.js?v=20261030-p43h"></script>
     <script src="worlds/scene-draft.js?v=20261111-generalized-intent"></script>
     <script src="worlds/turn-binding.js?v=20261111-generalized-intent"></script>
-    <script src="worlds/turn-context.js?v=20261020-worlds-context-budget"></script>
+    <script src="worlds/bundled/writing.js"></script>
+    <script src="worlds/narration.js"></script>
+    <script src="worlds/turn-context.js?v=20261229-dialogue"></script>
     <script src="worlds/horde-client.js?v=20261111-communication"></script>
     <script src="worlds/world-time.js?v=20261020-world-time"></script>
+    <script src="worlds/player-view.js"></script>
+    <script src="worlds/encounters.js"></script>
     <script src="worlds/npc-needs.js"></script>
     <script src="worlds/npc-health.js"></script>
-    <script src="worlds/npc-personality.js"></script>
     <script src="worlds/npc-personality.js"></script>
     <script src="worlds/npc-needs-environment.js"></script>
     <script src="worlds/background-sim.js?v=20261020-world-time"></script>
     <script src="worlds/bundled/bellwether-2005.js"></script>
     <script src="worlds/bundled/vaelora.js"></script>
     <script src="worlds/bundled/aldenmere.js"></script>
+    <script src="worlds/bundled/cedar-station.js"></script>
+    <script src="worlds/bundled/linnet-reach.js"></script>
+    <script src="assets/worlds/bundled-content.js"></script>
     <script src="worlds/app/editor/controller.js"></script>
     <script src="worlds/app/editor/definition.js"></script>
     <script src="worlds/app/editor/locations-ui.js"></script>
@@ -5579,6 +5637,7 @@
     <script src="worlds/app/turn/resolved-intent-drafts.js"></script>
     <script src="worlds/app/turn/perception-adapter.js"></script>
     <script src="worlds/app/play-ui.js"></script>
+    <script src="worlds/app/scene-controls.js"></script>
     <script src="worlds/app/director-ui.js"></script>
     <script src="worlds/app/session-controller.js"></script>
     <script src="worlds/app/rules/check-ui.js"></script>

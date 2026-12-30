@@ -1,0 +1,169 @@
+// Reduced from live OpenRouter playthroughs. No network or credentials.
+'use strict';
+const assert = require('node:assert/strict');
+const intent = require('../worlds/resolved-intent');
+const pov = require('../worlds/player-view');
+const turns = require('../worlds/turn-context');
+require('../worlds/app/scene-controls');
+require('../worlds/model-client');
+const { worldRequestSettings, compactIntentRetry } = globalThis.HordeWorldModelClient;
+const { createLinnetReachWorld } = require('../worlds/bundled/linnet-reach');
+const controls = globalThis.HordeWorldSceneControls;
+const world = createLinnetReachWorld();
+const resolveExit = (w, exit) => w.locations.find(place => place.id === exit.targetLocationId);
+const session = { id: 'test', playerLocation: 'lr_dispatch', turnCount: 4,
+    entityStates: {}, unlockedExits: {}, history: [] };
+const references = [...world.locations, ...world.entities];
+const settings = { kind: 'resolvedIntent', provider: 'openrouter',
+    contextLimit: 32768, outputLimit: 8192, worldLimit: 4096 };
+const flash = { model: 'deepseek/deepseek-v4-flash', max_tokens: 900 };
+const aion = { model: 'aion-labs/aion-2.0', max_tokens: 900 };
+assert.equal(worldRequestSettings(flash, settings).reasoning.effort, 'none');
+assert.equal(worldRequestSettings(aion, settings).reasoning.effort, 'minimal');
+assert.equal(worldRequestSettings(aion, settings).max_tokens, 4096);
+assert.equal(worldRequestSettings(aion, { ...settings, outputLimit: 1024 }).max_tokens, 1024);
+assert.equal(worldRequestSettings(aion, { ...settings, contextLimit: 1250 }).max_tokens, 900);
+assert.equal(worldRequestSettings(aion, { ...settings, provider: 'custom' }), aion);
+assert.equal(worldRequestSettings(flash, { ...settings, reasoning: true, kind: 'main' }), flash);
+const explicit = { ...flash, reasoning: { effort: 'high' } };
+assert.equal(worldRequestSettings(explicit, settings), explicit);
+const truncated = { choices: [{ finish_reason: 'length', message: { content: 'partial' } }] };
+const prompt = { ...aion, messages: [{ role: 'system', content: 'original instructions' },
+    { role: 'user', content: 'WORLD REFERENCES + PLAYER MESSAGE' }] };
+const retry = compactIntentRetry(prompt, 'openrouter', truncated);
+assert.deepEqual(retry.messages.at(-1), prompt.messages.at(-1));
+assert(!JSON.stringify(retry).includes('partial'));
+assert.equal(compactIntentRetry(prompt, 'openrouter', { choices: [{ finish_reason: 'stop' }] }), null);
+assert.equal(compactIntentRetry({ ...prompt, ...flash }, 'openrouter', truncated), null);
+assert.equal(compactIntentRetry(prompt, 'local', truncated), null);
+const proposal = (steps, input) => intent.normalizeProposal({ protocol: 'resolved_intent_v1', steps },
+    { input, references, activeAddresseeIds: ['lr_mara'] });
+const travel = { source_quote: 'I slip through the doorway into Dispatch House', kind: 'travel',
+    destination_id: 'lr_dispatch' };
+const gesture = { kind: 'gesture', source_quote: 'shaking rain off my sleeves' };
+const input = travel.source_quote + ', ' + gesture.source_quote + '.';
+const moving = proposal([travel, gesture], input);
+assert.deepEqual(moving.steps.map(step => step.kind), ['travel', 'gesture']);
+assert.equal(moving.steps[1].target_ids, undefined);
+const utterance = "I'm sorry, I didn't catch your name. What do people call you?";
+const speech = { source_quote: '“' + utterance + '” I ask the clerk.', kind: 'question', utterance,
+    target_ids: ['lr_mara'], social_purpose: 'conversation' };
+assert.equal(proposal([speech], speech.source_quote).steps[0].utterance, utterance);
+const walk = { kind: 'travel', destination_id: 'lr_council_stairs', source_quote: 'I climb to Council Landing' };
+const unlock = { kind: 'interaction', operation: 'unlock', source_quote: 'unlock the Registry Room door',
+    target_id: 'door', to_state: 'unlocked', depends_on: [0] };
+const stairs = walk.source_quote + ' and ' + unlock.source_quote;
+const path = proposal([walk, unlock], stairs);
+controls.groundDoors(path.steps, world, session, resolveExit);
+assert.equal(path.steps[1].target_id, 'lr_registry_door');
+assert.equal(path.steps[1].to_state, 'open');
+const stand = { ...session, playerLocation: 'lr_council_stairs' };
+const landing = pov.narrationContext(world, stand, resolveExit, []);
+const blocked = [{ outcome: 'succeeded' }, { outcome: 'blocked', reason: 'required_item' }];
+assert.match(pov.blockedDoor(path, blocked, landing, { locationName: 'Council Landing', scene: 'Rain.' }),
+    /You reach Council Landing.*Rain.[\s\S]+locked.*Registry Key/);
+assert.equal(pov.blockedDoor(path, [{ outcome: 'succeeded' }, { outcome: 'succeeded' }], landing, {}), '');
+assert.match(pov.readRecord({ steps: [{ kind: 'observation' }] }, 'I listen at the door.', world, landing, []),
+    /Nothing you can make out/);
+assert.equal(pov.quietPassage('The light shifts.\n\n“New in, or renewing?”'), 'The light shifts.');
+assert.equal(pov.quietPassage('The handle reads “WITNESSES”.'), 'The handle reads “WITNESSES”.');
+const revisited = pov.narrationContext(world, session, resolveExit, [
+    { id: 'a', role: 'dm', text: 'An earlier visitor.', location: 'lr_dispatch' },
+    { id: 'b', role: 'dm', text: 'Outside.', location: 'lr_square' },
+    { id: 'c', role: 'dm', text: 'The counter.', location: 'lr_dispatch' }
+]);
+assert.deepEqual(revisited.previous, ['The counter.']);
+assert.deepEqual(path.steps[1].depends_on, [{ step_index: 0, outcome: 'succeeded' }]);
+const cyclic = proposal([walk, { ...unlock, depends_on: [1] }], stairs);
+assert(intent.validate(cyclic, { input: stairs, references }).errors.some(e => e.reason === 'invalid_intent_dependency'));
+assert.deepEqual(turns.actionAffordances(world, session, 'lr_dispatch').doors, []);
+session.unlockedExits.lr_registry_door = 'locked';
+assert.equal(turns.actionAffordances(world, session, 'lr_council_stairs').doors[0].lock_state, 'locked');
+session.unlockedExits.lr_registry_door = true;
+assert.equal(turns.actionAffordances(world, session, 'lr_council_stairs').doors[0].lock_state, 'open');
+const clerk = { id: 'lr_mara', name: 'a clerk with a red pencil', visible: true, reachable: true,
+    privateCharacterName: 'Mara Vale', topics: [{ topic: 'your name', reply: 'I’m Mara Vale.' }] };
+const draft = { actions: [{ kind: 'question', response: [{ speech: [{ speaker: 'player' }] }] }] };
+assert(turns.conversationTarget({ steps: [speech] }, draft, [clerk]));
+assert.equal(turns.conversationTarget({ steps: [speech] }, draft, [{ ...clerk, reachable: false }]), null);
+assert.equal(turns.conversationTarget({ steps: [speech, walk] }, draft, [clerk]), null);
+assert.equal(turns.conversationTarget({ steps: [{ ...speech, social_purpose: 'action_request' }] }, draft, [clerk]), null);
+const observation = { steps: [{ kind: 'observation', source_quote: 'I glance back.' },
+    { kind: 'observation', source_quote: 'Who’s actually here with me?' }] };
+const glance = 'I glance back. Who’s actually here with me?';
+assert.match(pov.visibleCompany(observation, glance, [clerk]), /the clerk with a red pencil/);
+assert.doesNotMatch(pov.visibleCompany(observation, glance, [clerk]), /Mara|Vale/);
+assert.match(pov.visibleCompany(observation, glance, [{ ...clerk, visible: false }]), /can’t see anyone/);
+assert.equal(pov.visibleCompany({ steps: [speech] }, glance, [clerk]), '');
+const compare = { steps: [{ kind: 'context', source_quote: 'I keep hold of the Flood Ledger' },
+    { kind: 'observation', source_quote: 'compare the entries. What stands out?' }] };
+const comparison = 'I keep hold of the Flood Ledger and compare the entries. What stands out?';
+assert(turns.coversObservation(compare, comparison));
+assert(!turns.coversObservation(compare, comparison.replace('and', 'and drop the key then')));
+assert(!turns.coversObservation(compare, comparison + ' I walk away.'));
+assert(!turns.coversObservation(moving, input));
+const reply = { npc_id: 'lr_mara', quote: 'Mara Vale. I check the notices.' };
+const say = (replies, question = utterance) => turns.dialogueParagraphs({ replies }, [clerk], question, 'en');
+assert.equal(say([reply])[0].speech[0].quote, 'I’m ' + reply.quote);
+assert.equal(say([reply], 'Who signed the card?')[0].speech[0].quote, reply.quote);
+assert.equal(pov.introducedName({ name: 'Mara Vale' }, reply.quote), '');
+assert.deepEqual(say([reply, reply]), []);
+assert.deepEqual(say([{ ...reply, npc_id: 'lr_ivo' }]), []);
+assert.deepEqual(say([{ ...reply, quote: '<world_turn_receipt>' }]), []);
+const facts = () => pov.narrationContext(world, session, resolveExit, session.history);
+const read = (question, items = [], steps = [{ kind: 'observation' }]) =>
+    pov.readRecord({ steps }, question, world, facts(), items);
+assert(!facts().room.items.some(item => item.id === 'lr_registry_key'));
+const checkDrawer = 'I look into the open key drawer. What have I left in it?';
+const drawerSteps = proposal([
+    { kind: 'observation', source_quote: 'I look into the open key drawer', target_ids: ['lr_dispatch_drawer'] }
+], checkDrawer);
+assert.equal(drawerSteps.steps[0].target_id, 'lr_dispatch_drawer');
+assert.equal(drawerSteps.steps[0].target_ids, undefined);
+assert.match(read(checkDrawer), /closed.*can’t see inside/);
+session.entityStates.lr_dispatch_drawer = { interactableState: 'open' };
+assert.match(read(checkDrawer), /Registry Key/);
+session.entityStates.lr_registry_key = { location: null, containerId: null };
+assert.match(read(checkDrawer), /nothing inside/);
+assert.doesNotMatch(read(checkDrawer), /paperclip/);
+assert.match(read('I check the dispatch slot again.'), /signed Flood Ledger/);
+const registry = pov.narrationContext(world, { ...session, playerLocation: 'lr_registry' }, resolveExit, []);
+assert(!registry.room.items.some(item => item.id === 'lr_witness_slip'));
+assert.doesNotMatch(JSON.stringify(registry.currentInteractables), /envelope|Witness Slip|certified/i);
+session.entityStates.lr_press = { interactableState: 'protected review' };
+assert.match(read('I check the dispatch slot again.'), /sealed receipt.*No second notice/);
+assert.equal(read('I check the press and leave.', [], [{ kind: 'observation' }, walk]), '');
+const held = [{ id: 'lr_flood_ledger', owner_id: 'player' }];
+assert.match(read('I compare the signed Flood Ledger entries.', held), /signed times do not match/);
+assert.doesNotMatch(read('I compare the signed Flood Ledger entries.', []), /signed times do not match/);
+assert.doesNotMatch(read('I read the Witness Slip.'), /certified/i);
+const event = { action_id: 'npc_goal_lr_ivo_4', turn: 4, committed: true, actor_id: 'lr_ivo',
+    type: 'inventory', status: 'completed', location_id: 'lr_dispatch', item: 'lr_flood_ledger', action: 'pickup' };
+session.turnEvents = [{ ...event, location_id: 'lr_intake' }, { ...event, committed: false },
+    { ...event, turn: 3 }, { ...event, status: 'blocked' }, event];
+const witnessed = pov.waitNotes(world, session);
+assert.equal(witnessed.length, 1);
+assert.match(witnessed[0], /ink-stained cuff picks up the Flood Ledger/);
+assert.doesNotMatch(witnessed[0], /Ivo|Saye/);
+session.entityStates.lr_ivo = { hidden: true };
+assert.deepEqual(pov.waitNotes(world, session), []);
+// Patch an older seeded definition in place, preserving custom records
+// and the entire saved timeline. Subsequent app starts must be no-ops.
+const bundled = require('../assets/worlds/bundled-content');
+const installed = createLinnetReachWorld();
+delete installed.linnetReachRevision;
+installed.hudConfig.timeStep = 2;
+const cabinet = installed.entities.find(item => item.id === 'lr_witness_cabinet');
+const slip = installed.entities.find(item => item.id === 'lr_witness_slip');
+cabinet.description = 'A linen-lined box with one unmarked envelope.';
+slip.description = 'Edited by player.';
+installed.sessions = [{ inventory: ['lr_registry_key'], playerLocation: 'lr_registry', history: [{ text: 'Private' }] }];
+const before = JSON.stringify(installed.sessions);
+const result = bundled.update(installed);
+assert(result.changed && result.skipped.includes('lr_witness_slip.description'));
+assert.equal(installed.hudConfig.timeStep, 1);
+assert.equal(slip.description, 'Edited by player.');
+assert.doesNotMatch(cabinet.description, /envelope/);
+assert.equal(JSON.stringify(installed.sessions), before);
+assert.equal(bundled.update(installed).changed, false);
+console.log('PASS Linnet Reach model routing, movement, dialogue, limited knowledge and witnessed delivery');

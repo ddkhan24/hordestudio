@@ -2,7 +2,7 @@
 (function (root) {
 'use strict';
 function create(ports) {
-    const { state, document, CHAT_MEMORY_VERSION, getSessionForOwner, continuityIdFor, ensureChatContinuity, cloneChatContinuity, ensureChatMessageIds, newChatMemoryId, saveState, renderChat, showToast, prompt } = ports;
+    const { state, document, CHAT_MEMORY_VERSION, getSessionForOwner, continuityIdFor, ensureChatContinuity, cloneChatContinuity, ensureChatMessageIds, newChatMemoryId, chatPersona, forgetSessionMemories, saveState, renderChat, showToast, prompt } = ports;
 function getCurrentSession() {
     const id = state.activeRoomId || state.activeCharId;
     if (!id) return null;
@@ -14,20 +14,22 @@ function getCurrentSession() {
         state.chats[id] = [];
     }
 
-    if (state.chats[id].length === 0 || typeof state.chats[id][0] === 'string' || state.chats[id][0].role) {
+    if (!state.chats[id].length || typeof state.chats[id][0] === 'string' || state.chats[id][0]?.role) {
         // This should have been handled by migration, but as a safeguard:
-        let oldMsgs = Array.isArray(state.chats[id]) && state.chats[id][0]?.role ? state.chats[id] : [];
+        const oldMsgs = state.chats[id][0]?.role ? state.chats[id] : [];
 
-        state.chats[id] = [{ id: 'session_' + Date.now(), name: 'Default Session', messages: oldMsgs }];
+        state.chats[id] = [{ id: newChatMemoryId('session'), name: 'Default Session', messages: oldMsgs }];
         state.activeSessionId[id] = state.chats[id][0].id;
     }
 
     const sessionId = state.activeSessionId[id];
-    let session = state.chats[id].find(s => s.id === sessionId);
+    let session = sessionId && state.chats[id].find(candidate => candidate?.id === sessionId);
     if (!session) {
-        session = state.chats[id][0];
+        session = state.chats[id].find(candidate => candidate?.id);
+        if (!session) return null;
         state.activeSessionId[id] = session.id;
     }
+    if (!Array.isArray(session.messages)) session.messages = [];
 
     // Ensure intro message if history is empty and it's a character chat
     if (session && session.messages.length === 0 && state.activeCharId === id) {
@@ -51,17 +53,24 @@ async function createNewSession(requestedMode = '') {
     if (!Array.isArray(state.chats[id])) state.chats[id] = [];
     const previous = getSessionForOwner(id);
     const modeSelect = document.getElementById('new-session-continuity-mode');
-    const mode = ['continue', 'fork', 'fresh'].includes(requestedMode)
-        ? requestedMode : (modeSelect?.value || 'continue');
+    const selectedMode = requestedMode || modeSelect?.value;
+    const mode = ['continue', 'fork', 'fresh'].includes(selectedMode) ? selectedMode : 'fresh';
+    if (modeSelect) modeSelect.value = 'fresh';
     let continuityId = continuityIdFor(id);
     if (previous && mode === 'continue') {
-        continuityId = ensureChatContinuity(previous, id).id;
+        const continuity = ensureChatContinuity(previous, id);
+        continuity.shared = true;
+        continuityId = continuity.id;
     } else if (previous && mode === 'fork') {
         continuityId = cloneChatContinuity(ensureChatContinuity(previous, id), id).id;
     }
+    const names = new Set(state.chats[id].map(session => session?.name));
+    let number = state.chats[id].length + 1;
+    while (names.has('New Session ' + number)) number++;
     const newSess = {
-        id: 'session_' + Date.now(),
-        name: 'New Session ' + (state.chats[id].length + 1),
+        id: newChatMemoryId('session'),
+        name: 'New Session ' + number,
+        personaId: chatPersona(previous)?.id || '',
         messages: [],
         continuityId,
         memoryVersion: CHAT_MEMORY_VERSION,
@@ -79,10 +88,10 @@ async function createNewSession(requestedMode = '') {
     state.chats[id].push(newSess);
     ensureChatContinuity(newSess, id);
     state.activeSessionId[id] = newSess.id;
-    await saveState();
     renderChat();
-    const continuityLabel = mode === 'fresh' ? 'fresh continuity' : mode === 'fork' ? 'forked continuity' : 'shared continuity';
-    showToast(`New session started · ${continuityLabel}`);
+    await saveState();
+    const continuityLabel = mode === 'fresh' ? 'fresh memory' : mode === 'fork' ? 'copied memory' : 'shared memory';
+    showToast(`New chat started · ${continuityLabel}`);
 }
 
 function characterGreetingMessage(char) {
@@ -112,7 +121,25 @@ async function renameCurrentSession() {
         renderChat();
     }
 }
-    return Object.freeze({ getCurrentSession, createNewSession, characterGreetingMessage, renameCurrentSession });
+async function deleteChatSession(ownerId, session) {
+    const sessions = state.chats[ownerId] || [];
+    if (!sessions.includes(session)) return false;
+    forgetSessionMemories(session);
+    const remaining = sessions.filter(candidate => candidate !== session);
+    state.chats[ownerId] = remaining;
+    if (!remaining.length && (state.activeRoomId || state.activeCharId) === ownerId) {
+        await createNewSession('fresh');
+    } else {
+        if (state.activeSessionId[ownerId] === session.id) {
+            if (remaining.length) state.activeSessionId[ownerId] = remaining[0].id;
+            else delete state.activeSessionId[ownerId];
+        }
+        renderChat();
+        await saveState();
+    }
+    return true;
+}
+    return Object.freeze({ getCurrentSession, createNewSession, characterGreetingMessage, renameCurrentSession, deleteChatSession });
 }
 const api = Object.freeze({ create });
 root.HordeChatSessions = api;

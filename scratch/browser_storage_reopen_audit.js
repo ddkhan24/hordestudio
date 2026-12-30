@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { app } = require('./app_source.js');
+const { app, functionSource } = require('./app_source.js');
 const { chromium, launchOptions } = require('./browser_runtime').browserRuntime();
 
 const packageSource = fs.readFileSync(path.join(__dirname, '../human-package.js'), 'utf8');
@@ -16,18 +16,16 @@ assert(storageStart !== -1, 'HordeDB source was not found');
 const storageEnd = app.indexOf('\n};', storageStart);
 assert(storageEnd !== -1, 'HordeDB source was not terminated');
 const storageSource = app.slice(storageStart, storageEnd + 3);
-const backupUiStart = app.indexOf('function redactGlobalSettingsCredentials(settings) {');
-const backupUiEnd = app.indexOf('function hasUnsettledCompanionWork()', backupUiStart);
-assert(backupUiStart !== -1 && backupUiEnd !== -1, 'Storage recovery UI source was not found');
-const backupUiSource = app.slice(backupUiStart, backupUiEnd);
-const vhSaveStart = app.indexOf('async function saveVirtualHumansState(options = {}) {');
-const vhSaveEnd = app.indexOf('function saveCompanionTemplatesState()', vhSaveStart);
-assert(vhSaveStart !== -1 && vhSaveEnd !== -1, 'Virtual Human save source was not found');
-const vhSaveSource = app.slice(vhSaveStart, vhSaveEnd);
-const purgeStart = app.indexOf('function purgeAllData() {');
-const purgeEnd = app.indexOf('function showGlobalSettings()', purgeStart);
-assert(purgeStart !== -1 && purgeEnd !== -1, 'Purge source was not found');
-const purgeSource = app.slice(purgeStart, purgeEnd);
+// Recovery, export and VH writes now live in separate factories. Use the
+// shared loader to bind each real function to this isolated page's fixtures.
+const backupUiSource = [
+    'redactGlobalSettingsCredentials', 'portableCompanionTimelineState',
+    'inMemoryBackupPayload', 'exportEmergencyMemoryBackup',
+    'retryPendingStorageWrites', 'showStorageFailureBanner',
+    'clearStorageFailureBanner', 'warnAboutUnsavedStorage'
+].map(functionSource).join('\n');
+const vhSaveSource = functionSource('saveVirtualHumansState');
+const purgeSource = functionSource('purgeAllData');
 const vhEnqueueStart = vhIntegration.indexOf('const vh2EnqueueLocks=new Map();');
 const vhEnqueueEnd = vhIntegration.indexOf('async function vh2Poll(', vhEnqueueStart);
 const vhReconcileStart = vhIntegration.indexOf('function vh2MessageMatchesConversation(');

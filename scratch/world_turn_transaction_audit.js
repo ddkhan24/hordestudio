@@ -3,7 +3,7 @@
  * Run with: node scratch/world_turn_transaction_audit.js
  */
 const assert = require('node:assert/strict');
-const { app, functionSource } = require('./app_source.js');
+const { functionSource } = require('./app_source.js');
 
 const execute = functionSource('executeWorldTurn');
 const addMessage = functionSource('addWorldMessage');
@@ -42,14 +42,15 @@ assert(/successfulStateCall = candidate\.accepted/.test(execute)
     && !/successfulStateCall = true/.test(execute),
     'a rejected receipt must not suppress the repair/freeze path');
 
-const sessionHandler = app.slice(app.indexOf("document.getElementById('world-session-select').onchange"),
-    app.indexOf("document.getElementById('world-session-zero-btn').onclick"));
+const setup = functionSource('setupWorldPlayLogic');
+const sessionHandler = setup.slice(setup.indexOf("document.getElementById('world-session-select').onchange"),
+    setup.indexOf("document.getElementById('world-session-zero-btn').onclick"));
 assert(sessionHandler.indexOf('if (worldTurnInProgress || worldMutationInProgress)') >= 0
     && sessionHandler.indexOf('if (worldTurnInProgress || worldMutationInProgress)') < sessionHandler.indexOf('.activeSessionId = e.target.value'),
     'timeline switching must be blocked before changing activeSessionId');
 
 const exitHandler = render.slice(render.indexOf('// 3. Location & Exits'), render.indexOf('// 4. Inventory & Outfit'));
-assert(/const movement = await travelThroughWorldExit\(sourceWorld, sourceSess, exit\)/.test(exitHandler),
+assert(/const movement = await travelThroughWorldExit\(sourceWorld, sourceSess, exit, exitIndex\)/.test(exitHandler),
     'exit clicks must enter the shared command boundary');
 assert(travel.indexOf('if (worldTurnInProgress || worldMutationInProgress)') < travel.indexOf('movePlayerAlongWorldPath'),
     'exit travel must be rejected before any movement during an active command');

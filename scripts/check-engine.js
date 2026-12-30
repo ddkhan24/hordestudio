@@ -2,16 +2,29 @@
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-for (const file of ['worlds/scene-draft.js','worlds/turn-context.js']) {
+for (const file of ['worlds/scene-draft.js','worlds/bundled/writing.js','worlds/narration.js','worlds/turn-context.js']) {
     if (spawnSync(process.execPath,['--check',file],{cwd:root,stdio:'inherit'}).status !== 0) process.exit(1);
 }
 const suites = [
-    'release_metadata_audit', 'embedding_release_audit', 'engine_audit', 'chat_image_delivery_audit', 'chat_image_transaction_release_audit', 'chat_memory_audit', 'chat_capabilities_audit',
+    'world_npc_arrival_regression',
+    'world_npc_goal_actions_audit',
+    'world_npc_goal_decision_audit',
+    'world_npc_goal_priority_audit',
+    'world_npc_goal_progress_audit',
+    'world_npc_knowledge_recall_audit',
+    'world_npc_reactions_audit',
+    '../worlds/tests/bugfix-001.test',
+    '../worlds/tests/bugfix-002.test',
+    '../worlds/tests/npc-debug.test',
+    '../worlds/tests/npc-health.test',
+    '../worlds/tests/npc-needs.test',
+    '../worlds/tests/npc-personality.test',
+    'release_metadata_audit', 'embedding_release_audit', 'engine_audit', 'model_context_budget_audit', 'chat_image_delivery_audit', 'chat_image_transaction_release_audit', 'chat_memory_audit', 'chat_capabilities_audit',
     'multiplayer_engine_audit', 'multiplayer_release_transaction_regression', 'multiplayer_model_deadline_regression',
     'video_worlds_audit', 'video_worlds_release_job_regression', 'vh_release_ownership_audit',
-    'world_scene_draft_audit',
-    'bundled_world_content_audit', 'world_scene_ledger_audit',
-    'world_working_state_audit', 'world_linked_contract_audit',
+    'world_scene_draft_audit', 'calibration_audit',
+    'bundled_world_content_audit', 'bellwether_labels_audit', 'world_scene_ledger_audit',
+    'world_working_state_audit', 'world_player_view_audit', 'world_writing_audit', 'linnet_reach_model_regression', 'world_encounter_audit', 'world_direct_action_audit', 'world_linked_contract_audit',
     'world_linked_execution_audit', 'world_linked_hardening_audit',
     'world_linked_generalization_audit', 'world_linked_safety_audit',
     'world_registered_effect_proxy_audit', 'world_lore_audit', 'map_editor_audit',

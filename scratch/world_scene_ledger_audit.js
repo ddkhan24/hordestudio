@@ -1,28 +1,38 @@
 'use strict';
-const assert=require('node:assert/strict');
-const ledger=require('../worlds/scene-ledger');
-const compiler=require('../worlds/scene-draft');
-const context={input:'Hello.',location:'pool',locations:['room','pool'],actors:[{id:'maya',location:'pool',active:true},{id:'bea',location:'room',active:true},{id:'dead',location:'room',active:false}]};
-const draft={protocol:'scene_draft_v2',narrative:[{id:'p1',text:'Maya smiles and answers your greeting.'}],ending_scene:{location_id:'pool',present_character_ids:['maya'],groups:[{id:'guests',label:'three guests',count:3}]}};
-const prepare=(x,c=context)=>ledger.prepare(x,c);
-const compile=p=>compiler.compile(p.draft,{input:context.input,location:context.location,playerStart:context.location,present:p.scene.present_character_ids,locations:context.locations,commitments:[],now:0,effectKeys:['checks','npc_introduced','location_introduced']});
-const original=structuredClone(draft);const p=prepare(draft);assert(p.ok);assert(compile(p).ok);assert.deepEqual(draft,original);
-for(const [key,value] of [['present_character_ids',23],['groups',23],['departures',{}]])assert.equal(prepare({...draft,ending_scene:{...draft.ending_scene,[key]:value}}).ok,false);
-for(const key of ['events','actions','speech','effects'])assert.equal(prepare({...draft,[key]:23}).ok,false);
-for(const ids of [['dead'],['missing'],['maya','maya'],['player']])assert.equal(prepare({...draft,ending_scene:{...draft.ending_scene,present_character_ids:ids}}).ok,false);
-assert.equal(prepare({...draft,ending_scene:{...draft.ending_scene,location_id:'missing'}}).ok,false);
-assert.equal(prepare({...draft,ending_scene:{...draft.ending_scene,groups:[{id:'maya',label:'duplicate actor',count:1}]}}).ok,false);
-const missing=prepare({...draft,ending_scene:{...draft.ending_scene,present_character_ids:[]}});assert(missing.ok);assert.deepEqual(missing.scene.present_character_ids,['maya']);
-const arrival=prepare({...draft,ending_scene:{...draft.ending_scene,present_character_ids:['maya','bea']}});assert(arrival.ok);assert.equal(arrival.draft.events[0].actor_id,'bea');assert.equal(arrival.draft.events[0].from_location_id,'room');
-const conflicting=prepare({...draft,ending_scene:{...draft.ending_scene,present_character_ids:['maya','bea']},events:[{type:'movement',status:'completed',actor_id:'bea',to_location_id:'room',passage_id:'p1'}]});assert.equal(conflicting.ok,false);
-const departure=prepare({...draft,ending_scene:{...draft.ending_scene,present_character_ids:[],departures:[{actor_id:'maya',to_location_id:'room'}]}});assert(departure.ok);assert.deepEqual(departure.scene.present_character_ids,[]);
-const blocked=prepare({...draft,effects:{checks:[{}]},ending_scene:{...draft.ending_scene,present_character_ids:['bea']}});assert.equal(blocked.ok,false);
-const introduced=prepare({...draft,effects:{npc_introduced:[{id:'visitor',name:'Visitor',persona:'A guest'}]},ending_scene:{...draft.ending_scene,present_character_ids:['visitor']}});assert(introduced.ok);assert(!introduced.draft.events.some(e=>e.actor_id==='visitor'));assert(compile(introduced).ok);
-const restored=JSON.parse(JSON.stringify(ledger.record({player_location_id:'pool',present_character_ids:['maya']},draft.ending_scene.groups,4,'turn4')));assert.equal(restored.groups[0].count,3);assert.equal(restored.source_turn,'turn4');
-console.log('PASS: compact dialogue compilation, proposal immutability, malformed inputs, inactive/unknown actors, duplicate groups, omitted cast retention, arrivals, departures, contradictory movement, pending checks, introductions and serialized records.');
-const prior={...context,groups:[{id:'visitors',label:'visitors',count:2}]};
-const kept=prepare(draft,prior);assert.equal(kept.scene.groups.length,2);
-const removed=prepare({...draft,ending_scene:{...draft.ending_scene,departed_group_ids:['visitors']}},prior);assert(removed.ok);assert.equal(removed.scene.groups.length,1);
-assert.equal(prepare({...draft,ending_scene:{...draft.ending_scene,departed_group_ids:['missing']}},prior).ok,false);
-assert.equal(prepare({...draft,ending_scene:{...draft.ending_scene,departed_group_ids:23}},prior).ok,false);
-console.log('PASS: anonymous group omissions retain established groups and explicit departures clear only existing groups.');
+const assert = require('node:assert/strict');
+const { compile, schema } = require('../worlds/scene-draft');
+
+const context = { input: 'Hello.', location: 'pool', playerStart: 'pool',
+    present: ['maya'], locations: ['room', 'pool'], now: 480, commitments: [],
+    effectKeys: ['checks', 'npc_introduced', 'location_introduced'] };
+const draft = { protocol: 'scene_draft_v2',
+    narrative: [{ id: 'reply', text: 'Maya smiles. “Hello.”' }],
+    actions: [{ request: 'Hello.', kind: 'speech', status: 'resolved', response_id: 'reply' }],
+    events: [], effects: {}, speech: [], commitments: [] };
+const original = structuredClone(draft);
+const result = compile(draft, context);
+assert(result.ok, JSON.stringify(result.errors));
+assert.deepEqual(draft, original, 'compilation leaves the proposal intact');
+assert.equal(result.receipt.scene.player_location_id, 'pool');
+assert.deepEqual(result.receipt.scene.present_character_ids, ['maya']);
+assert.deepEqual(result.receipt.events, []);
+
+const invalidScene = { ...draft, ending_scene: { location_id: 'room',
+    present_character_ids: ['maya', 'bea'], groups: [{ id: 'guests', count: 3 }] } };
+const rejectedScene = compile(invalidScene, context);
+assert.equal(rejectedScene.ok, false);
+assert(rejectedScene.errors.some(error => error.reason === 'unsupported_draft_field'
+    && error.detail.startsWith('ending_scene')));
+assert.equal(schema({ events: { type: 'array' }, checks: { type: 'array' } }).properties.ending_scene, undefined);
+
+const observedSpeech = { ...draft, speech: [{ speaker: 'player',
+    listeners: ['maya'], passage_id: 'reply' }] };
+assert(compile(observedSpeech, context).ok);
+for (const listener of ['bea', 'inactive', 'unknown']) {
+    const unwitnessed = { ...observedSpeech, speech: [{ ...observedSpeech.speech[0],
+        listeners: [listener] }] };
+    const rejectedSpeech = compile(unwitnessed, context);
+    assert.equal(rejectedSpeech.ok, false);
+    assert(rejectedSpeech.errors.some(error => error.reason === 'invalid_witnessed_speech'));
+}
+console.log('PASS canonical scene is derived from state, and speech requires a present witness.');

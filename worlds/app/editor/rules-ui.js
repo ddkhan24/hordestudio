@@ -55,6 +55,21 @@ function validateWorldStartingQuestDrafts(world) {
             document.querySelector('.world-studio-tab[data-tab="w-hud"]')?.click();
             return false;
         }
+        const invalidObjectState = quest.objectives.some(objective => {
+            if (objective.type !== 'interactable_state') return false;
+            const fixture = (world.entities || []).find(entity => entity.id === String(objective.target || '').trim()
+                && !entity.sessionOrigin)?.interactable;
+            const declared = new Set([fixture?.initialState, ...(fixture?.states || []),
+                ...(fixture?.transitions || []).map(step => step.to)]
+                .filter(Boolean).map(state => String(state).trim().toLowerCase()));
+            const expected = String(objective.expected || '').split('|').map(state => state.trim().toLowerCase()).filter(Boolean);
+            return expected.length === 0 || expected.some(state => !declared.has(state));
+        });
+        if (invalidObjectState) {
+            (0, ports.showToast)(`Starting quest ${index + 1} needs a valid object ID and declared state.`, 'error');
+            document.querySelector('.world-studio-tab[data-tab="w-hud"]')?.click();
+            return false;
+        }
         if (parseWorldStartingQuestStatRewards(quest._rewardStatsDraft || '').invalid.length) {
             (0, ports.showToast)(`Starting quest ${index + 1} has an invalid stat reward. Use stat ID: amount.`, 'error');
             document.querySelector('.world-studio-tab[data-tab="w-hud"]')?.click();
@@ -147,13 +162,16 @@ function renderWorldStudioStartingQuests() {
         quest.objectives.forEach((objective, objectiveIndex) => {
             const row = document.createElement('div');
             row.className = 'world-starting-quest-objective';
+            const usesExpectedState = () => ['npc_status', 'interactable_state'].includes(objective.type);
+            const expectedPlaceholder = () => objective.type === 'interactable_state'
+                ? 'Use | between valid states' : 'dead, gone, alive…';
             row.innerHTML = `
                 <label>What must happen? <input class="form-input world-starting-quest-objective-text" value="${(0, ports.escapeHTML)(objective.text || '')}" placeholder="Describe a concrete, observable goal"></label>
                 <label>How is it tracked? <select class="form-select world-starting-quest-objective-type">
-                    <option value="manual">Manual / story progress</option><option value="location">Reach a location</option><option value="inventory">Own an item</option><option value="stat">Reach a stat value</option><option value="secret">Discover a secret</option><option value="npc_status">NPC changes status</option><option value="thread">Resolve a story thread</option>
+                    <option value="manual">Manual / story progress</option><option value="location">Reach a location</option><option value="inventory">Own an item</option><option value="stat">Reach a stat value</option><option value="secret">Discover a secret</option><option value="npc_status">NPC changes status</option><option value="interactable_state">Object enters a state</option><option value="thread">Resolve a story thread</option>
                 </select></label>
-                <label class="world-starting-quest-objective-target-wrap${objective.type === 'manual' ? ' hidden' : ''}">Target <input class="form-input world-starting-quest-objective-target" value="${(0, ports.escapeHTML)(objective.target || '')}" placeholder="Exact location, item, stat ID, secret, NPC or thread"></label>
-                <label class="world-starting-quest-objective-expected-wrap${objective.type === 'npc_status' ? '' : ' hidden'}">NPC status <input class="form-input world-starting-quest-objective-expected" value="${(0, ports.escapeHTML)(objective.expected || '')}" placeholder="dead, gone, alive…"></label>
+                <label class="world-starting-quest-objective-target-wrap${objective.type === 'manual' ? ' hidden' : ''}">Target <input class="form-input world-starting-quest-objective-target" value="${(0, ports.escapeHTML)(objective.target || '')}" placeholder="${objective.type === 'interactable_state' ? 'Exact object ID' : 'Exact location, item, stat ID, secret, NPC or thread'}"></label>
+                <label class="world-starting-quest-objective-expected-wrap${usesExpectedState() ? '' : ' hidden'}">Expected state <input class="form-input world-starting-quest-objective-expected" value="${(0, ports.escapeHTML)(objective.expected || '')}" placeholder="${expectedPlaceholder()}"></label>
                 <label class="world-starting-quest-objective-required-wrap${['manual', 'inventory', 'stat'].includes(objective.type) ? '' : ' hidden'}">Count / threshold <input type="number" min="1" class="form-input world-starting-quest-objective-required" value="${(0, ports.escapeHTML)(String(objective.required || 1))}"></label>
                 <label class="world-starting-quest-objective-optional"><input type="checkbox" ${objective.optional ? 'checked' : ''}> Optional</label>
                 <button type="button" class="tool-btn tool-btn-danger world-starting-quest-objective-delete" aria-label="Remove objective ${objectiveIndex + 1}">Remove</button>`;
@@ -162,7 +180,10 @@ function renderWorldStudioStartingQuests() {
             row.querySelector('.world-starting-quest-objective-type').onchange = event => {
                 objective.type = event.target.value;
                 row.querySelector('.world-starting-quest-objective-target-wrap').classList.toggle('hidden', objective.type === 'manual');
-                row.querySelector('.world-starting-quest-objective-expected-wrap').classList.toggle('hidden', objective.type !== 'npc_status');
+                row.querySelector('.world-starting-quest-objective-expected-wrap').classList.toggle('hidden', !usesExpectedState());
+                row.querySelector('.world-starting-quest-objective-expected').placeholder = expectedPlaceholder();
+                row.querySelector('.world-starting-quest-objective-target').placeholder = objective.type === 'interactable_state'
+                    ? 'Exact object ID' : 'Exact location, item, stat ID, secret, NPC or thread';
                 row.querySelector('.world-starting-quest-objective-required-wrap').classList.toggle('hidden', !['manual', 'inventory', 'stat'].includes(objective.type));
             };
             row.querySelector('.world-starting-quest-objective-target').oninput = event => { objective.target = event.target.value; };

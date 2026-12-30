@@ -541,12 +541,54 @@ function openSessionZero(onDone) {
     saveButton.onclick = saveAndFinish;
 }
 
-function openNpcDossier(npcId) {
+function openNpcDossier(npcId, { director = false } = {}) {
     const world = (0, __hordeExtractPorts__.state).worlds.find(w => w.id === (0, __hordeExtractPorts__.state).activeWorldId);
     const sess = (0, __hordeExtractPorts__.getCurrentWorldSession)();
     const npc = world ? world.entities.find(e => e.id === npcId) : null;
     const overlay = document.getElementById('npc-dossier-overlay');
     if (!world || !sess || !npc || !overlay) return;
+
+    const title = document.getElementById('npc-dossier-title');
+    const content = document.getElementById('npc-dossier-content');
+    if (!director) {
+        const person = globalThis.HordeWorldPlayerView.person(world, sess, npcId);
+        if (!person) return;
+        title.textContent = person.name;
+        const summary = document.createElement('p');
+        summary.textContent = person.present ? `Here now${person.activity ? ` · ${person.activity}` : ''}`
+            : person.locationName ? `Last seen at ${person.locationName}` : 'Current whereabouts unknown.';
+        content.replaceChildren(summary);
+        if (person.description) {
+            const description = document.createElement('p');
+            description.textContent = person.description;
+            content.append(description);
+        }
+        if (person.evidence.length) {
+            const heading = document.createElement('h3');
+            heading.textContent = 'What you learned';
+            const facts = document.createElement('ul');
+            const view = globalThis.HordeWorldPlayerView.project(world, sess);
+            for (const value of person.evidence) {
+                const item = document.createElement('li');
+                item.textContent = globalThis.HordeWorldPlayerView.redactNarration(world, view, value);
+                facts.append(item);
+            }
+            content.append(heading, facts);
+        }
+        if (person.lastSeenMessageId) {
+            const jump = document.createElement('button');
+            jump.type = 'button';
+            jump.className = 'tool-btn';
+            jump.textContent = 'Go to encounter';
+            jump.onclick = () => {
+                overlay.classList.add('hidden');
+                (0, __hordeExtractPorts__.jumpToWorldMessage)(person.lastSeenMessageId);
+            };
+            content.append(jump);
+        }
+        overlay.classList.remove('hidden');
+        return;
+    }
 
     const entState = sess.entityStates[npc.id] || {};
     const status = entState.status || 'alive';
@@ -561,8 +603,7 @@ function openNpcDossier(npcId) {
     const goalAutonomy = ['paused', 'low', 'medium', 'high'].includes(entState.goalAutonomy) ? entState.goalAutonomy : 'medium';
     const relationships = Object.entries(sess.npcRelationships || {}).filter(([key]) => key.split('|').includes(npc.id));
 
-    document.getElementById('npc-dossier-title').textContent = `📇 ${npc.name}`;
-    const content = document.getElementById('npc-dossier-content');
+    title.textContent = `${npc.name} · Director`;
     content.innerHTML = `
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
             <span class="mini-tag">${status === 'alive' ? '🟢 alive' : (status === 'dead' ? '☠️ dead' : '🚪 gone')}</span>
@@ -611,13 +652,13 @@ function openNpcDossier(npcId) {
                 }).join('')}
             </div>
         </div>` : ''}
-        </details>
         <div class="form-section">
             <label class="form-label">Memories & Observations (${obs.length})</label>
             <div id="dossier-obs-list" style="display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto;">
                 ${obs.length === 0 ? '<div style="color:var(--text-3); font-size:0.75rem; font-style:italic;">Nothing witnessed yet.</div>' : ''}
             </div>
         </div>
+        </details>
     `;
 
     // Disposition slider: live label, debounced persist
@@ -681,7 +722,7 @@ function openNpcDossier(npcId) {
         row.querySelector('button').onclick = async () => {
             entState.observations.splice(idx, 1);
             await (0, __hordeExtractPorts__.saveWorldsState)();
-            (0, __hordeExtractPorts__.openNpcDossier)(npcId); // re-render
+            (0, __hordeExtractPorts__.openNpcDossier)(npcId, { director: true });
         };
         obsList.appendChild(row);
     });
@@ -763,7 +804,19 @@ function enterWorld(worldId) {
     // Entering a timeline is a read of its saved scene. Schedules run on the
     // next player turn (or through explicitly enabled background time), not
     // before the player sees the opening or a restored position and journey.
+    const playtest = __hordeExtractPorts__.state.worldPlaytest?.id === world.id;
     const openingPending = sess.history.length === 0;
+    if (playtest && openingPending) {
+        // An instant dry run uses the authored start without generating a
+        // persona, calling a provider, or loading an existing timeline.
+        __hordeExtractPorts__.resetWorldTimeline(world, sess);
+        sess.name = 'Draft playtest';
+        sess.setupComplete = true;
+        __hordeExtractPorts__.seedWorldStartingQuests(world, sess);
+        const room = __hordeExtractPorts__.getLocationRef(world, sess.playerLocation);
+        __hordeExtractPorts__.addWorldMessage('dm', world.intro || room?.playerDescription || room?.description || room?.name,
+            { location: sess.playerLocation, deferPersist: true, deferEmbedding: true, stateSource: 'engine_intro' }, sess, world);
+    }
     const entryQuests = openingPending ? { changed: false } : (0, __hordeExtractPorts__.evaluateQuestProgress)(world, sess);
     if (entryQuests.changed) (0, __hordeExtractPorts__.saveWorldsState)().catch(() => {});
     // Catch-up is deliberately after session preparation and before the first
@@ -795,6 +848,11 @@ function enterWorld(worldId) {
 }
 
 async function travelThroughWorldExit(world, sess, exit, selectedExitIndex = null) {
+    if ((world?.actionRules?.unified || globalThis.HordeWorldSceneControls?.activeBout?.(sess)) && sess?.setupComplete) {
+        const target = __hordeExtractPorts__.resolveWorldExitTarget(__hordeExtractPorts__.worldForSession(world, sess), exit);
+        return __hordeExtractPorts__.executeSceneAction(world, sess, { kind: 'travel',
+            source: sess.playerLocation, exitIndex: selectedExitIndex, exit, locationId: target?.id });
+    }
     if ((0, __hordeExtractPorts__.worldTurnInProgress) || (0, __hordeExtractPorts__.worldMutationInProgress)) {
         (0, __hordeExtractPorts__.showToast)('Finish the current World action before travelling.', 'info');
         return { ok: false, reason: 'busy' };
@@ -817,6 +875,12 @@ async function travelThroughWorldExit(world, sess, exit, selectedExitIndex = nul
     if (!target) {
         (0, __hordeExtractPorts__.showToast)('This exit no longer resolves to one place. Repair it in World Studio.', 'error');
         return { ok: false, reason: 'broken_exit' };
+    }
+    if (typeof __hordeExtractPorts__.worldActorEntryPermission === 'function'
+        && !__hordeExtractPorts__.worldActorEntryPermission(
+            (0, __hordeExtractPorts__.worldForSession)(world, sess), sess, 'player', target.id).allowed) {
+        (0, __hordeExtractPorts__.showToast)(`You do not have access to ${target.name}.`, 'info');
+        return { ok: false, reason: 'access_denied' };
     }
 
     if (sess.setupComplete === true && world.kernel?.enabled !== false
@@ -871,6 +935,7 @@ async function travelThroughWorldExit(world, sess, exit, selectedExitIndex = nul
         if (!attempt.accepted) {
             const reason = attempt.result?.reason || 'unreachable';
             (0, __hordeExtractPorts__.showToast)(reason === 'already_there' ? `You are already at ${target.name}.`
+                : reason === 'access_denied' ? `You do not have access to ${target.name}.`
                 : reason === 'impassable_destination' ? `${attempt.result.blockedLocationName || target.name} is impassable: ${attempt.result.blockedLabel || 'route closed'}.`
                 : reason === 'required_item' ? `You need ${attempt.result.requiredItem} to use this exit${attempt.result.allowCheckUnlock ? ', or you can try to open it with a check' : ''}.`
                 : reason === 'locked_exit' ? 'This exit is locked. Describe how you try to open it in chat.'
@@ -923,6 +988,10 @@ function recordEngineWorldTravel(world, sess, movement) {
             ? 'The player took this companion through a mapped exit.'
             : 'Active escort followed the player through a mapped exit.'
     }))];
+    if (world.perceptionRules?.length) {
+        const view = __hordeExtractPorts__.worldForSession(world, sess);
+        for (const event of events) globalThis.HordeWorldPerception?.perceiveConfirmedEvent(view, sess, event);
+    }
     const receipt = {
         version: 1, turn_id: `engine_travel_${version}`,
         summary: `Mapped travel to ${(0, __hordeExtractPorts__.getLocationRef)(world, toId)?.name || toId}.`,

@@ -8,32 +8,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { performance } = require('node:perf_hooks');
 
-const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-
-function functionSource(name) {
-    const start = app.indexOf(`function ${name}(`);
-    assert(start >= 0, `Missing function: ${name}`);
-    const brace = app.indexOf('{', start);
-    let depth = 0;
-    let quote = null;
-    let escaped = false;
-    for (let index = brace; index < app.length; index++) {
-        const char = app[index];
-        if (quote) {
-            if (escaped) escaped = false;
-            else if (char === '\\') escaped = true;
-            else if (char === quote) quote = null;
-            continue;
-        }
-        if (char === '"' || char === "'" || char === '`') {
-            quote = char;
-            continue;
-        }
-        if (char === '{') depth++;
-        else if (char === '}' && --depth === 0) return app.slice(start, index + 1);
-    }
-    throw new Error(`Unclosed function: ${name}`);
-}
+const { buildContext } = require('./app_source.js');
 
 const functionNames = [
     'getExitTargetName',
@@ -63,13 +38,6 @@ const functionNames = [
     'captureWorldTurnState',
     'restoreWorldTurnState'
 ];
-
-function sourceBlock(startMarker, endMarker) {
-    const start = app.indexOf(startMarker);
-    const end = app.indexOf(endMarker, start);
-    assert(start >= 0 && end > start, `Missing source block: ${startMarker}`);
-    return app.slice(start, end);
-}
 
 const toasts = [];
 const context = {
@@ -106,24 +74,7 @@ const context = {
     safeJsonClone(value) { return JSON.parse(JSON.stringify(value)); },
     bumpMemoryEpoch() {}
 };
-vm.createContext(context);
-const composedSource = [
-    sourceBlock('function getExitTargetName', 'function checkExitTarget'),
-    sourceBlock('const WORLD_TRAVEL_MODES', 'const worldRecordInspector'),
-    sourceBlock('function getExitTravelTime', '// An NPC moved by the narrative'),
-    sourceBlock('function extractUserMovementTarget', 'async function executeWorldTurn'),
-    sourceBlock('function normalizeWorldLedgerEntry', 'async function recoverWorldLedgerEntry'),
-    functionSource('stripChatLedgerEntry'),
-    sourceBlock('function captureWorldTurnState', 'function addWorldMessage'),
-    functionNames.map(name => `this.${name} = ${name};`).join('\n')
-].join('\n');
-try {
-    require('./app_source').buildContext(vm, functionNames, context);
-} catch (error) {
-    const line = Number(String(error.stack || '').match(/evalmachine.<anonymous>:(\d+)/)?.[1]) || 1;
-    console.error(composedSource.split('\n').slice(Math.max(0, line - 8), line + 5).join('\n'));
-    throw error;
-}
+buildContext(vm, functionNames, context);
 
 const world = {
     id: 'movement_world',

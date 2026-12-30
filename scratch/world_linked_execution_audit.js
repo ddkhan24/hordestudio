@@ -46,7 +46,7 @@ assert.equal(result.working.getEntity('guide_1').state.location, 'archive');
 assert(result.working.dirtySet.has('entity:guide_1'));
 assert(result.working.dirtySet.has('location:foyer'));
 assert(result.working.dirtySet.has('location:archive'));
-assert.equal(result.working.getSession('inventory')[0], 'Bronze key');
+assert.deepEqual(result.working.getSession('inventory')[0], { id: 'key_1', name: 'Bronze key', quantity: 1 });
 
 const blockedPlan = { actions: [
     action('move', 'blocked', { actor_move: [{ actor_id: 'player', to_location_id: 'archive' }] }),
@@ -88,4 +88,30 @@ assert(relationship.ok, JSON.stringify(relationship.errors));
 assert.deepEqual(forwardedRelationshipChange,
     { type: 'npc_relationship_updates', payload: relationshipChange },
     'legacy relationship effects exposed under linked action_effects reach the existing reducer');
+const choiceWorld = { ...world, entities: [...world.entities, {
+    id: 'press', name: 'Press', locationId: 'foyer', interactable: {
+        initialState: 'ready',
+        transitions: [{ from: 'ready', to: 'published', requiredItem: 'Bronze key', explicitChoice: true }]
+    }
+}] };
+const choiceSession = { ...session,
+    inventory: [{ id: 'key_1', name: 'Bronze key', quantity: 1 }],
+    entityStates: { ...session.entityStates, press: { location: 'foyer', interactableState: 'ready' },
+        guide_1: { ...session.entityStates.guide_1, inventory: ['Bronze key'] } }
+};
+const publish = actor_id => ({ actions: [action('publish', 'resolved', {
+    interactable_transition: [{ target_id: 'press', actor_id, to_state: 'published' }]
+})], events: [], narrative: [{ action_id: 'publish', text: 'The press publishes the choice.' }] });
+const proposed = executeLinkedActions(publish('player'), choiceWorld, choiceSession);
+assert.equal(proposed.outcomes.get('publish'), 'blocked', JSON.stringify(proposed.errors));
+assert.equal(proposed.blockedReasons.get('publish'), 'explicit_player_choice_required');
+assert.equal(proposed.working.getEntity('press').state.interactableState, 'ready');
+assert.equal(choiceSession.entityStates.press.interactableState, 'ready');
+const triedByNpc = executeLinkedActions(publish('guide_1'), choiceWorld, choiceSession, { explicitPlayerChoice: true });
+assert.equal(triedByNpc.outcomes.get('publish'), 'blocked', JSON.stringify(triedByNpc.errors));
+assert.equal(triedByNpc.blockedReasons.get('publish'), 'explicit_player_choice_required');
+assert.equal(choiceSession.entityStates.press.interactableState, 'ready');
+const deliberateChoice = executeLinkedActions(publish('player'), choiceWorld, choiceSession, { explicitPlayerChoice: true });
+assert.equal(deliberateChoice.outcomes.get('publish'), 'succeeded');
+assert.equal(deliberateChoice.working.getEntity('press').state.interactableState, 'published');
 console.log('PASS linked action chain, confirmed guards, safe unknown effects and working state');

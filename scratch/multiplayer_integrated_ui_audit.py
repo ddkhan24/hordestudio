@@ -10,6 +10,7 @@ class MultiplayerIsolationUiAudit(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.html = (ROOT / "index.html").read_text(encoding="utf-8")
         cls.app = (ROOT / "app.js").read_text(encoding="utf-8")
+        cls.application = (ROOT / "infrastructure/multiplayer/application.js").read_text(encoding="utf-8")
         cls.multiplayer = (ROOT / "multiplayer.js").read_text(encoding="utf-8")
         cls.engine = (ROOT / "multiplayer-engine.js").read_text(encoding="utf-8")
         cls.css = (ROOT / "style.css").read_text(encoding="utf-8")
@@ -22,16 +23,19 @@ class MultiplayerIsolationUiAudit(unittest.TestCase):
         self.assertNotIn('id="world-party-dock"', self.html)
 
     def test_single_player_controls_do_not_route_into_multiplayer(self) -> None:
-        self.assertNotIn("HordeMultiplayer.isActive", self.app)
-        self.assertNotIn("HordeMultiplayer.submit", self.app)
+        for filename in ("app.js", "chat/application/runtime.js", "worlds/app/turn/controller.js"):
+            source = (ROOT / filename).read_text(encoding="utf-8")
+            self.assertNotIn("HordeMultiplayer.isActive", source)
+            self.assertNotIn("HordeMultiplayer.submit", source)
         self.assertNotIn('id="chat-multiplayer-btn"', self.html)
         self.assertNotIn('id="world-multiplayer-btn"', self.html)
 
     def test_campaigns_are_independent_and_reopenable(self) -> None:
         self.assertIn("CAMPAIGN_KEY", self.multiplayer)
         self.assertIn("prepareCampaign", self.multiplayer)
-        self.assertIn("executeIsolatedMultiplayerTurn", self.app)
-        self.assertNotIn("activateMultiplayerContext", self.app)
+        self.assertIn("executeTurn: executeIsolatedMultiplayerTurn", self.app)
+        self.assertIn("async function executeIsolatedMultiplayerTurn", self.application)
+        self.assertNotIn("activateMultiplayerContext", self.application)
 
     def test_rules_are_system_agnostic(self) -> None:
         for preset in ("custom", "d20", "cyberpunk-d10", "dice-pool", "narrative"):
@@ -48,8 +52,8 @@ class MultiplayerIsolationUiAudit(unittest.TestCase):
             self.assertIn(control, self.multiplayer)
 
     def test_model_output_cannot_leak_state_payload_into_chat(self) -> None:
-        self.assertIn("parseMultiplayerReceipt", self.app)
-        self.assertIn("must never contain JSON or tool syntax", self.app)
+        self.assertIn("parseMultiplayerReceipt)(raw)", self.application)
+        self.assertIn("must never contain JSON or tool syntax", self.application)
 
     def test_commit_is_isolated_from_background_polling(self) -> None:
         self.assertIn("committing: false", self.multiplayer)

@@ -418,7 +418,9 @@ function setupGlobalSettings() {
             await persistGlobalSettingsOnly();
         } catch (error) {
             console.error('Dedicated Settings save failed:', error);
-            showToast('The local database could not save Settings. Basic non-secret preferences were kept in recovery storage, but API keys and ComfyUI workflow JSON were not saved.', 'error');
+            showToast(error?.code === 'STATE_CONFLICT'
+                ? 'Another Horde Studio tab saved newer Settings. Reload this tab before saving again.'
+                : 'The local database could not save Settings. Basic non-secret preferences were kept in recovery storage, but API keys and ComfyUI workflow JSON were not saved.', 'error');
             return;
         }
         setOpenRouterModels([]);

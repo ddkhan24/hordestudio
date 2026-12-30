@@ -363,6 +363,7 @@ function resolveWorldContainmentParent(world, location) {
 
 function isImplicitWorldContainmentEdge(world, from, to) {
     if (!from || !to || from.id === to.id) return false;
+    if (world?.kernel?.sceneDraftProtocol === 'scene_draft_v3') return false;
     const related = (0, __hordeExtractPorts.resolveWorldContainmentParent)(world, from)?.id === to.id
         || (0, __hordeExtractPorts.resolveWorldContainmentParent)(world, to)?.id === from.id;
     if (!related) return false;
@@ -394,7 +395,7 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
         else locationsByName.set(name, null);
     });
     const containmentNeighbors = new Map();
-    world.locations.forEach(location => {
+    if (!options.explicitOnly) world.locations.forEach(location => {
         const parent = (0, __hordeExtractPorts.resolveWorldContainmentParent)(world, location);
         if (!parent || !(0, __hordeExtractPorts.isImplicitWorldContainmentEdge)(world, location, parent)) return;
         if (!containmentNeighbors.has(location.id)) containmentNeighbors.set(location.id, []);
@@ -486,6 +487,8 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
             if (!neighbors.has(target.id)) neighbors.set(target.id, { target, minutes: 0, paidEdges: 0 });
         }
         for (const { target, minutes, paidEdges } of neighbors.values()) {
+            if (!options.ignoreRequirements && typeof __hordeExtractPorts.worldActorEntryPermission === 'function'
+                && !__hordeExtractPorts.worldActorEntryPermission(world, options.session, options.npcId || 'player', target.id).allowed) continue;
             if (options.npcId && globalThis.HordeWorldLore
                 && !globalThis.HordeWorldLore.placeAwareness(world, options.npcId, target.id, options.session).known
                 && !(options.explore === true && current.id === from.id && target.id === to.id)) continue;
@@ -518,9 +521,19 @@ function resolveWorldMovementTarget(world, fromLocationId, targetPhrase, allowPr
     // ambiguous with whichever buildings happened to be nearby.
     const isPureDirection = /^(?:north|south|east|west|northeast|northwest|southeast|southwest|up|down|upstairs|downstairs|inside|outside|in|out|enter|exit|leave)$/.test(query);
     if (!isPureDirection) {
+        const namedPlaces = world.locations.filter(location =>
+            String(location.id || '').toLowerCase() === String(targetPhrase).trim().toLowerCase()
+            || (0, __hordeExtractPorts.normalizeLocationSearchText)(location.name) === query);
+        if (namedPlaces.length === 1 && namedPlaces[0].id !== from.id) {
+            const namedPlace = namedPlaces[0];
+            return (0, __hordeExtractPorts.findWorldTravelPath)(world, from.id, namedPlace.id, { session })
+                ? namedPlace : null;
+        }
         const authoredDirectTarget = (0, __hordeExtractPorts.findFuzzyLocation)(targetPhrase, (from.exits || [])
             .filter(exit => (0, __hordeExtractPorts.worldExitRequirement)(session, exit, from.id, '', world).ok)
-            .map(exit => (0, __hordeExtractPorts.resolveWorldExitTarget)(world, exit)).filter(Boolean));
+            .map(exit => (0, __hordeExtractPorts.resolveWorldExitTarget)(world, exit)).filter(target => target
+                && (typeof __hordeExtractPorts.worldActorEntryPermission !== 'function'
+                    || __hordeExtractPorts.worldActorEntryPermission(world, session, 'player', target.id).allowed)));
         if (authoredDirectTarget) return authoredDirectTarget;
         const authoredGlobalTarget = (0, __hordeExtractPorts.findFuzzyLocation)(targetPhrase, world.locations);
         if (authoredGlobalTarget && authoredGlobalTarget.id !== from.id
@@ -818,6 +831,10 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
             path: [] };
     }
     if (selectedExit) {
+        if (targetLocation.id !== origin.id && typeof __hordeExtractPorts.worldActorEntryPermission === 'function'
+            && !__hordeExtractPorts.worldActorEntryPermission(travelWorld, sess, 'player', targetLocation.id).allowed) {
+            return { ok: false, moved: false, reason: 'access_denied', path: [] };
+        }
         const requirement = (0, __hordeExtractPorts.worldExitRequirement)(sess, chosenExit, origin.id, '', travelWorld);
         if (!requirement.ok) return { ok: false, moved: false,
             reason: requirement.reason, requiredItem: requirement.requiredItem,
@@ -845,7 +862,10 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
             return exit ? { exit, fromId: from.id } : null;
         }).find(Boolean);
         const requirement = (0, __hordeExtractPorts.worldExitRequirement)(sess, blockingExit?.exit, blockingExit?.fromId, '', travelWorld);
-        return { ok: false, moved: false, reason: requirement.ok ? 'unreachable' : requirement.reason,
+        const accessDenied = guardedPath?.slice(1).some(locationId =>
+            typeof __hordeExtractPorts.worldActorEntryPermission === 'function'
+            && !__hordeExtractPorts.worldActorEntryPermission(travelWorld, sess, 'player', locationId).allowed);
+        return { ok: false, moved: false, reason: !requirement.ok ? requirement.reason : accessDenied ? 'access_denied' : 'unreachable',
             requiredItem: requirement.requiredItem, allowCheckUnlock: requirement.allowCheckUnlock, path: [] };
     }
     if (path.length === 1) return { ok: true, moved: false, reason: 'already_there', path };
@@ -857,10 +877,13 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
     // companion may use that same open door and learn the route while being
     // guided; they need not carry a second copy of the key or know the room
     // beforehand. This is one accompanied journey, not a durable access grant.
+    const hasPathAccess = actorId => path.slice(1).every(locationId =>
+        typeof __hordeExtractPorts.worldActorEntryPermission !== 'function'
+        || __hordeExtractPorts.worldActorEntryPermission(travelWorld, sess, actorId, locationId).allowed);
     const blockedCompanion = explicitCompanions.find(id => {
         const npcState = sess.entityStates?.[id];
         return !npcState || npcState.location !== previousLocation || npcState.journey
-            || !(0, __hordeExtractPorts.isNpcActive)(npcState);
+            || !(0, __hordeExtractPorts.isNpcActive)(npcState) || !hasPathAccess(id);
     });
     if (blockedCompanion) return { ok: false, moved: false,
         reason: 'companion_unavailable', blockedCompanion,
@@ -895,7 +918,8 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
             const npcState = sess.entityStates?.[npc.id];
             return (npcState?.followingPlayer === true || explicitCompanions.includes(npc.id))
                 && npcState.location === previousLocation
-                && !npcState.journey && (0, __hordeExtractPorts.isNpcActive)(npcState);
+                && !npcState.journey && (0, __hordeExtractPorts.isNpcActive)(npcState)
+                && hasPathAccess(npc.id);
         }).map(npc => npc.id);
     const transactions = [...fareTotals].map(([resourceId, amount]) => [resourceId, amount,
         JSON.stringify([world.id, sess.id, sess.turnCount || 1, previousLocation,

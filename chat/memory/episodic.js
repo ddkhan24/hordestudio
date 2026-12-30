@@ -59,16 +59,7 @@ function invalidateEpisodicFrom(session, msgIndex) {
             continuity.updatedAt = Date.now();
             // If the removed record had superseded a prior state, restore the
             // newest surviving value for that key.
-            const newestByKey = new Map();
-            continuity.records.forEach(memory => {
-                if (!memory.key || !['fact', 'relationship', 'state', 'thread'].includes(memory.type)) return;
-                const key = `${memory.type}:${memory.key}`;
-                const current = newestByKey.get(key);
-                if (!current || Number(memory.updatedAt) > Number(current.updatedAt)) newestByKey.set(key, memory);
-            });
-            newestByKey.forEach(memory => {
-                if (memory.status === 'superseded') memory.status = 'active';
-            });
+            __hordeExtractPorts_____.restoreSupersededMemories(continuity);
         }
     }
 
@@ -89,7 +80,7 @@ function trimToLastSentence(text) {
     return t + '…';
 }
 
-async function consolidateSessionEpisodicMemory(session, config, originPersonaId = (0, __hordeExtractPorts_____.state).activePersonaId) {
+async function consolidateSessionEpisodicMemory(session, config, originPersonaId = __hordeExtractPorts_____.memorySessionPersonaId(session)) {
     if (!session) return;
     const existing = (0, __hordeExtractPorts_____.memoryConsolidationJobs).get(session);
     if (existing) return existing;
@@ -128,7 +119,7 @@ function parseStructuredChatMemory(rawText) {
     return { summary: raw.replace(/^\[EPISODIC ARCHIVE\]:?\s*/i, ''), memories: [] };
 }
 
-async function consolidateSessionEpisodicMemoryRun(session, config, originPersonaId = (0, __hordeExtractPorts_____.state).activePersonaId) {
+async function consolidateSessionEpisodicMemoryRun(session, config, originPersonaId = __hordeExtractPorts_____.memorySessionPersonaId(session)) {
     if (!session) return;
     // Race guard: remember the epoch at read time; if a reroll/edit/restore
     // rewrites history while our API calls are in flight, we must not commit.

@@ -39,6 +39,24 @@ class PortableReleaseAudit(unittest.TestCase):
                 package.stage_tree(source, root / 'staged')
             self.assertFalse((root / 'staged').exists())
 
+    def test_local_world_timeline_and_media_stay_out_of_portable_staging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, target = Path(directory) / 'source', Path(directory) / 'staged'
+            for name in package.TREES:
+                (source / name).mkdir(parents=True)
+            (source / 'worlds/tests').mkdir()
+            (source / 'worlds/tests/example.test.js').write_text('offline test')
+            (source / 'worlds/media').mkdir()
+            (source / 'worlds/media/local.bin').write_bytes(b'local fixture')
+            (source / 'worlds/private.liv_world').write_bytes(b'local fixture')
+            (source / 'worlds/engine.js').write_text('public fixture')
+            package.stage_trees(source, target)
+            self.assertTrue((target / 'worlds/engine.js').exists())
+            self.assertFalse((target / 'worlds/tests').exists())
+            self.assertFalse((target / 'worlds/media').exists())
+            self.assertFalse((target / 'worlds/private.liv_world').exists())
+            self.assertFalse((target / 'assets/bgm').exists())
+
     def test_zip_is_reproducible_across_mtimes_and_preserves_launcher_modes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); staging = root / 'staging'; app = staging / 'Horde Studio/app'; app.mkdir(parents=True)
@@ -70,8 +88,12 @@ class PortableReleaseAudit(unittest.TestCase):
             files = builder.read_text().split('for file in ', 1)[1].split('\ndo\n', 1)[0]
             for name in shlex.split(files.replace(chr(92) + chr(10), ' ')):
                 (root / name).write_text('fixture')
+            download_name = 'Policy Panic at Bramble and Pike.horde_world'
+            download = (SCRIPT.parents[1] / download_name).read_bytes()
+            (root / download_name).write_bytes(download)
             for tree in package.TREES:
                 (root / tree).mkdir(parents=True)
+            (root / 'docs/user/README.md').write_text('offline chapters')
             (root / 'virtual_humans/probe.py').write_text('VALUE = 42\n')
             (scripts / 'stage-node-runtimes.py').write_text('pass\n')
             verifier = """import importlib.util, pathlib, sys
@@ -83,11 +105,11 @@ assert m.VALUE == 42
 """
             for name in ('verify-portable-vh2.py', 'verify-portable-humans.py'):
                 (scripts / name).write_text(verifier)
-            for name in ('docs/multiplayer.md', 'docs/vh2/START-HERE.md',
+            for name in ('docs/multiplayer.md', 'docs/version.json', 'docs/vh2/START-HERE.md',
                          'scripts/portable/Start Horde Studio.command',
                          'scripts/portable/Start Horde Studio.bat',
                          'scripts/portable/start-horde-studio.sh',
-                         'scripts/portable/START HERE.txt'):
+                         'scripts/portable/README.md', 'scripts/portable/START HERE.txt'):
                 p = root / name
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text('fixture')
@@ -100,6 +122,9 @@ assert m.VALUE == 42
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             with zipfile.ZipFile(root / 'dist/Horde-Studio-vfixture-portable.zip') as archive:
                 self.assertIn('Horde Studio/app/virtual_humans/probe.py', archive.namelist())
+                self.assertEqual(archive.read('Horde Studio/app/README.md'), b'fixture')
+                self.assertEqual(archive.read('Horde Studio/app/docs/user/README.md'), b'offline chapters')
+                self.assertEqual(archive.read(f'Horde Studio/app/{download_name}'), download)
                 self.assertFalse(any('__pycache__' in name or name.endswith('.pyc')
                                      for name in archive.namelist()))
 

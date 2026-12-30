@@ -213,51 +213,22 @@ async function fetchModelData(modelId, prefix, targetObj) {
         btn.disabled = true;
     }
 
+    const inputId = prefix === 'w-' ? 'w-studio-model' : `${prefix}model`;
+    const editingObject = () => prefix === 'w-' ? state.editingWorld
+        : prefix === 'room-' ? state.editingRoom : state.editingChar;
+    const contextId = prefix === 'w-' ? 'w-studio-context-size' : `${prefix}context-size`;
     try {
         const models = await getOpenRouterModels();
         const matchingModel = models.find(m => m.id === modelId);
+        if ((targetObj && editingObject() !== targetObj)
+            || document.getElementById(inputId)?.value.trim() !== modelId) return null;
+        configureContextSliderForModel(contextId, modelId);
+        updateContextSliderUI(contextId, `${contextId}-val`, `${contextId}-badge`);
         if (matchingModel) {
-            // Auto-populate context size and max tokens
-            let ctxInput = document.getElementById(prefix + 'context-size') || 
-                           document.getElementById(prefix + 'studio-context-size') ||
-                           document.getElementById(prefix === 'w-' ? 'w-studio-context-size' : 'studio-context-size');
-            
-            let maxInput = document.getElementById(prefix + 'max-tokens') ||
-                           document.getElementById(prefix + 'studio-max-tokens') ||
-                           document.getElementById(prefix === 'w-' ? 'w-studio-max-tokens' : 'studio-max-tokens');
-            
-            if (ctxInput) {
-                // Dynamically adjust the context limit slider max and stepping
-                const physicalLimit = matchingModel.context_length || 8192;
-                ctxInput.max = physicalLimit;
-                
-                if (physicalLimit <= 32768) {
-                    ctxInput.step = 1024;
-                } else if (physicalLimit <= 131072) {
-                    ctxInput.step = 2048;
-                } else if (physicalLimit <= 524288) {
-                    ctxInput.step = 8192;
-                } else {
-                    ctxInput.step = 16384;
-                }
-
-                ctxInput.value = Math.min(physicalLimit, 16384);
-                ctxInput.dispatchEvent(new Event('input'));
-            }
-            
-            const maxOutput = matchingModel.top_provider?.max_completion_tokens;
-            if (maxOutput && maxInput) {
-                const currentMax = parseInt(maxInput.value) || 2048;
-                if (currentMax > maxOutput) {
-                    maxInput.value = maxOutput;
-                }
-            }
-
             // Store supported parameters
             const supportedParams = matchingModel.supported_parameters || [];
             if (targetObj) {
                 targetObj.supportedParams = supportedParams;
-                targetObj.contextSize = Math.min(matchingModel.context_length || 8192, 16384);
                 targetObj.modelInputModalities = Array.isArray(matchingModel?.architecture?.input_modalities)
                     ? matchingModel.architecture.input_modalities.map(value => String(value).toLowerCase()) : ['text'];
                 targetObj.modelOutputModalities = Array.isArray(matchingModel?.architecture?.output_modalities)
@@ -272,7 +243,7 @@ async function fetchModelData(modelId, prefix, targetObj) {
             showToast(`Model verified: ${matchingModel.name}`, 'success');
             return matchingModel;
         } else {
-            showToast('Model not found in OpenRouter.', 'error');
+            showToast('This model is not listed by the selected provider. You can still save its exact ID.', 'info');
             const card = document.getElementById(prefix + 'model-info-card') || 
                          document.getElementById(prefix === 'w-' ? 'w-model-info-card' : 'model-info-card');
             if (card) card.classList.add('hidden');
@@ -341,7 +312,7 @@ function populateModelInfoCard(model, prefix = '') {
 
     // Run dynamic verification layer
     if (els.badge) {
-        const context = model.context_length || 8192;
+        const context = Number(model.context_length) || 0;
         const params = model.supported_parameters || [];
         const pricing = model.pricing || {};
         const promptPrice = Number.isFinite(parseFloat(pricing.prompt)) ? (parseFloat(pricing.prompt) * 1000000).toFixed(2) : '—';
@@ -350,7 +321,8 @@ function populateModelInfoCard(model, prefix = '') {
         const hasTools = params.includes('tools') || params.includes('tool_choice');
         const hasJson = params.includes('response_format') || params.includes('structured_outputs');
 
-        if (els.detailsContext) els.detailsContext.textContent = `👁️ Context: ${Math.round(context / 1000)}k tokens`;
+        if (els.detailsContext) els.detailsContext.textContent = context
+            ? `👁️ Context: ${Math.round(context / 1000)}k tokens` : '❓ Context: —';
         if (els.detailsPrice) els.detailsPrice.textContent = `💰 $${promptPrice} / $${completionPrice} (per M)`;
 
         if (els.detailsTools) {
@@ -624,8 +596,7 @@ function loadStudioData() {
     document.getElementById('studio-pres-penalty').value = c.presPenalty !== undefined ? c.presPenalty : 0;
     document.getElementById('studio-rep-penalty').value = c.repPenalty !== undefined ? c.repPenalty : 1.0;
     document.getElementById('studio-min-p').value = c.minP !== undefined ? c.minP : 0.0;
-    configureContextSliderForModel('studio-context-size', c.model);
-    document.getElementById('studio-context-size').value = c.contextSize || 8192;
+    configureContextSliderForModel('studio-context-size', c.model, c.contextSize || 8192);
     updateContextSliderUI('studio-context-size', 'studio-context-size-val', 'studio-context-size-badge');
     
     // Reasoning controls

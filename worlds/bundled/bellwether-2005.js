@@ -1,6 +1,73 @@
 /* Bellwether, 2005: original bundled world definition. */
 (function (root) {
 'use strict';
+
+const corePlayerLabels = {
+    mayor: 'the woman in a plum blazer with square shoulders',
+    principal: 'the man in a blue pinstripe shirt buttoned to the neck',
+    coach: 'the woman in a maroon track jacket with the collar turned up',
+    dj: 'the woman with a copper fringe and a broad grin',
+    chief: 'the man with a close-cropped salt-and-pepper haircut',
+    firecaptain: 'the woman with a neat side part and rolled blue cuffs',
+    mallmgr: 'the man with sharp trouser creases and a thin striped tie',
+    pastor: 'the man with a silver temple curl and a soft drawl',
+    doctor: 'the woman with a low braid and a quick, level voice',
+    editor: 'the woman with a blunt gray bob and a wry half-smile',
+    owner: 'the man with grease on his knuckles and a booming voice',
+    banker: 'the man in a charcoal waistcoat with precisely parted hair',
+    organizer: 'the woman in a moss-green coat with mismatched buttons',
+    studentpres: 'the teen with a side part and a white-collared sweater',
+    skater: 'the teen with a long fringe and scuffed skate shoes',
+    clerk: 'the woman with blunt bangs and chipped cobalt nail polish',
+    retiree: 'the older man in a cream cable-knit cardigan',
+    hoa: 'the woman in a lemon twinset with a silver-streaked bob'
+};
+const residentColors = ['navy', 'rust-red', 'olive', 'brick-red', 'pale blue',
+    'ochre', 'heather gray', 'forest-green', 'burgundy', 'dusty purple'];
+const adultLayers = ['windowpane shirt', 'work flannel', 'ribbed cardigan', 'nylon windbreaker',
+    'crewneck pullover', 'twill overshirt', 'rugby shirt', 'collarless jacket', 'fleece vest',
+    'v-neck sweatshirt', 'short-sleeved polo', 'quilted liner'];
+const teenLayers = ['ringer tee', 'zip-up hoodie', 'thermal shirt', 'striped polo', 'corduroy jacket',
+    'varsity sweatshirt', 'pullover hoodie', 'track top', 'baseball tee', 'ribbon-trim cardigan',
+    'waffle-knit henley', 'denim vest'];
+const workerColors = ['powder-blue', 'tan', 'cherry-red', 'stone-gray', 'pine-green', 'black'];
+const workerLayers = ['button-down with turned-back cuffs', 'canvas jacket with pale seams',
+    'polo with a stretched collar', 'jersey top with contrast stitching',
+    'chore coat with a faded collar', 'sweater with ribbed sleeves'];
+const indefinite = phrase => `${/^[aeiou]/i.test(phrase) ? 'an' : 'a'} ${phrase}`;
+
+function applyPlayerLabels(world) {
+    if (world?.id !== 'world_bellwether_2005') return false;
+    let changed = false;
+    for (const npc of world.entities || []) {
+        if (npc.type !== 'npc' || npc.sessionOrigin || Object.hasOwn(npc, 'playerLabel')
+            || npc.playerDescription) continue;
+        const core = /^bw_core_([a-z]+)$/.exec(npc.id);
+        const resident = /^bw_resident_(\d+)_(a|y)$/.exec(npc.id);
+        const worker = /^bw_worker_(\d+)$/.exec(npc.id);
+        let label = core && Object.hasOwn(corePlayerLabels, core[1]) ? corePlayerLabels[core[1]] : '';
+        if (resident && Number(resident[1]) >= 1 && Number(resident[1]) <= 120) {
+            // A fixed permutation distributes the same palette across streets
+            // without depending on the NPC's name, address or array order.
+            const youth = resident[2] === 'y';
+            const outfit = ((Number(resident[1]) - 1) * 47 + (youth ? 31 : 0)) % 120;
+            const color = residentColors[outfit % residentColors.length];
+            const layer = (youth ? teenLayers : adultLayers)[Math.floor(outfit / residentColors.length)];
+            label = `${youth ? 'a teenager' : 'an adult'} in ${indefinite(`${color} ${layer}`)}`;
+        }
+        if (worker && Number(worker[1]) >= 1 && Number(worker[1]) <= 36) {
+            const outfit = ((Number(worker[1]) - 1) * 13 + 4) % 36;
+            const color = workerColors[outfit % workerColors.length];
+            const layer = workerLayers[Math.floor(outfit / workerColors.length)];
+            label = `a person in ${indefinite(`${color} ${layer}`)}`;
+        }
+        if (!label) continue;
+        npc.playerLabel = label;
+        changed = true;
+    }
+    return changed;
+}
+
 function createBellwether2005World() {
     const locations = [];
     const byId = new Map();
@@ -248,7 +315,7 @@ function createBellwether2005World() {
         {id:'bw_lore_weather',keyword:'weather autumn winter snow storm summer',text:'Bellwether has humid summers, colorful autumns, thunderstorms and snowy winters. Weather changes traffic, school, power, lake use, household costs and where people gather.'}
     ];
 
-    return {
+    const world = {
         id:'world_bellwether_2005', name:'Bellwether, 2005 — A Suburban Life',
         description:`A massive ensemble life simulator set in a complete American town in 2005: ${locations.length} explorable places, ${entities.length} scheduled residents, homes, schools, mall culture, work, family, local politics and no mandatory plot.`, banner:'',
         dmPrompt:`You are the ensemble life-simulation referee for BELLWETHER, 2005. The player can be anybody and pursue any life: school, parenting, work, friendship, dating between consenting adults, family, business, public service, trouble, art, sports, solitude or reinvention. There is no main quest and no chosen protagonist.
@@ -284,8 +351,10 @@ IMMERSION
         gameRules:{profileId:'full_rpg',modules:{stats:true,health:true,conditions:true,checks:true,inventory:true,commerce:true,quests:true,relationships:true,schedules:true,livingWorld:true},vitalStatId:'hp',currencyStatId:'cash',currencyName:'dollars',zeroHpMode:'fail_forward'},
         worldAgent:{enabled:true,intervalTurns:8,model:''}
     };
+    applyPlayerLabels(world);
+    return world;
 }
-const api = Object.freeze({ createBellwether2005World });
+const api = Object.freeze({ createBellwether2005World, applyPlayerLabels });
 root.HordeBellwetherWorld = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

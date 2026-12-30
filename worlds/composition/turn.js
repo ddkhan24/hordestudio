@@ -201,6 +201,7 @@ let getHordeWorldTurnControllerInstanceCache;
 
 function getHordeWorldTurnControllerInstance() {
     if (!getHordeWorldTurnControllerInstanceCache) getHordeWorldTurnControllerInstanceCache = HordeWorldTurnController.create({
+        get submitSceneAction() { return getHordeWorldPlayUiInstance().submitSceneAction; },
         get accumulateWorldToolCall() { return accumulateWorldToolCall; },
         get addNpcKnowledge() { return addNpcKnowledge; },
         get addWorldMessage() { return addWorldMessage; },
@@ -297,7 +298,7 @@ function getHordeWorldTurnControllerInstance() {
         get normalizeWorldPlayerDoorCommand() { return normalizeWorldPlayerDoorCommand; },
         get normalizeWorldTurnReceipt() { return normalizeWorldTurnReceipt; },
         get omitUnnamedWorldRepairCrowd() { return omitUnnamedWorldRepairCrowd; },
-        get openRouterModels() { return openRouterModels; },
+        get getTextModelCatalogEntry() { return getTextModelCatalogEntry; },
         get parseExplicitWorldWaitMinutes() { return parseExplicitWorldWaitMinutes; },
         get parseHordeMarkdown() { return parseHordeMarkdown; },
         get parseLoreKeywords() { return parseLoreKeywords; },
@@ -339,6 +340,7 @@ function getHordeWorldTurnControllerInstance() {
         get shouldRunWorldAgent() { return shouldRunWorldAgent; },
         get showToast() { return showToast; },
         get showWorldTurnError() { return showWorldTurnError; },
+        get writeLivingWorldFile() { return writeLivingWorldFile; },
         get startLinkedNpcJourney() { return startLinkedNpcJourney; },
         get state() { return state; },
         get stopWorldSpeech() { return stopWorldSpeech; },
@@ -398,6 +400,7 @@ function getHordeWorldTurnControllerInstance() {
         get worldNarrationWithArrivalPeople() { return worldNarrationWithArrivalPeople; },
         get worldNarrativeClaimsEmptyAnswer() { return worldNarrativeClaimsEmptyAnswer; },
         get worldNarrativeCompletesExplicitWait() { return worldNarrativeCompletesExplicitWait; },
+        get worldConversationDraft() { return worldConversationDraft; },
         get worldNarrativeRequestsCheck() { return worldNarrativeRequestsCheck; },
         get worldNpcDialogueEvidence() { return worldNpcDialogueEvidence; },
         get worldNpcHasWhereaboutsEvidence() { return worldNpcHasWhereaboutsEvidence; },
@@ -760,6 +763,7 @@ function worldImperativeCheckRequestStart(arg0) { return getHordeWorldNarrationG
 
 function worldNarrativeRequestsCheck(arg0) { return getHordeWorldNarrationGuardInstance().worldNarrativeRequestsCheck.apply(this, arguments); }
 
+function worldConversationDraft(...args) { return getHordeWorldNarrationGuardInstance().worldConversationDraft(...args); }
 function stripWorldCheckScaffolding(arg0) { return getHordeWorldNarrationGuardInstance().stripWorldCheckScaffolding.apply(this, arguments); }
 
 function worldUnverifiedTurnNotice(arg0) { return getHordeWorldNarrationGuardInstance().worldUnverifiedTurnNotice.apply(this, arguments); }

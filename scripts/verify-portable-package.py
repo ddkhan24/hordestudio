@@ -45,6 +45,17 @@ def main():
             'Start Horde Studio.bat', 'start-horde-studio.sh'}
         for name in ('horde-handbook.js', 'horde-manual.js', 'pip-assistant.js', 'pip-knowledge.js', 'horde-support.css'):
             assert (app / name).is_file(), f'Missing support resource: {name}'
+        for folder in ('worlds/tests', 'worlds/media', 'scratch'):
+            assert not (app / folder).exists(), f'Non-runtime directory in portable package: {folder}'
+        assert not any(app.rglob('*.liv_world')), 'The package contains a saved timeline'
+        manual = app / 'docs/user'
+        assert (manual / 'README.md').is_file(), 'Missing portable manual'
+        for page in [app / 'README.md', *manual.rglob('*.md')]:
+            for link in re.findall(r'\]\(([^)\s]+)\)', page.read_text(encoding='utf-8')):
+                if link.startswith(('https:', 'http:', 'mailto:', '#')):
+                    continue
+                target = (page.parent / unquote(link.split('#', 1)[0])).resolve()
+                assert target.is_relative_to(app.resolve()) and target.is_file(), (page.name, link)
         handbook = (app / 'horde-handbook.js').read_text()
         topics = json.loads(handbook.split('Object.freeze(', 1)[1].rsplit(');', 1)[0])['pages']
         for topic in topics:
@@ -101,6 +112,8 @@ try:
                            ('/large-archive.js', b'HordeLargeArchive'),
                            ('/worlds/model-client.js', b'HordeWorldModelClient'),
                            ('/worlds/scene-draft.js', b'HordeWorldSceneDraft'),
+                           ('/worlds/bundled/writing.js', b'HordeBundledWriting'),
+                           ('/worlds/narration.js', b'HordeWorldNarration'),
                            ('/worlds/turn-context.js', b'HordeWorldTurnContext'),
                            ('/assets/worlds/map-editor.js', b'HordeMapEditor'),
                            ('/virtual_humans/frontend/vh-page-builder.js', b'vhOpenPageBuilder'),

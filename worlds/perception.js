@@ -15,12 +15,17 @@ function connected(world, session, from, channel, settings) {
     for (const exit of location?.exits || []) {
         const target = typeof exit === 'string' ? exit : exit?.targetLocationId || exit?.to;
         if (!target || !(world.locations || []).some(item => item.id === target)) continue;
-        const locked = exit?.doorId && session.unlockedExits?.[exit.doorId] !== true
-            && (exit.lockState === 'locked' || !!exit.requiredItem || !!exit.lockKeyItem);
+        const door = exit?.doorId && exit.physicalDoor !== false;
+        const saved = door && session.unlockedExits?.[exit.doorId];
+        const closed = door && (saved !== undefined
+            ? ['closed', 'locked', 'sealed'].includes(saved)
+            : ['locked', 'sealed'].includes(exit.lockState)
+                || ['closed', 'locked', 'sealed'].includes(exit.doorInitialState)
+                || (!exit.doorInitialState && !!(exit.requiredItem || exit.lockKeyItem || exit.allowCheckUnlock)));
         if (channel === 'sight' && exit?.sight !== true) continue;
-        if (channel === 'sight' && locked && exit?.sightWhenClosed !== true) continue;
+        if (channel === 'sight' && closed && exit?.sightWhenClosed !== true) continue;
         const attenuation = finite(exit?.perception?.[channel]?.attenuation,
-            locked ? finite(settings.closedDoorAttenuation, 2) : finite(settings.edgeAttenuation, 1));
+            closed ? finite(settings.closedDoorAttenuation, 2) : finite(settings.edgeAttenuation, 1));
         edges.push({ target, cost: Math.max(0.01, attenuation) });
     }
     return edges;

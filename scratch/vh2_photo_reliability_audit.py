@@ -8,7 +8,7 @@ from virtual_humans.backend import vh2_photo_intent as intent, vh2_workers
 
 class PhotoReliability(unittest.TestCase):
  def test_paid_photo_intent_requires_an_image_request(self):
-  for text in ['Could you send me the address?', 'Can you make dinner?', 'Would you show me the schedule?', 'Can I see you tomorrow?', 'Please send me more details about the invoice.', 'Send me a picture frame.', 'How do you take a photo?', 'Can you explain how to take a photo?', 'Can you take photos?']:
+  for text in ['Could you send me the address?', 'Can you make dinner?', 'Would you show me the schedule?', 'Can I see you tomorrow?', 'Please send me more details about the invoice.', 'Send me a picture frame.', 'Take a look at the photo.', 'Could you give me advice on my picture?', 'How do you take a photo?', 'Can you explain how to take a photo?', 'Can you take photos?']:
    self.assertNotEqual(intent.classify(text, True),'explicit',text)
   for text in ['Send me a photo without a jacket.', 'Please take a wide candid picture in the garden.', 'Could you send a picture?']:
    self.assertEqual(intent.classify(text),'explicit',text)
@@ -22,7 +22,7 @@ class PhotoReliability(unittest.TestCase):
   self.assertEqual(intent.capture_type('Send me a selfie.'),'front_camera_selfie')
   self.assertEqual(intent.capture_type('Send me a photo.'),'personal_photograph')
  def test_explicit_clothes_exclude_old_photos_and_garment_references(self):
-  snapshot={'companion':{'age':30,'lifeProfile':{'socialCircle':[]}},'scene':'A wide photo wearing a red coat.',
+  snapshot={'companion':{'age':30,'photoDirection':'Use the blue sweater','lifeProfile':{'socialCircle':[]}},'scene':'A wide photo wearing a red coat.',
    'photoContext':{'atMs':1000000,'placeId':'home','outfit':'SAVED_BLUE_SWEATER','garmentIds':[]},
    'destination':'private_chat','captureType':'personal_photograph',
    'referenceAssets':[{'role':'identity','assetId':'face','label':'Face'},{'role':'garment','assetId':'old','label':'Old sweater'}]}
@@ -30,6 +30,7 @@ class PhotoReliability(unittest.TestCase):
   with patch.object(vh2_workers,'asset_data',side_effect=lambda db,world,asset:asset):
    request,hashes,refs=vh2_workers.compile_image(None,'offline',state,snapshot,{'model':'fixture','maxReferences':1})
   self.assertEqual(refs,['face']);self.assertNotIn('SAVED_BLUE_SWEATER',request['prompt'])
+  self.assertNotIn('Use the blue sweater',request['prompt'])
   self.assertNotIn('arm length',request['prompt']);self.assertIn('wearing a red coat',request['prompt'])
 
  def test_new_setting_excludes_old_place_and_previous_image(self):
@@ -41,5 +42,20 @@ class PhotoReliability(unittest.TestCase):
   with patch.object(vh2_workers,'asset_data',side_effect=lambda db,world,asset:asset):
    request,hashes,refs=vh2_workers.compile_image(None,'offline',state,snapshot,{'model':'fixture','maxReferences':1})
   self.assertEqual(refs,['face']);self.assertNotIn('SAVED_OFFICE',request['prompt']);self.assertNotIn('SAVED_DESK',request['prompt'])
+
+ def test_private_followup_uses_only_previous_photo_in_same_conversation_generation(self):
+  context={'atMs':1000000,'placeId':'home','outfit':'Grey sweater','garmentIds':[]}
+  snapshot={'companion':{'age':30},'scene':'Another angle.','photoContext':context,
+   'destination':'private_chat','captureType':'personal_photograph',
+   'recipientPersonaId':'mira','recipientConversationGeneration':1,
+   'referenceAssets':[{'role':'identity','assetId':'face','label':'Face'}]}
+  state={'communication':{'personaId':'mira','generation':1},'photos':[
+   {'assetId':asset,'destination':'private_chat','at':at,'photoContext':dict(context),
+    'recipientPersonaId':persona,'recipientConversationGeneration':generation}
+   for asset,at,persona,generation in [('mira-current',900000,'mira',1),
+    ('mira-old',950000,'mira',0),('other-persona',999999,'other',1)]]}
+  with patch.object(vh2_workers,'asset_data',side_effect=lambda db,world,asset:asset):
+   _,_,refs=vh2_workers.compile_image(None,'offline',state,snapshot,{'model':'fixture','maxReferences':2})
+  self.assertEqual(refs,['face','mira-current'])
 
 if __name__=='__main__':unittest.main()

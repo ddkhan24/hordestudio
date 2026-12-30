@@ -7,6 +7,7 @@ const reducer = functionSource('processStructuredActions');
 const receipt = functionSource('commitWorldTurnReceipt');
 const turn = functionSource('executeWorldTurn');
 const agent = functionSource('runWorldAgent');
+const agentReducer = functionSource('applyWorldAgentProposals');
 
 assert.match(receipt, /deferFeedback: context\.deferFeedback === true/);
 assert.match(turn, /\{ \.\.\.candidateContext, deferFeedback: true \}/);
@@ -14,9 +15,14 @@ const transactionIndex = turn.indexOf('}, candidate => candidate.accepted);');
 const feedbackIndex = turn.search(/if \(attempt\.accepted\) \{\s*(?:receiptValidationFeedback = \[\];\s*)?(?:rejectedReceiptProposal = null;\s*)?acceptedTurnReceipt = attempt\.result\.committed\.validation\.receipt;\s*pendingWorldActionFeedback = attempt\.result\.actionResult;/);
 assert(transactionIndex >= 0 && feedbackIndex > transactionIndex,
     'only an accepted transaction may expose pending feedback, including after summary-only salvage');
-assert.match(turn, /const saved = await saveWorldsState\(options\);\s*if \(pendingWorldActionFeedback\)/);
+const saveAt = turn.indexOf('const saved = await saveWorldsState({ ...options, worldId: world?.id });');
+const mirrorAt = turn.indexOf('await writeLivingWorldFile(world, sess)', saveAt);
+const flushAt = turn.indexOf('flushWorldActionFeedback(committedFeedback)', mirrorAt);
+assert(saveAt >= 0 && mirrorAt > saveAt && flushAt > mirrorAt,
+    'save the initiating timeline to IndexedDB before mirroring and releasing feedback');
 assert.match(turn, /pendingWorldActionFeedback = null;[\s\S]*?const rollbackSnapshot/);
-assert.match(agent, /processStructuredActions\(actions, world, sess, \{ deferFeedback: true \}\)/);
+assert.match(agentReducer, /processStructuredActions\(actionArgs, world, sess, \{\s*deferFeedback: true,/);
+assert.match(agent, /await saveWorldsState\(\{ worldId: world\.id \}\);\s*attempt\.commit\(\);[\s\S]*?flushWorldActionFeedback\(\{ feedback: attempt\.result\.feedback \}\)/);
 assert.equal((reducer.match(/showToast\(/g) || []).length, 1,
     'the reducer may only invoke showToast in its immediate-feedback adapter');
 assert.equal((reducer.match(/renderWorld(?:Locations|Entities)\(/g) || []).length, 2,

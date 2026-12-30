@@ -3,8 +3,10 @@
  * Run with: node scratch/world_graph_consistency_audit.js
  */
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const vm = require('node:vm');
-const { app, buildContext } = require('./app_source.js');
+const { buildContext, functionSource } = require('./app_source.js');
 
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
@@ -207,25 +209,120 @@ test('deleting one timeline removes only its story-born people and places', () =
     assert.deepEqual(Array.from(world.locations, location => location.id), ['square', 'secret_b']);
     assert.deepEqual(Array.from(world.entities, entity => entity.id), ['author', 'npc_b']);
     assert.deepEqual(Array.from(world.locations[0].exits), ['to Secret B']);
-    assert.match(app, /removeWorldTimelineOwnedContent\(world, removedSession\.id\)/);
+});
+
+function deletionFixture() {
+    const chosen = { id: 'a', name: 'First summer' };
+    const second = { id: 'b', name: 'Second summer' };
+    const world = { id: 'original', entities: [{ id: 'npc_a', sessionOrigin: 'a' }],
+        locations: [{ id: 'lobby', exits: [{ targetLocationId: 'secret' }] },
+            { id: 'secret', sessionOrigin: 'a' }, { id: 'path' }] };
+    const otherWorld = { ...json(world), id: 'other' };
+    const instance = { activeSessionId: 'a', sessions: [chosen, second] };
+    const state = { activeWorldId: 'original', globalSettings: {}, worlds: [world, otherWorld],
+        worldInstances: { original: instance, other: { activeSessionId: 'a', sessions: [{ id: 'a' }] } } };
+    const dependencies = buildContext(vm, ['getCurrentWorldSession', 'removeWorldTimelineOwnedContent'], { state });
+    const controls = new Map();
+    const calls = { saves: [], files: [], backups: [], toasts: [], renders: 0, preparations: 0 };
+    const document = {
+        getElementById(id) {
+            if (!controls.has(id)) controls.set(id, { addEventListener() {}, setAttribute() {},
+                insertBefore() {}, after() {}, closest() { return this; }, classList: { toggle() {}, remove() {} } });
+            return controls.get(id);
+        },
+        querySelector: () => ({ insertBefore() {}, prepend() {}, append() {}, classList: { remove() {} } }),
+        querySelectorAll: () => [],
+        addEventListener() {}
+    };
+    const context = { document, window: { matchMedia: () => ({ matches: false, addEventListener() {} }) }, console };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'worlds/app/play-ui.js'), 'utf8'), context);
+    const ports = {
+        state,
+        worldTurnInProgress: false,
+        worldMutationInProgress: false,
+        getCurrentWorldSession: dependencies.getCurrentWorldSession,
+        removeWorldTimelineOwnedContent: dependencies.removeWorldTimelineOwnedContent,
+        bumpMemoryEpoch: () => {},
+        bumpWorldEpoch: () => {},
+        prepareCurrentWorldSession: () => { calls.preparations++; },
+        resetWorldInsightFilters: () => {},
+        renderWorldPlayState: () => { calls.renders++; },
+        pendingWorldSnapshotBackups: new Map([['worldSnapshotBackup:original:a', {}], ['worldSnapshotBackup:other:a', {}]]),
+        HordeDB: { delete: async key => calls.backups.push(key) },
+        showConfirmModal: (_title, message, confirm) => Object.assign(calls, { message, confirm }),
+        saveWorldsState: async ({ worldId }) => {
+            calls.saves.push(worldId);
+            assert.equal(ports.worldMutationInProgress, true);
+            if (calls.failSave) throw new Error('fixture storage failure');
+        },
+        livingWorldFileServiceAvailable: async () => true,
+        livingWorldFileRequest: async (action, options) => calls.files.push([action, JSON.parse(options.body)]),
+        showToast: (...toast) => calls.toasts.push(toast)
+    };
+    context.HordeWorldPlayUi.create(ports).setupWorldPlayLogic();
+    const remove = document.getElementById('world-del-session-btn').onclick;
+    return { state, world, otherWorld, instance, chosen, second, calls, ports, remove };
+}
+
+test('a timeline confirmation keeps its original World and timeline after selection changes', async () => {
+    const { state, world, otherWorld, instance, second, calls, ports, remove } = deletionFixture();
+    const otherBefore = json(otherWorld);
+    remove();
+    assert.match(calls.message, /First summer/);
+    instance.activeSessionId = 'b';
+    state.activeWorldId = 'other';
+    await calls.confirm();
+    assert.deepEqual(instance.sessions, [second]);
+    assert.equal(instance.activeSessionId, 'b');
+    assert.deepEqual(json(otherWorld), otherBefore);
+    assert.deepEqual(Array.from(world.locations, place => place.id), ['lobby', 'path']);
+    assert.equal(world.locations[0].exits.length, 0);
+    assert.equal(world.entities.length, 0);
+    assert.deepEqual(calls.saves, ['original']);
+    assert.deepEqual(calls.files, [['delete', { worldId: 'original', timelineId: 'a' }]]);
+    assert.deepEqual(calls.backups, ['worldSnapshotBackup:original:a']);
+    assert.equal(ports.pendingWorldSnapshotBackups.has('worldSnapshotBackup:other:a'), true);
+    assert.equal(calls.preparations, 0);
+    assert.equal(calls.renders, 0);
+    assert.equal(ports.worldMutationInProgress, false);
+});
+
+test('a failed timeline deletion save restores the selected timeline and exact World geography', async () => {
+    const { world, instance, chosen, second, calls, ports, remove } = deletionFixture();
+    const worldBefore = json(world);
+    calls.failSave = true;
+    remove();
+    await calls.confirm();
+    assert.deepEqual(instance.sessions, [chosen, second]);
+    assert.equal(instance.activeSessionId, 'a');
+    assert.deepEqual(json(world), worldBefore);
+    assert.equal(calls.files.length, 0);
+    assert.equal(calls.backups.length, 0);
+    assert.equal(ports.pendingWorldSnapshotBackups.has('worldSnapshotBackup:original:a'), true);
+    assert.equal(ports.worldMutationInProgress, false);
+    assert.match(calls.toasts.at(-1)[0], /timeline was kept/);
 });
 
 test('play and prompt paths resolve exits against the same session world view', () => {
-    assert.match(app, /const playWorldView = worldForSession\(world, sess\)/);
-    assert.match(app, /resolveWorldExitTarget\(playWorldView, exit\)/);
-    assert.match(app, /const visibleWorld = worldForSession\(world, sess\)/);
-    assert.match(app, /getLocationRef\(visibleWorld, ex\.targetLocationId \|\| getExitTargetName\(ex\)\)/);
+    const play = functionSource('renderWorldPlayState');
+    const turn = functionSource('executeWorldTurn');
+    assert.match(play, /const playWorldView = worldForSession\(world, sess\)/);
+    assert.match(play, /HordeWorldPlayerView\.allowedExits\(playWorldView, sess, loc,\s+resolveWorldExitTarget\)/);
+    assert.match(turn, /const visibleWorld = worldForSession\(world, sess\)/);
+    assert.match(turn, /getLocationRef\(visibleWorld, ex\.targetLocationId \|\| getExitTargetName\(ex\)\)/);
 });
 
-let passed = 0;
-for (const { name, fn } of tests) {
-    try {
-        fn();
-        passed++;
-        console.log(`✓ ${name}`);
-    } catch (error) {
-        console.error(`✗ ${name}`);
-        throw error;
+(async () => {
+    let passed = 0;
+    for (const { name, fn } of tests) {
+        try {
+            await fn();
+            passed++;
+            console.log(`✓ ${name}`);
+        } catch (error) {
+            console.error(`✗ ${name}`);
+            throw error;
+        }
     }
-}
-console.log(`\n${passed}/${tests.length} world graph consistency checks passed.`);
+    console.log(`\n${passed}/${tests.length} world graph consistency checks passed.`);
+})().catch(error => { console.error(error); process.exitCode = 1; });

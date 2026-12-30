@@ -827,6 +827,14 @@ function validateWorldTurnReceipt(world, sess, rawReceipt, context = {}) {
                 informationalEvents.push(movement);
                 return;
             }
+            // A voluntary in-room reposition is presentation. Accept it as
+            // informational only when both IDs match the actor's current cell.
+            if (movement.movement_mode === 'voluntary' && !movement.caused_by_actor_id
+                && !event.caused_by_actor_id && fromLoc?.id === toLoc.id
+                && projectedLocations.get(actorId) === toLoc.id) {
+                informationalEvents.push({ ...movement, status: 'in_progress' });
+                return;
+            }
             if (introducedActors.some(npc => npc.id === actorId)) {
                 // A newly named stranger has no prior entity state. Their
                 // introduction already anchors them in the current scene;

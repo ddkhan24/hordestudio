@@ -4,7 +4,8 @@
  */
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { app, buildContext } = require('./app_source.js');
+const { functionSource, buildContext } = require('./app_source.js');
+const { create: createEditor } = require('../worlds/app/editor/controller.js');
 
 const context = {
     console: { warn() {}, log() {}, error() {} },
@@ -96,22 +97,78 @@ test('running the upgrader twice is structurally idempotent', () => {
 });
 
 test('product wiring upgrades definitions, installed built-ins and exposes rollback UI', () => {
-    assert(/STARTER_WORLDS\[index\]\s*=\s*upgradeBundledWorldDefinition/.test(app));
-    assert(/HORDE_INCLUDED_WORLDS[\s\S]{0,160}?\.map\(upgradeBundledWorldDefinition\)/.test(app));
-    assert(/source:\s*'bundled-install'/.test(app));
-    assert(/Download original/.test(app) && /Upgrade &amp; save/.test(app));
-    assert(/World migration rolled back/.test(app));
+    const load = functionSource('loadState');
+    assert.match(load, /STARTER_WORLDS\[index\]\s*=\s*upgradeBundledWorldDefinition\(world\)/);
+    assert.match(load, /globalThis\.HORDE_INCLUDED_WORLDS\s*=\s*globalThis\.HORDE_INCLUDED_WORLDS\s*\.map\(upgradeBundledWorldDefinition\)/);
+    assert.match(load, /!bundledIds\.has\(world\.id\)[^\n]+return world;[\s\S]{0,200}upgradeWorldSchemaData\(world, \{ source: 'bundled-install' \}\)/);
+    assert.match(functionSource('worldMigrationPreview'), /upgradeWorldSchemaData\(world, \{ source: 'world-audit-preview' \}\)/);
+    const migrationPanel = functionSource('renderWorldMigrationSection');
+    assert.match(migrationPanel, /id="world-migration-backup-btn"[^>]*>Download original/);
+    assert.match(migrationPanel, /id="world-migration-apply-btn"[^>]*>Upgrade &amp; save/);
+    const migrationControls = functionSource('wireWorldMigrationControls');
+    assert.match(migrationControls, /catch \(error\) \{\s*console\.error\('World migration rolled back:'[\s\S]{0,280}state\.worlds\[worldIndex\] = previousStored/);
+    assert.match(migrationControls, /await saveState\(\{ allWorldInstances: true \}\);\s*if \(previousStored\) await verifyWorldPersisted\(previousStored\)/);
 });
 
-let passed = 0;
-for (const { name, fn } of tests) {
+test('standalone import migrates legacy places before validation and keeps current templates intact', async () => {
+    const button = {};
+    const input = { click() {} };
+    const previousDocument = globalThis.document;
+    globalThis.document = {
+        getElementById: id => id === 'import-world-btn' ? button : null,
+        createElement: () => input
+    };
+    const state = { worlds: [], worldInstances: {} };
+    const receipts = [];
+    let saves = 0;
     try {
-        fn();
-        passed++;
-        console.log(`✓ ${name}`);
-    } catch (error) {
-        console.error(`✗ ${name}`);
-        throw error;
+        const editor = createEditor({
+            state,
+            validateWorldData: context.validateWorldData,
+            upgradeWorldSchemaData: context.upgradeWorldSchemaData,
+            normalizeAuthoredWorld: context.normalizeAuthoredWorld,
+            worldMediaSummary: () => ({ count: 0 }),
+            saveState: async () => { saves++; },
+            showToast: (message, level) => receipts.push({ message, level })
+        });
+        editor.setupWorldImport();
+        button.onclick();
+        const importTemplate = value => input.onchange({ target: { files: [new Blob([JSON.stringify(value)])] } });
+
+        await importTemplate(legacyWorld());
+        assert.equal(receipts.at(-1).level, 'success', receipts.at(-1).message);
+        assert.equal(state.worlds[0].schemaVersion, 4);
+        assert.equal(state.worlds[0].migrationHistory.at(-1).source, 'template-import');
+        assert.equal(state.worlds[0].locations.find(place => place.id === 'room').parentLocationId, 'house');
+
+        await importTemplate({ name: 'Current schema shaped', locations: [{ id: 'current', name: 'Current' }],
+            places: [{ id: 'ignored', name: 'Old place' }] });
+        assert.equal(receipts.at(-1).level, 'success', receipts.at(-1).message);
+        assert.deepEqual(Array.from(state.worlds[1].locations, place => place.id), ['current']);
+        assert.equal(state.worlds[1].migrationHistory, undefined);
+
+        await importTemplate({ ...legacyWorld(), locations: [] });
+        assert.equal(receipts.at(-1).level, 'error');
+        assert.match(receipts.at(-1).message, /needs at least one location/);
+        assert.equal(state.worlds.length, 2);
+        assert.equal(saves, 2);
+    } finally {
+        if (previousDocument === undefined) delete globalThis.document;
+        else globalThis.document = previousDocument;
     }
-}
-console.log(`\n${passed} world schema migration checks passed.`);
+});
+
+(async () => {
+    let passed = 0;
+    for (const { name, fn } of tests) {
+        try {
+            await fn();
+            passed++;
+            console.log(`✓ ${name}`);
+        } catch (error) {
+            console.error(`✗ ${name}`);
+            throw error;
+        }
+    }
+    console.log(`\n${passed} world schema migration checks passed.`);
+})().catch(error => { console.error(error); process.exitCode = 1; });

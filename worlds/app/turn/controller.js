@@ -32,6 +32,15 @@ async function executeWorldTurn(commandOrReroll = null) {
         // the reply is not temporarily displayed under unrelated old scenes.
         if (wasReadingOlder) (0, __hordeExtractPorts_____.renderWorldPlayState)();
     }
+    // Keep the normal DM re-entry guard synchronous when no direct action matches.
+    if (commandOrReroll == null && globalThis.HordeWorldSceneControls) {
+        const direct = __hordeExtractPorts_____.submitSceneAction();
+        if (direct) return direct;
+    }
+    if (globalThis.HordeWorldSceneControls?.activeBout?.(__hordeExtractPorts_____.getCurrentWorldSession())) {
+        __hordeExtractPorts_____.showToast(globalThis.HordeWorldSceneControls.boutHint, 'info');
+        return;
+    }
     const worldTurnStartedAt = Date.now();
     const controller = new AbortController();
     let turnDeadlineReached = false;
@@ -121,6 +130,8 @@ async function executeWorldTurn(commandOrReroll = null) {
     let turnPreflight = null;
     let resolvedIntentDraft = null;
     let npcDialogueCompiledDraft = null;
+    let compactScene = null;
+    let dialogueDisplay = null;
     let forcedTravelCompiledDraft = null;
     let resolvedIntentTravelTargets = [];
     const resolvedIntentTravelTargetClaims = new Set();
@@ -128,12 +139,27 @@ async function executeWorldTurn(commandOrReroll = null) {
     const turnBindingNonce = globalThis.crypto?.randomUUID?.()
         || `${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const turnProvider = (0, __hordeExtractPorts_____.state).globalSettings?.apiProvider || 'unknown';
+    const turnCatalogSource = (0, __hordeExtractPorts_____.apiBase)();
+    const turnModelCatalog = modelId => (0, __hordeExtractPorts_____.getTextModelCatalogEntry)?.(modelId, turnCatalogSource);
+    const turnContextLimit = (worldConfig, modelId) => Math.min(Number(worldConfig.contextSize) || 32768,
+        Number(turnModelCatalog(modelId)?.context_length) || Infinity);
+    const turnOutputLimit = (tokens, modelId) => Math.min(tokens,
+        Number(turnModelCatalog(modelId)?.top_provider?.max_completion_tokens) || Infinity);
     const worldTurnUsesLocalProvider = (0, __hordeExtractPorts_____.isLocalProvider)();
     const persistResolvedTurn = async (options = {}) => {
         if ((0, __hordeExtractPorts_____.worldTurnPersistenceFence)?.worldId === world?.id) {
             (0, __hordeExtractPorts_____.worldTurnPersistenceFence).committing = true;
         }
-        const saved = await (0, __hordeExtractPorts_____.saveWorldsState)(options);
+        const saved = await (0, __hordeExtractPorts_____.saveWorldsState)({ ...options, worldId: world?.id });
+        // The active timeline can change while a reply is being saved. Write
+        // the same committed World and timeline that owned this turn.
+        if (world && sess) {
+            try { await __hordeExtractPorts_____.writeLivingWorldFile(world, sess); }
+            catch (error) {
+                console.warn('Living World file export failed after IndexedDB committed:', error);
+                __hordeExtractPorts_____.showToast('Timeline saved in browser. Its .liv_world copy could not be updated.', 'error');
+            }
+        }
         if (pendingWorldActionFeedback) {
             const committedFeedback = pendingWorldActionFeedback;
             pendingWorldActionFeedback = null;
@@ -167,7 +193,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             model: String(model || '').slice(0, 150),
             status: Number(status) || 0,
             maxTokens: requestMeta?.max_tokens ?? null,
-            reasoningEffort: requestMeta?.reasoning_effort ?? null,
+            reasoningEffort: requestMeta?.reasoning_effort ?? requestMeta?.reasoning?.effort ?? null,
             durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
             usage: reportedUsage && Object.values(reportedUsage).some(value => value !== null)
                 ? reportedUsage : null
@@ -223,8 +249,14 @@ async function executeWorldTurn(commandOrReroll = null) {
             throw error;
         }
     };
+    const worldRequestSettings = (body, kind) => HordeWorldModelClient.worldRequestSettings(body, {
+        provider: turnProvider, kind, reasoning: canonicalWorld?.reasoning,
+        contextLimit: turnContextLimit(canonicalWorld || {}, body.model),
+        outputLimit: turnOutputLimit(Infinity, body.model), worldLimit: canonicalWorld?.maxTokens
+    });
     const fetchWorldTurnJSON = async (kind, body, init) => {
         if (controller.signal.aborted) throw controller.signal.reason;
+        body = worldRequestSettings(body, kind);
         await prepareTurnModel(body.model);
         // Match the existing local Gemma policy used by streamed World calls.
         // Otherwise hidden reasoning can consume the entire compact JSON budget.
@@ -264,6 +296,31 @@ async function executeWorldTurn(commandOrReroll = null) {
         }, 0);
         return result;
     };
+    const askPresentPeople = async (kind, model, input, people) => {
+        const here = (0, __hordeExtractPorts_____.getLocationRef)(world, sess.playerLocation);
+        const pov = globalThis.HordeWorldPlayerView;
+        const view = pov.scene(world, sess);
+        const body = HordeWorldTurnContext.dialogueRequest(model,
+            (0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(world),
+            input, { name: pov.redactNarration(world, view, here?.name), description: pov.redactNarration(world, view, view.description.slice(0, 750)) },
+            people, HordeWorldNarration.style(world, sess));
+        if (Math.ceil(JSON.stringify(body).length / 3.2) + body.max_tokens + 1000 > turnContextLimit(world, model))
+            return [];
+        turnCallAudit[kind + 'Calls'] = (turnCallAudit[kind + 'Calls'] || 0) + 1;
+        try {
+            const result = await fetchWorldTurnJSON(kind, body, {
+                method: 'POST', signal: controller.signal,
+                headers: { ...(0, __hordeExtractPorts_____.authHeaders)(), 'Content-Type': 'application/json',
+                    ...(0, __hordeExtractPorts_____.attributionHeaders)() } });
+            if (!result.response.ok) throw HordeWorldModelClient.responseError(result.response, result.data);
+            return HordeWorldTurnContext.dialogueParagraphs(HordeWorldModelClient.structuredCompletion(result.data),
+                people, input, (0, __hordeExtractPorts_____.worldOutputLanguage)(world));
+        } catch (error) {
+            if (controller.signal.aborted) throw error;
+            turnCallAudit[kind + 'Error'] = String(error?.message || error).slice(0, 400);
+            return [];
+        }
+    };
     const contextualObjectAuthorizations = new Map();
     const interpretWorldAction = async input => {
         if (!(0, __hordeExtractPorts_____.hasApiCredentials)() || !globalThis.HordeResolvedIntent) return null;
@@ -287,7 +344,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             .map(entity => ({ id: entity.id, name: entity.name || entity.id }));
         const people = (0, __hordeExtractPorts_____.sessionNpcs)(view, canonicalSess).filter(npc =>
             canonicalSess.entityStates?.[npc.id]?.location === current.id)
-            .map(npc => ({ id: npc.id, name: npc.name }));
+            .map(npc => ({ id: npc.id, name: npc.name, visibleLabel: npc.playerLabel || undefined }));
         const lastAttributions = (canonicalSess.worldTurnReceipts || []).at(-1)
             ?.receipt?.speech_attributions || [];
         const lastPlayerSpeech = lastAttributions.filter(item => item.speaker === 'player').at(-1);
@@ -335,9 +392,13 @@ async function executeWorldTurn(commandOrReroll = null) {
                         : exit.text || exit.label || exit.name || '',
                         mode: typeof exit === 'object' ? exit.mode || exit.transport || '' : '',
                         targetId: target?.id || '', targetName: target?.name || '',
-                        doorId: exit?.doorId || '', requiredItem: exit?.requiredItem || '',
+                        doorId: exit?.physicalDoor === false ? '' : exit?.doorId || '', requiredItem: exit?.requiredItem || '',
                         costText: exit?.cost || '', fare: exit?.fare || null };
                 }).slice(0, 40), people },
+            doors: view.locations.flatMap(place =>
+                (place.exits || []).filter(exit => exit?.doorId && exit.physicalDoor !== false)
+                    .map(exit => ({ doorId: exit.doorId, from: place.id,
+                        to: (0, __hordeExtractPorts_____.resolveWorldExitTarget)(view, exit)?.name }))).slice(0, 100),
             playerInventory: (canonicalSess.inventory || []).map(item => typeof item === 'string'
                 ? item : { id: item.id || '', name: item.name || item.id || '', quantity: item.quantity ?? 1 }).slice(0, 60),
             locations: (view.locations || []).map(location => ({ id: location.id,
@@ -359,7 +420,9 @@ async function executeWorldTurn(commandOrReroll = null) {
             ],
             interactables: (view.entities || []).filter(entity => entity.interactable
                 || entity.type === 'interactable').map(entity => ({ id: entity.id,
-                name: entity.name, state: canonicalSess.entityStates?.[entity.id]?.interactableState
+                name: entity.name,
+                locationId: canonicalSess.entityStates?.[entity.id]?.location ?? entity.locationId,
+                state: canonicalSess.entityStates?.[entity.id]?.interactableState
                     || entity.interactable?.initialState || '',
                 transitions: (entity.interactable?.transitions || []).slice(0, 8)
                     .map(transition => ({ from: transition.from, to: transition.to,
@@ -377,14 +440,17 @@ async function executeWorldTurn(commandOrReroll = null) {
                 name: 'resolved_intent_v1', schema: HordeResolvedIntent.schema() } },
             messages: [
                 { role: 'system', content: `Interpret the player's complete message as ordered resolved_intent_v1 steps. Understand German, English, and mixed-language actions, questions, direct and indirect speech equally. Schema keys and enum values remain canonical English identifiers regardless of input language. Preserve names, source text, dialogue meaning, and intentional language switching; never translate source_quote or utterance. Map references by meaning to supplied canonical IDs, never invent translated IDs. Return only schema-matching JSON. Emit one step for each requested action, including attempted, blocked, redundant, and conditional actions. Use exact, non-overlapping source_quote spans in input order; preserve all meaningful text, assigning non-action clauses to context steps. Never split a single source span into duplicate or overlapping actions. For an explicit condition, set depends_on to the earlier action step_index with outcome succeeded; never predict whether it succeeds. Otherwise omit depends_on or use an empty array []. Step zero never has depends_on; no step may depend on itself. Resolve known IDs only from WORLD REFERENCES. If a physical object is named in the message or visible current-location description but has no supplied ID, keep its exact noun phrase in item_id, anchor_id, from_anchor_id, container_id or target_id as appropriate. Never invent an ID. A missing object ID does not change a transfer or interaction into other; the engine resolves identity and existence afterward. Current committed object positions override older description prose. WORLD REFERENCES.npcs lists known NPCs and their current locations; present is true only at the player's current location. Use the exact npc.id for recipient_id and NPC targets, including when the NPC is elsewhere. Do not infer presence from a name alone. Use travel with destination_id for player movement by any route; doors are travel unless the player explicitly opens, closes, locks, unlocks, uses, or operates them, which is interaction with operation and target_id. Use transfer with REQUIRED fields operation (take, drop, give, consume, or move) and item_id, using a canonical ID when available and a noun phrase otherwise. Do not place an operation in activity or to_state. Give additionally requires recipient_id. Use observation for looking or reading, speech for spoken words, question for a question addressed to someone, wait with minutes only when the player explicitly specifies a duration. For waiting for a reply or event, omit minutes or set minutes:null; never guess a default duration, gesture for a momentary gesture, appearance for a requested clothing change with the exact outfit phrase, and activity for a requested lasting activity or posture. For speech or questions, include only words explicitly supplied as spoken content; never invent or elaborate a quotation. If the player asks someone about a topic without specifying exact words, use the exact request phrase as utterance. Preserve only canonical listeners. Use other only for an action that has no supported type. Include only fields relevant to each step; do not add empty or unrelated fields. The World Engine chooses routes and decides all access, resource, item, door, movement, and action outcomes. Never narrate or claim results.` },
-                { role: 'system', content: 'When the player puts a held item inside a registered open container, use transfer operation drop with item_id and container_id. The container_id is the exact registered interactable ID. Do not use give or recipient_id for a container. Ordinary drop without a container omits container_id. The engine checks whether the container is open and reachable. For a quantity request such as three pairs, set transfer.quantity to the requested number. For all or alle, use the currently available quantity of the canonical item in WORLD REFERENCES.items. For a registered interactable with an authored transition, use interaction with target_id and to_state for the requested resulting state; the engine checks the transition and any required item. If several transitions are possible and no result is specified, do not invent one. For speech or question to an NPC, set social_purpose:action_request only if the player asks that NPC to perform a concrete action in the world. Use social_purpose:conversation for information exchange, greetings, or feelings. This classifies the player request only; it never asserts NPC agreement or success.' },
+                { role: 'system', content: 'For take, supply just item_id and operation, never container_id. When the player puts a held item inside a registered open container, use transfer operation drop with item_id and container_id. The container_id is the exact registered interactable ID. Do not use give or recipient_id for a container. Ordinary drop without a container omits container_id. The engine checks whether the container is open and reachable. For a quantity request such as three pairs, set transfer.quantity to the requested number. For all or alle, use the currently available quantity of the canonical item in WORLD REFERENCES.items. For a registered interactable with an authored transition, use interaction with target_id and to_state for the requested resulting state; the engine checks the transition and any required item. If several transitions are possible and no result is specified, do not invent one. For speech or question to an NPC, set social_purpose:action_request only if the player asks that NPC to perform a concrete action in the world. Use social_purpose:conversation for information exchange, greetings, or feelings. This classifies the player request only; it never asserts NPC agreement or success.' },
                 { role: 'system', content: 'Spatial item placement is a fifth transfer operation: move. Use move with anchor_id and relation for directly moving a loose item to a local surface. Use drop with anchor_id and relation when the player already holds it. Use take, then drop for an explicit pickup followed by placement. For take, from_anchor_id is an expected current position. If WORLD REFERENCES.items shows a confirmed anchor for the item and the player names a source surface, put the player-named source in from_anchor_id even when it differs from the stored anchor; the engine must check the contradiction. If the item has no confirmed anchor, omit from_anchor_id even when the player names a source surface; descriptive prose is not a committed position. Omit anchor_id on take. Resolve destination anchors from registered local entities when possible; otherwise preserve the noun phrase for later evidence checks. Keep the same item reference across both steps. Relation always describes the item relative to anchor_id: if an item is placed on a surface near another object, use the surface as anchor_id and on as relation; the nearby object is context, not a second anchor. The engine validates all positions.' },
                 { role: 'system', content: 'A single greeting or question to two named NPCs is one speech or question step with both canonical IDs in target_ids. Keep the full address and quoted words in its one source_quote. If the player first observes, gestures, or addresses another NPC, preserve those earlier actions as separate ordered steps. WORLD REFERENCES.activeAddresseeIds contains only the last confirmed player-speech addressee who is still physically present; it is a dialogue cue, not evidence that the NPC accepted or performed anything. An imperative or short continuation addressed to that NPC is player speech with social_purpose:action_request, never the player performing that action. A statement that an NPC acts does not itself authorize a completed NPC event. For stateful player appearance and activity set actor_id:player only when the player is clearly the actor; leave genuine ambiguity unresolved.' },
+                { role: 'system', content: 'Classify locally, without deciding outcomes. Keeping hold of an item, a pause or stopping by a feature of this room is context. Looking, listening or reading and a related question to oneself are observation, never a request to a person. Use only objects in the relevant room. Use doors[].doorId from the room reached by earlier steps when trying a door. An unlock operation sets a door to open. Holding up a carried document to read it and asking what it says is a single observation. Keep a quoted question and its attribution such as I ask the clerk in the same source_quote. Output one JSON object with exactly two top-level keys. Use this shape: {"protocol":"resolved_intent_v1","steps":[{"kind":"travel","source_quote":"I walk to the pier","destination_id":"place_id"},{"kind":"question","source_quote":"I ask the clerk where the boat is","target_ids":["npc_id"],"utterance":"where the boat is","social_purpose":"conversation"}]}. Replace all example values. Each step needs kind and source_quote. No step_index, type, markdown, or commentary. For a question to the narrator about what is perceptible, use observation. When reading a sign or noticing scenery, use observation without target_id unless a registered target is known.' },
                 { role: 'user', content: `WORLD REFERENCES (IDs are canonical; facts do not grant permission):\n${JSON.stringify(references)}\n\nPLAYER MESSAGE:\n${String(input || '').slice(0, 5000)}` }
             ] };
+        body.max_tokens = turnOutputLimit(body.max_tokens, body.model);
+        Object.assign(body, worldRequestSettings(body, 'resolvedIntent'));
         const intentPromptCharacters = JSON.stringify({ messages: body.messages,
             response_format: body.response_format }).length;
-        const intentContextLimit = Number(canonicalWorld.contextSize) || 32768;
+        const intentContextLimit = turnContextLimit(canonicalWorld, body.model);
         if (turnCallAudit?.metrics) {
             turnCallAudit.metrics.intentPromptCharacters = intentPromptCharacters;
             turnCallAudit.metrics.intentEstimatedTokens = Math.ceil(intentPromptCharacters / 3.2);
@@ -426,6 +492,13 @@ async function executeWorldTurn(commandOrReroll = null) {
                 ({ response, data } = await fetchWorldTurnJSON('resolvedIntent', compatibleBody, init));
             }
             if (!response.ok) throw HordeWorldModelClient.responseError(response, data);
+            const retry = HordeWorldModelClient.compactIntentRetry(body, turnProvider, data);
+            if (retry && turnBudgetRemaining - (performance.now() - turnBudgetStarted) > 15000) {
+                turnCallAudit.intentInterpretationCalls++;
+                turnCallAudit.intentLengthRetry = true;
+                ({ response, data } = await fetchWorldTurnJSON('resolvedIntentRepair', retry, init));
+                if (!response.ok) throw HordeWorldModelClient.responseError(response, data);
+            }
             intentStage = 'parsing';
             let parsed = HordeWorldModelClient.structuredCompletion(data);
             rawIntentProposal = parsed;
@@ -490,6 +563,19 @@ async function executeWorldTurn(commandOrReroll = null) {
                     normalizedProposal = recovered;
                     turnCallAudit.resolvedIntentRecovery = 'complete_dialogue_from_original_input';
                 }
+            }
+            // Keeping hold of an already held item is background to a read,
+            // not a second pickup. Never create an item from this context.
+            for (const step of normalizedProposal.steps) {
+                if (!['other', 'activity', 'transfer'].includes(step.kind)
+                    || step.operation && step.operation !== 'take' || step.depends_on?.length
+                    || !normalizedProposal.steps.some(entry => entry.kind === 'observation')) continue;
+                const match = /^(?:I\s+)?keep hold of (?:the )?([^,.!?]+)[,.!?]?$/iu.exec(step.source_quote.trim());
+                if (!match || !view.entities.some(item => item.type === 'item'
+                    && item.name?.toLowerCase() === match[1].toLowerCase()
+                    && hasItemId(canonicalSess.inventory, item))) continue;
+                normalizedProposal.steps[normalizedProposal.steps.indexOf(step)] = {
+                    kind: 'context', source_quote: step.source_quote };
             }
             // A schema-valid `other` can still hide an ordinary action (or
             // several actions in one source span). Ask the same interpreter
@@ -565,7 +651,16 @@ async function executeWorldTurn(commandOrReroll = null) {
             // into such a precondition when this item's position is unknown.
             // Keep a known but different anchor so the reducer can reject it.
             for (const [stepIndex, step] of normalizedProposal.steps.entries()) {
-                if (step?.kind !== 'transfer' || !step.from_anchor_id) continue;
+                if (step?.kind !== 'transfer') continue;
+                // container_id describes a destination, never a source. Models
+                // sometimes repeat the true source on a pickup. Accept that
+                // redundant hint only for the exact item in its actual container.
+                // The item_transfer reducer still checks reach and open state.
+                if (step.operation === 'take' && step.container_id) {
+                    const item = view.entities.find(item => item.type === 'item' && item.id === step.item_id);
+                    if (item && itemPosition(item).containerId === step.container_id) delete step.container_id;
+                }
+                if (!step.from_anchor_id) continue;
                 const itemRef = String(step.item_id || '').normalize('NFKC')
                     .toLocaleLowerCase().trim();
                 const matchingItems = (view.entities || []).filter(entity =>
@@ -606,6 +701,8 @@ async function executeWorldTurn(commandOrReroll = null) {
             }
             if (previousCoveredStep && coverageCursor < input.length)
                 previousCoveredStep.source_quote += input.slice(coverageCursor);
+            globalThis.HordeWorldSceneControls?.groundDoors?.(normalizedProposal.steps,
+                view, canonicalSess, __hordeExtractPorts_____.resolveWorldExitTarget);
             let checked = HordeResolvedIntent.validate(normalizedProposal,
                 { input, references: known,
                     currentLocationId: canonicalSess.playerLocation });
@@ -646,7 +743,10 @@ async function executeWorldTurn(commandOrReroll = null) {
                     && checked.errors?.some(error => error.step_index === index
                         && error.reason === reason));
                 const freeObservation = step.kind === 'observation' && checked.ok
-                    && !checked.intent.steps[index]?.target_id;
+                    && !checked.intent.steps[index]?.target_id
+                    // A read-only look must not trigger a second object generator
+                    // that replaces an entire sequence with one speculative result.
+                    && activeSteps.length === 1 && !canonicalWorld.actionRules?.unified;
                 return [...physical.map(([field, reason]) => ({ step, field, reason })),
                     ...(freeObservation ? [{ step, field: 'target_id',
                         reason: 'unknown_intent_target' }] : [])];
@@ -869,7 +969,8 @@ async function executeWorldTurn(commandOrReroll = null) {
                                 && unresolved.kind === 'observation'
                                 && !unresolved.target_id)) {
                             const language = (0, __hordeExtractPorts_____.worldOutputLanguage)(canonicalWorld);
-                            const namedTarget = String(proposal?.name || target).trim().slice(0, 160);
+                            const namedTarget = (view.entities || []).find(entity => entity.id === target)?.name
+                                || String(proposal?.name || target).trim().slice(0, 160);
                             const text = decision.status === 'ambiguous'
                                 ? language === 'de' ? 'Mehrere Gegenstände kommen infrage. Welchen meinst du?'
                                     : 'Several objects could fit. Which one do you mean?'
@@ -1088,7 +1189,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             confirmedSpeech: preflight.intent?.speech?.quote || null,
             outputLanguage: (0, __hordeExtractPorts_____.worldOutputLanguage)(canonicalWorld),
             origin: origin ? { id: origin.id, name: origin.name,
-                scene: String(origin.description || '').slice(0, 180) } : null,
+                scene: String(origin.playerDescription || origin.description || '').slice(0, 180) } : null,
             target: target ? { id: target.id, name: target.name,
                 scene: preflight.status === 'succeeded' ? arrival.scene : '' } : null,
             presentPeople: preflight.status === 'succeeded' ? arrival.presentPeople.map(person => ({
@@ -1106,9 +1207,9 @@ async function executeWorldTurn(commandOrReroll = null) {
         };
         const body = {
             model: canonicalWorld.model || (0, __hordeExtractPorts_____.state).globalSettings.defaultModel,
-            stream: false, max_tokens: 140, temperature: 0.7,
+            stream: false, max_tokens: turnOutputLimit(320, canonicalWorld.model), temperature: 0.73,
             messages: [
-                { role: 'system', content: `The World has already decided this movement. ${(0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(canonicalWorld)} Write one or two natural, atmospheric player-facing sentences. If the move succeeded, mention every person in presentPeople and only their supplied activity, when any. You may vary the wording while keeping all described actions grounded in the supplied scene facts. If confirmedSpeech is present, include the player's exact quoted words once after the move; do not invent a reply. Only mention physical objects actually present in the supplied scene facts; light or warmth does not imply a lamp. Respect confirmedOutcome, origin, target, route, and supplied scene facts. Do not invent another move, item, key, NPC action, opened door, injury, cost, or lasting change. Do not call tools, output JSON, request a receipt, or decide mechanics.` },
+                { role: 'system', content: `The World has already decided this movement. ${(0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(canonicalWorld)} ${HordeWorldNarration.direction(canonicalWorld, originSession)} Write one or two natural, atmospheric player-facing sentences. ${globalThis.HordeWorldPlayerView?.narrationGuidance || "Keep the prose in the player’s limited point of view."} You may vary the wording while keeping all described actions grounded in the supplied scene facts. If confirmedSpeech is present, include the player's exact quoted words once after the move; do not invent a reply. Only mention physical objects actually present in the supplied scene facts; light or warmth does not imply a lamp. Respect confirmedOutcome, origin, target, route, and supplied scene facts. Do not invent another move, item, key, NPC action, opened door, injury, cost, or lasting change. Do not call tools, output JSON, request a receipt, or decide mechanics.` },
                 { role: 'user', content: JSON.stringify(packet) }
             ]
         };
@@ -1128,8 +1229,8 @@ async function executeWorldTurn(commandOrReroll = null) {
             if (!response.ok) return safeFallback(`model_http_${response.status}`);
             const raw = String(data?.choices?.[0]?.message?.content || '').trim();
             const visible = String((0, __hordeExtractPorts_____.scrubNarrativeArtifacts)(raw)).trim();
-            if (!(0, __hordeExtractPorts_____.hasReadableWorldNarrative)(visible) || visible.length > 500
-                || /[{}<>]|\b(?:actor_move|state_updates|receipt|world_state_version)\b/i.test(visible)
+            if (HordeWorldNarration.isWritingNote(visible) || !(0, __hordeExtractPorts_____.hasReadableWorldNarrative)(visible) || visible.length > 500
+                || /[{}<>]|\b(?:actor_move|state_updates|world_turn_receipt|world_state_version|scene_draft_v[23])\b/i.test(visible)
                 || (0, __hordeExtractPorts_____.worldNarrativeRequestsCheck)(visible)) return safeFallback('invalid_narration');
             const conflicts = (0, __hordeExtractPorts_____.worldConfirmedMovementNarrativeConflicts)(canonicalWorld,
                 originSession, confirmedSession, preflight, visible);
@@ -1180,16 +1281,38 @@ async function executeWorldTurn(commandOrReroll = null) {
                 event.action_id === action_id && event.status === 'completed'
                     && outcome === 'succeeded').map(event => event.type) }));
         const sceneView = (0, __hordeExtractPorts_____.worldForSession)(canonicalWorld, afterSession);
+        const sceneFacts = globalThis.HordeWorldPlayerView.narrationContext(sceneView, afterSession,
+            __hordeExtractPorts_____.resolveWorldExitTarget, canonicalSess.history,
+            isReroll ? canonicalSess.history.at(-1)?.id : null);
+        if (sceneView.actionRules?.unified && (0, __hordeExtractPorts_____.worldOutputLanguage)(canonicalWorld) === 'en') {
+            const barrier = globalThis.HordeWorldPlayerView.blockedDoor(intent, outcomes, sceneFacts, arrival);
+            if (barrier) {
+                turnCallAudit.resolvedIntentNarration = { accepted: true, source: 'blocked_door' };
+                return withMovement(barrier);
+            }
+        }
+        const visibleItems = new Set((sceneFacts.room?.items || []).map(item => item.id));
         const authoredItems = (sceneView.entities || []).filter(entity => entity.type === 'item');
-        const inventoryOwns = (inventory, entity) => (inventory || []).some(entry =>
-            entry && typeof entry === 'object' ? entry.id === entity.id
-                : entry === entity.name && authoredItems.filter(item =>
-                    item.name === entity.name).length === 1);
-        const itemPositions = authoredItems.slice(0, 100).map(entity => {
-            const owner = inventoryOwns(afterSession.inventory, entity) ? 'player'
-                : (sceneView.entities || []).find(npc => npc.type === 'npc'
-                    && inventoryOwns(afterSession.entityStates?.[npc.id]?.inventory, entity))?.id || '';
+        const itemByName = new Map();
+        for (const item of authoredItems) itemByName.set(item.name, itemByName.has(item.name) ? null : item.id);
+        const owners = new Map();
+        const indexInventory = (owner, inventory) => {
+            for (const entry of inventory || []) {
+                const id = typeof entry === 'string' ? itemByName.get(entry) : entry?.id;
+                if (id && !owners.has(id)) owners.set(id, owner);
+            }
+        };
+        indexInventory('player', afterSession.inventory);
+        for (const npc of sceneView.entities || []) {
+            if (npc.type === 'npc') indexInventory(npc.id, afterSession.entityStates?.[npc.id]?.inventory);
+        }
+        const itemPositions = authoredItems.map(entity => {
+            const owner = owners.get(entity.id);
+            if (!owner && !visibleItems.has(entity.id)) return null;
             return { id: entity.id, name: entity.name,
+                description: owner && owner !== 'player' ? ''
+                    : entity.properties?.readable ? sceneFacts.describe({ description: entity.properties.visibleDescription })
+                        : sceneFacts.describe(entity),
                 owner_id: owner || null,
                 location_id: owner ? null : afterSession.entityStates?.[entity.id]?.location
                     || entity.locationId || entity.location || entity.startLocation || null,
@@ -1200,7 +1323,28 @@ async function executeWorldTurn(commandOrReroll = null) {
                 container_id: Object.hasOwn(afterSession.entityStates?.[entity.id] || {}, 'containerId')
                     ? afterSession.entityStates[entity.id].containerId || null
                     : entity.properties?.containerId || null };
-        });
+        }).filter(Boolean);
+        if (sceneView.actionRules?.unified && outcomes.length === 1
+            && (0, __hordeExtractPorts_____.worldOutputLanguage)(canonicalWorld) === 'en'
+            && ['interactable_out_of_reach', 'item_out_of_reach'].includes(outcomes[0].reason)) {
+            turnCallAudit.resolvedIntentNarration = { accepted: true, source: 'out_of_reach' };
+            return withMovement('You can’t reach that from here.');
+        }
+        if ([...linked.outcomes.values()].every(outcome => outcome === 'succeeded')) {
+            const company = sceneView.actionRules?.unified
+                && (0, __hordeExtractPorts_____.worldOutputLanguage)(canonicalWorld) === 'en'
+                && globalThis.HordeWorldPlayerView.visibleCompany(
+                    intent, input, arrival.presentPeople);
+            if (company) {
+                turnCallAudit.resolvedIntentNarration = { accepted: true, source: 'visible_people' };
+                return withMovement(company);
+            }
+            const record = globalThis.HordeWorldPlayerView.readRecord(intent, input, sceneView, sceneFacts, itemPositions);
+            if (record) {
+                turnCallAudit.resolvedIntentNarration = { accepted: true, source: 'authored_document' };
+                return withMovement(record);
+            }
+        }
         const confirmedToPlayer = new Set((linked.confirmedEffects || []).filter(effect =>
             effect.type === 'item_transfer' && effect.result === 'changed'
                 && effect.payload?.to_id === 'player').map(effect => effect.payload.item_id));
@@ -1232,8 +1376,10 @@ async function executeWorldTurn(commandOrReroll = null) {
                 const risk = ownershipRisks.find(entry => entry.index === actionIndex);
                 if (!risk) return passage.text;
                 if (risk.kind === 'request') {
-                    const owner = sceneView.entities?.find(entity =>
-                        entity.id === risk.item.owner_id)?.name || risk.item.owner_id;
+                    const owner = globalThis.HordeWorldPlayerView.scene(sceneView, afterSession)
+                        .people.find(person => person.id === risk.item.owner_id)?.name;
+                    if (!owner) return german ? 'Du hast den Gegenstand nicht erhalten.'
+                        : 'You haven’t received the item.';
                     return german
                         ? `Du bittest ${owner} um die Rückgabe des Gegenstands „${risk.item.name}“. Der Gegenstand bleibt bei ${owner}.`
                         : `You ask ${owner} to return the item “${risk.item.name}”. It remains with ${owner}.`;
@@ -1244,6 +1390,7 @@ async function executeWorldTurn(commandOrReroll = null) {
         if (!(0, __hordeExtractPorts_____.hasApiCredentials)()) return report('model_unavailable');
         const evidence = {
             playerRequest: String(input || '').slice(0, 1600),
+            narrativeVoice: HordeWorldNarration.style(sceneView, afterSession),
             orderedIntent: intent.steps.map(step => ({ quote: step.source_quote,
                 kind: step.kind, target_ids: step.target_ids || [],
                 social_purpose: step.social_purpose || '' })),
@@ -1253,22 +1400,19 @@ async function executeWorldTurn(commandOrReroll = null) {
                 && linked.outcomes.get(event.action_id) === 'succeeded').slice(0, 60),
             witnessedNpcMovement: witnessedMovement,
             playerSpeech: (compiled.speech || []).filter(item =>
-                linked.outcomes.get(item.action_id) === 'succeeded').map(item => ({
+                linked.outcomes.get(item.action_id) === 'succeeded'
+                && (item.listeners?.some(id => id !== 'player') || /["“„«]/u.test(input))).map(item => ({
                 quote: item.quote || item.statement, speaker: item.speaker,
                 listeners: item.listeners })),
             playerInventory: (afterSession.inventory || []).slice(0, 60).map(item =>
                 typeof item === 'string' ? { name: item, quantity: 1 }
                     : { id: item.id || '', name: item.name || '',
                         quantity: item.quantity ?? 1 }),
-            itemPositions,
-            currentInteractables: ((0, __hordeExtractPorts_____.worldForSession)(canonicalWorld, afterSession).entities || [])
-                .filter(entity => entity.interactable
-                    && (afterSession.entityStates?.[entity.id]?.location
-                        || entity.locationId || entity.location || entity.startLocation)
-                        === afterSession.playerLocation)
-                .slice(0, 40).map(entity => ({ id: entity.id, name: entity.name,
-                    state: afterSession.entityStates?.[entity.id]?.interactableState
-                        || entity.interactable.initialState || '' })),
+            itemPositions: itemPositions.filter(item => !item.owner_id || item.owner_id === 'player').slice(0, 60),
+            currentInteractables: sceneFacts.currentInteractables,
+            doors: sceneFacts.doors,
+            earlierHere: beforeSession.playerLocation === afterSession.playerLocation
+                && !witnessedMovement.length ? sceneFacts.previous : [],
             currentLocation: arrival.locationId,
             currentLocationName: arrival.locationName,
             playerActivity: String(afterSession.playerActivity || '').slice(0, 180),
@@ -1278,8 +1422,7 @@ async function executeWorldTurn(commandOrReroll = null) {
                 .slice(-6).map(event => ({ type: event.type, turn: event.turn,
                     activity: String(event.activity || '').slice(0, 180),
                     to_location_id: event.to_location_id || '' })),
-            scene: (beforeSession.playerLocation !== afterSession.playerLocation
-                || intent.steps.some(step => step.kind === 'observation')) ? arrival.scene : '',
+            scene: arrival.scene,
             presentPeople: arrival.presentPeople
         };
         (0, __hordeExtractPorts_____.worldDebugActivity)(canonicalWorld, canonicalSess, 'npc_narration_context', {
@@ -1289,12 +1432,30 @@ async function executeWorldTurn(commandOrReroll = null) {
                 goal: person.goal || null }))
         });
         const body = { model: canonicalWorld.model || (0, __hordeExtractPorts_____.state).globalSettings.defaultModel,
-            stream: false, max_tokens: 400, temperature: 0.72,
+            stream: false, max_tokens: Math.min(1200, Math.max(400, Number(canonicalWorld.maxTokens) || 650)), temperature: 0.72,
             messages: [
-                { role: 'system', content: `The World Engine has already resolved this turn. ${(0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(canonicalWorld)} Tell the result in concise, vivid prose (one to three short paragraphs). Use confirmedEvents, confirmedEffects and witnessedNpcMovement as the only evidence of this turn's state changes. The witnessedNpcMovement sentences are already presented to the player, so do not repeat them. In outcomes, state_change:false means no persistent world change, even when the action succeeded as speech, observation or another effect-free action. Respect each action outcome: blocked, failed, already_satisfied, skipped and unresolved actions did not succeed. Use playerInventory and itemPositions as authoritative ownership and location. A request, promise, offer, agreement or attempt never transfers an item; only a changed item_transfer effect does. Using a loose item does not pick it up. Use currentInteractables as the authoritative current object states; a blocked attempt to open an already open object does not close it. Preserve supplied direct playerSpeech verbatim and do not invent dialogue for the player; indirect requests remain indirect. Only presentPeople can respond directly. Their visible and reachable fields come from canonical state. Do not describe a visible, reachable person as absent without a confirmed obstruction. When a present person audibly answers or speaks in a conversation the player follows, give their actual words where possible; silence, refusal, evasion and inaudibility remain possible. Do not merely announce that someone answered or repeat the player's request as the outcome. A present NPC may give an in-character reply without performing an unconfirmed physical action. Continue their witnessed conversation and knowledge; do not grant unseen knowledge or treat hearsay as fact. Intentional language switching in dialogue is allowed; the configured narrative language still governs narration. You may describe atmosphere from scene and conversational replies from presentPeople, but do not invent a state change, item, route, movement, injury, cost, physical NPC action, or completed player action. Do not output JSON, instructions, receipts or analysis.` },
-                { role: 'system', content: 'Process orderedIntent in sequence. On arrival, mention every person in presentPeople and only their supplied activity, when any. For each question addressed to a present, reachable NPC, show that NPC answering, refusing, or visibly declining to answer; do not stop after describing an earlier observation or repeating the player\'s question. A spoken suggestion also deserves an in-character acknowledgement when that NPC is present, without treating the suggested physical action as completed. Keep currentLocationName and playerActivity consistent with the ending scene. RecentPlayerEvents are confirmed prior actions: use them for short scene continuity when no later action supersedes them, without inventing a lasting posture. Do not repeat an unchanged room or inventory description unless the player asks about it or it directly matters to this action.' },
+                { role: 'system', content: `The World Engine has already resolved this turn. ${(0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(canonicalWorld)} Tell the result in concise, vivid prose. ${HordeWorldNarration.sceneCraft} ${HordeWorldNarration.speechCraft} ${globalThis.HordeWorldPlayerView?.narrationGuidance || "Keep the prose in the player’s limited point of view."} Knowledge and acting notes belong to the speaker alone. Use introductionName only if that NPC gives their name. Use confirmedEvents, confirmedEffects and witnessedNpcMovement as the only evidence of this turn's state changes. The witnessedNpcMovement sentences are already presented to the player, so do not repeat them. In outcomes, state_change:false means no persistent world change, even when the action succeeded as speech, observation or another effect-free action. Respect each action outcome: blocked, failed, already_satisfied, skipped and unresolved actions did not succeed. Use playerInventory and itemPositions as authoritative ownership and location. A request, promise, offer, agreement or attempt never transfers an item; only a changed item_transfer effect does. Using a loose item does not pick it up. Use currentInteractables as the authoritative current object states; a blocked attempt to open an already open object does not close it. Preserve supplied direct playerSpeech verbatim and do not invent dialogue for the player; indirect requests remain indirect. Only presentPeople can respond directly. Their visible and reachable fields come from canonical state. Do not describe a visible, reachable person as absent without a confirmed obstruction. When a present person audibly answers or speaks in a conversation the player follows, give their actual words where possible; silence, refusal, evasion and inaudibility remain possible. Do not merely announce that someone answered or repeat the player's request as the outcome. A present NPC may give an in-character reply without performing an unconfirmed physical action. Continue their witnessed conversation and knowledge; do not grant unseen knowledge or treat hearsay as fact. Intentional language switching in dialogue is allowed; the configured narrative language still governs narration. You may describe atmosphere from scene and conversational replies from presentPeople, but do not invent a state change, item, route, movement, injury, cost, physical NPC action, or completed player action. Do not output JSON, instructions, receipts or analysis.` },
+                { role: 'system', content: 'Process orderedIntent in sequence. Use the public names, descriptions, and observable activity in presentPeople. Focus on people relevant to the action or to a salient visible detail. For each question addressed to a present, reachable NPC, show that NPC answering, refusing, or visibly declining to answer; do not stop after describing an earlier observation or repeating the player\'s question. A spoken suggestion also deserves an in-character acknowledgement when that NPC is present, without treating the suggested physical action as completed. Keep currentLocationName and playerActivity consistent with the ending scene. RecentPlayerEvents are confirmed prior actions: use them for short scene continuity when no later action supersedes them, without inventing a lasting posture. Do not repeat an unchanged room or inventory description unless the player asks about it or it directly matters to this action.' },
+                { role: 'system', content: 'Follow narrativeVoice for style only. An unaddressed question while looking or reading asks the narrator for information. Answer through what is legible or observable without inventing speech for anyone. Use earlierHere for continuity only. Never add dialogue as the player observes. Visible items with no description are identifiable by their supplied names only. Do not invent their contents, an inscription or even blank pages. Use the exact given name of a register, receipt or book. Do not infer who left a mark, how long they have been gone or what the player left behind. No invented contents in empty drawers. Do not give fixtures new controls, signs or deadlines. Give no directions to the player or closing commentary. Follow the current evidence when things change. For a small action write one or two short paragraphs in the present tense. Start on the point of interest. Let a physical detail do the work, then stop. When reading, give the actual contents from the visible object descriptions, including the requirements and consequences relevant to the question. Report meaning faithfully. Never add a rule, time, name, name tag, document, quoted inscription or guarantee. Do not supply names from a signature or badge unless the visible description explicitly gives it. Use a known name in place of a generic label. Don’t paraphrase every scene detail. Vary the opening and avoid repeating what the player just did. Behind a closed door, silence and uncertainty are possible. Never manufacture activity or people there. Keep NPCs who just left offstage. No repeated arrival announcements, internal IDs or generic summaries.' },
                 { role: 'user', content: JSON.stringify(evidence) }
             ] };
+        body.max_tokens = turnOutputLimit(body.max_tokens, body.model);
+        const quietMovement = sceneView.actionRules?.unified && intent.steps.some(step => step.kind === 'travel')
+            && !intent.steps.some(step => ['question', 'speech'].includes(step.kind)) && !evidence.playerSpeech.length;
+        if (quietMovement) body.messages.splice(-1, 0, { role: 'system', content:
+            'This is a movement turn without conversation. Follow narrativeVoice if supplied. Describe the change in surroundings from the player’s position. Use at most 80 words. Do not make anyone speak, give directions or announce a deadline. No invented signs, papers or new evidence. Name the outcome of each attempted action, including any barrier that stopped the player. Use only details the player could perceive without another action. A closed door tells you nothing about who is beyond it. presentPeople is exhaustive. If empty, no one else is visible. Present people at a former location cannot appear here.' });
+        const quietLook = !evidence.playerSpeech.length && HordeWorldNarration.quietLook(input)
+            && !evidence.confirmedEffects.length && outcomes.every(action => !action.state_change && action.outcome === 'succeeded')
+            && intent.steps.every(step => ['observation', 'context', 'question', 'activity', 'gesture'].includes(step.kind)
+                && !step.recipient_id && !step.target_ids?.length);
+        const quietView = quietLook && globalThis.HordeWorldPlayerView.scene(sceneView, afterSession);
+        if (quietView) {
+            const small = HordeWorldNarration.sensoryRequest(body.model,
+                (0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(canonicalWorld), input,
+                sceneView, afterSession, quietView, sceneFacts);
+            body.messages = small.messages;
+            body.temperature = small.temperature;
+        }
         const narrationPromptCharacters = JSON.stringify(body.messages).length;
         if (turnCallAudit?.metrics) {
             turnCallAudit.metrics.resolvedNarrationPromptCharacters = narrationPromptCharacters;
@@ -1302,7 +1463,7 @@ async function executeWorldTurn(commandOrReroll = null) {
                 narrationPromptCharacters / 3.2) + body.max_tokens;
         }
         if (Math.ceil(narrationPromptCharacters / 3.2) + body.max_tokens + 1000
-            > (Number(canonicalWorld.contextSize) || 32768))
+            > turnContextLimit(canonicalWorld, body.model))
             return report('narration_context_budget');
         turnCallAudit.resolvedIntentNarrationCalls = (turnCallAudit.resolvedIntentNarrationCalls || 0) + 1;
         try {
@@ -1314,10 +1475,13 @@ async function executeWorldTurn(commandOrReroll = null) {
                     'Content-Type': 'application/json', ...(0, __hordeExtractPorts_____.attributionHeaders)() }
             });
             if (!response.ok) return report(`model_http_${response.status}`);
-            const visible = String((0, __hordeExtractPorts_____.scrubNarrativeArtifacts)(
+            if (data?.choices?.[0]?.finish_reason === 'length') return report('truncated_narration');
+            const generated = String((0, __hordeExtractPorts_____.scrubNarrativeArtifacts)(
                 data?.choices?.[0]?.message?.content || '')).trim();
-            if (!(0, __hordeExtractPorts_____.hasReadableWorldNarrative)(visible) || visible.length > 1800
-                || /[{}<>]|\b(?:actor_move|state_updates|receipt|world_state_version)\b/i.test(visible)
+            const visible = quietView ? HordeWorldNarration.observation(generated, sceneView, quietView)
+                : quietMovement ? globalThis.HordeWorldPlayerView.quietPassage(generated) : generated;
+            if (HordeWorldNarration.isWritingNote(visible) || !(0, __hordeExtractPorts_____.hasReadableWorldNarrative)(visible) || visible.length > 5000
+                || /[{}<>]|\b(?:actor_move|state_updates|world_turn_receipt|world_state_version|scene_draft_v[23])\b/i.test(visible)
                 || (0, __hordeExtractPorts_____.worldNarrativeRequestsCheck)(visible)) return report('invalid_narration');
             const conflicts = (0, __hordeExtractPorts_____.worldFinalNarrativeConflicts)(canonicalWorld, beforeSession,
                 afterSession, visible, input, null);
@@ -1331,6 +1495,7 @@ async function executeWorldTurn(commandOrReroll = null) {
     };
     const fetchWorldTurnStream = async (kind, body, init) => {
         if (controller.signal.aborted) throw controller.signal.reason;
+        body = worldRequestSettings(body, kind);
         await prepareTurnModel(body.model);
         const startedAt = performance.now();
         if (turnProvider === 'horde') {
@@ -1372,7 +1537,7 @@ async function executeWorldTurn(commandOrReroll = null) {
         const savedKernel = isPlainObject(world.kernel) ? { ...world.kernel } : {};
         linkedWorldTurn = world.kernel?.enabled !== false
             && world.kernel?.sceneDrafts !== false
-            && world.kernel?.sceneDraftProtocol !== 'scene_draft_v2'
+            && world.kernel?.sceneDraftProtocol === 'scene_draft_v3'
             && !['init', 'look', 'continue'].includes(command);
         if (linkedWorldTurn) {
             const missingModules = ['HordeWorkingState', 'HordeEffectRegistry',
@@ -1467,6 +1632,19 @@ async function executeWorldTurn(commandOrReroll = null) {
 
         let userInput = '';
         let arrivalContext = '';
+        let spokenTo = null;
+        // V2 has no preflight. Resolve the public addressee before recording
+        // witnesses or advancing the schedule, including on a reroll.
+        const conversationBeforeTick = previous => {
+            if (linkedWorldTurn || command || !effectiveKernel.enabled || !effectiveKernel.sceneDrafts
+                || effectiveKernel.sceneDraftProtocol !== 'scene_draft_v2' || committedMovement
+                || committedDoor || committedOutfit || structuredExit || doorAttempt?.matched
+                || effectiveRules.universalChecks?.enabled || !/["“]|^(?:I )?ask /iu.test(userInput)) return null;
+            const cast = HordeWorldPlayerView.scene(world, sess).people.map(person =>
+                ({ ...person, visible: true, nameKnown: !!person.knownName }));
+            return HordeWorldNarration.addressedQuestion(userInput, cast,
+                previous?.location === sess.playerLocation ? previous.speechAttributions : []);
+        };
     console.log(`Horde Engine: Starting Turn — Command: ${command || 'None'}, Reroll: ${isReroll}`);
 
     if (isReroll) {
@@ -1771,9 +1949,11 @@ async function executeWorldTurn(commandOrReroll = null) {
                     && Number(labsWorldFrame.candidate.confidence) >= 0.72
                     ? (0, __hordeExtractPorts_____.applyPlayerOutfitIntent)(sess, labsWorldFrame.candidate.evidence) : null);
             if (outfitResult) committedOutfit = outfitResult;
+            spokenTo = conversationBeforeTick(sess.history.at(-1));
+            const listeners = HordeWorldNarration.listeners(originWitnesses, spokenTo, turnPreflight?.intent);
             const playerMessage = (0, __hordeExtractPorts_____.addWorldMessage)('user', userInput, {
                 location: movementOrigin,
-                witnesses: originWitnesses,
+                witnesses: listeners,
                 arrivalLocation: sess.playerLocation !== movementOrigin ? sess.playerLocation : undefined,
                 deferPersist: true, deferEmbedding: linkedWorldTurn
             }, sess, world);
@@ -1824,7 +2004,10 @@ async function executeWorldTurn(commandOrReroll = null) {
     const addressedNpcIds = new Set((turnPreflight?.intent?.steps || [])
         .filter(step => ['speech', 'question'].includes(step.kind))
         .flatMap(step => [...(step.target_ids || []), step.recipient_id].filter(Boolean)));
-    const turnNpcPriority = { deferNpcDepartureIds: addressedNpcIds };
+    if (isReroll) spokenTo = conversationBeforeTick(sess.history.at(-3));
+    if (spokenTo) addressedNpcIds.add(spokenTo.person.id);
+    const turnNpcPriority = { deferNpcDepartureIds: addressedNpcIds,
+        fromMinute: turnSnapshot?.session?.worldClock?.absoluteMinutes };
     if (command !== 'init' && !resolvedIntentSafeFallback)
         (0, __hordeExtractPorts_____.syncNPCSchedules)(world, sess, turnNpcPriority);
 
@@ -1852,6 +2035,8 @@ async function executeWorldTurn(commandOrReroll = null) {
         const allPresentNPCs = (0, __hordeExtractPorts_____.sessionNpcs)(world, sess).filter(ent =>
             sess.entityStates[ent.id]?.location === sess.playerLocation && (0, __hordeExtractPorts_____.isNpcActive)(sess.entityStates[ent.id]));
         const presentNPCs = (0, __hordeExtractPorts_____.selectForegroundNpcs)(world, sess, allPresentNPCs, userInput, 16);
+        const playerView = globalThis.HordeWorldPlayerView;
+        const perceivedScene = playerView?.scene(visibleWorld, sess);
         // One compact, Micro-capable preflight replaces the old automatic
         // Small-only Event Lens. Rich continuity auditing remains available to
         // stronger local models without spamming Tiny Brain diagnostics.
@@ -1868,7 +2053,7 @@ async function executeWorldTurn(commandOrReroll = null) {
         }
 
         locName = loc ? loc.name : "Unknown Location";
-        locDesc = loc ? loc.description : "You are lost in the void.";
+        locDesc = loc ? (loc.playerDescription || loc.description) : "You are lost in the void.";
         if (linkedWorldTurn && loc && sess.sceneItemSeeds) {
             const seeded = !!sess.sceneItemSeeds[loc.id];
             const registeredStock = (visibleWorld.entities || []).filter(item => item.type === 'item'
@@ -1929,7 +2114,9 @@ async function executeWorldTurn(commandOrReroll = null) {
             locDesc += ` Current persistent conditions: ${currentLocationState.conditions.map(condition => condition.label).join(', ')}.`;
         }
         const locHidden = loc?.hiddenDescription ? `\n[DM-ONLY DETAILS (Secret facts/Vibes)]: ${loc.hiddenDescription}` : "";
-        const locExits = loc ? (loc.exits || []).map(ex => {
+        const observableExits = playerView ? playerView.allowedExits(visibleWorld, sess, loc,
+            (0, __hordeExtractPorts_____.resolveWorldExitTarget), perceivedScene.visited).map(option => option.exit) : loc?.exits;
+        const locExits = loc ? (observableExits || []).map(ex => {
             if (typeof ex === 'string') return ex;
             const target = (0, __hordeExtractPorts_____.getLocationRef)(visibleWorld, ex.targetLocationId || (0, __hordeExtractPorts_____.getExitTargetName)(ex));
             const label = target ? `${(0, __hordeExtractPorts_____.getExitDirection)(ex) ? `${(0, __hordeExtractPorts_____.getExitDirection)(ex)} ` : ''}to ${target.name}` : ex.text;
@@ -2005,12 +2192,16 @@ async function executeWorldTurn(commandOrReroll = null) {
         const description = npc.description ? `\nPHYSICAL DESCRIPTION: ${npc.description}` : "";
         const depth = (0, __hordeExtractPorts_____.WORLD_DIRECTORY_DEPTHS).includes(npc.simulationDepth)
             ? npc.simulationDepth : (npc.isMajor ? 'core' : 'background');
+        const visiblePerson = perceivedScene?.people.find(person => person.id === npc.id);
+        const publicVoice = visiblePerson ? '\nPUBLIC REFERENCE: ' + visiblePerson.name
+            + (visiblePerson.knownName ? '' : ' (stranger, keep the name private until introduced)')
+            + '\nDELIVERY: ' + HordeWorldNarration.voice(world, npc) : '';
         const personaStr = npc.persona ? `\nPERSONALITY & VOICE: ${npc.persona}` : "";
         // Current physical state is independent of schedule simulation. Keep
         // explicit empty conditions distinct from missing legacy state, and
         // do not truncate away a later clause that supersedes an old pose.
         const activity = `\nCURRENT RECORDED STATE (overrides historical descriptions): ${JSON.stringify({
-            activity: entState.currentActivity ?? entState.activity ?? null,
+            activity: entState.activityPrivate === true || entState.activityVisible === false ? null : entState.currentActivity ?? entState.activity ?? null,
             outfit: entState.outfit ?? null,
             conditions: Array.isArray(entState.conditions) ? entState.conditions : null
         })}\nThese are current values, not memories. An empty conditions list means no recorded conditions; null means unknown, not proof of absence. Older scenes describe earlier states: do not restore superseded clothing, equipment, poses or conditions merely because an old memory mentions them. New lasting changes still require events.`;
@@ -2038,7 +2229,8 @@ async function executeWorldTurn(commandOrReroll = null) {
         }
 
         const selectedObservations = (0, __hordeExtractPorts_____.selectWorldNpcKnowledge)(obs.filter(o =>
-            String(o.text || '').trim() !== String(submittedInput || userInput).trim()),
+            o.allowedToShare !== false && o.allowed_to_share !== false
+            && String(o.text || '').trim() !== String(submittedInput || userInput).trim()),
         [userInput, entState.goal, goalStep].filter(Boolean).join(' '));
         const groundedKnowledge = selectedObservations.map(o => {
             const source = o.sourceType || o.source || 'unknown';
@@ -2056,7 +2248,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             ? `\nAbsent people relevant to this scene: ${discussedAbsentees.map(other => other.name).join(', ')}. Their actual location, captivity, survival and private actions in the DM's world data are NOT ${npc.name}'s knowledge. A clue about a direction or a key is not evidence of a particular room or fate. Speak from this NPC's own authored knowledge, witnessed scene, and what the player actually says; distinguish a guess from a fact.`
             : '';
         const knownPlaceIds = (0, __hordeExtractPorts_____.worldLoreContextSnapshots).get(sess.id)?.npcPlaces?.[npc.id] || [];
-        let perspective = `\n[NPC PERSPECTIVE: ${npc.name}] [SIMULATION: ${depth.toUpperCase()}]${description}${personaStr}${activity}${dispoStr}${priorRelationship}${goalStr}${boundaryStr}\nKnown local place IDs: ${knownPlaceIds.join(', ') || 'none'}; do not speak of other mapped places as known.\nGrounded knowledge already acquired by this NPC: ${groundedKnowledge.join(' | ') || 'No persistent facts yet.'}${absentKnowledge}\nDo not react to established witnessed knowledge as a first discovery. Never upgrade hearsay, suspicion or belief into witnessed fact without new evidence.\n`;
+        let perspective = `\n[NPC PERSPECTIVE: ${npc.name}] [SIMULATION: ${depth.toUpperCase()}]${description}${personaStr}${publicVoice}${activity}${dispoStr}${priorRelationship}${goalStr}${boundaryStr}\nKnown local place IDs: ${knownPlaceIds.join(', ') || 'none'}; do not speak of other mapped places as known.\nGrounded knowledge already acquired by this NPC: ${groundedKnowledge.join(' | ') || 'No persistent facts yet.'}${absentKnowledge}\nDo not react to established witnessed knowledge as a first discovery. Never upgrade hearsay, suspicion or belief into witnessed fact without new evidence.\n`;
         if (globalThis.HordeWorldLore) globalThis.HordeWorldLore.withIndex(visibleWorld, () => {
             for (const place of visibleWorld.locations || []) {
                 if (globalThis.HordeWorldLore.placeAwareness(visibleWorld, npc.id, place.id, sess).known) continue;
@@ -2134,6 +2326,8 @@ async function executeWorldTurn(commandOrReroll = null) {
     let personaContext = persona ? `\n\n[PLAYER PERSONA — AUTHORITATIVE PLAYER IDENTITY]\n${(0, __hordeExtractPorts_____.personaPromptText)(persona)}` : "";
     if (sess.playerEntityId) personaContext += `\n[PLAYER-CONTROLLED WORLD PERSON: ${sess.playerEntityId}] This is the existing authored person, not a second character. Never decide their actions, speech, movements, goals or schedule autonomously. Other people may respond to the player's actions and retain their authored relationships with this person.`;
     const playerIdentity = isPlainObject(sess.playerIdentity) ? sess.playerIdentity : {};
+    const embodiedActor = (world.entities || []).find(entity => entity.type === 'npc'
+        && sess.originId && Array.isArray(entity.playerOriginIds) && entity.playerOriginIds.includes(sess.originId));
     const configuredPlayerName = String(playerIdentity.personaName || persona?.name || '').trim();
     const playerName = /^(?:player character|pc)$/i.test(configuredPlayerName)
         ? '' : configuredPlayerName;
@@ -2153,6 +2347,7 @@ async function executeWorldTurn(commandOrReroll = null) {
     });
     const capabilityLines = [
         playerIdentity.role ? `Starting role: ${playerIdentity.role}` : '',
+        embodiedActor ? `Role embodiment: ${embodiedActor.name} represents the player in this timeline. Address the player by their chosen name and pronouns. This role is not a separate NPC.` : '',
         playerIdentity.goal ? `Existing personal goal: ${playerIdentity.goal}` : '',
         playerIdentity.agenda ? `Existing agenda: ${playerIdentity.agenda}` : '',
         playerIdentity.socialRank ? `Social rank: ${playerIdentity.socialRank}` : '',
@@ -2291,6 +2486,10 @@ Characters in this world are NOT omniscient. They only know what they have perso
 
     let systemPrompt = `${world.dmPrompt}${personaContext}${storyPrefsPrompt}${knowledgeBarrier}${labsWorldHint}
 
+[PLAYER POINT OF VIEW]
+${playerView?.narrationGuidance || "Keep the prose in the player’s limited point of view."}
+Only the people named or described in the player-visible roster are presently perceptible. Scene frame IDs, NPC profiles, and private lore guide simulation. Use a perceivable signal or disclosure in the scene before narrating its meaning.
+
 ${(0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(world)}
 
 ${(0, __hordeExtractPorts_____.HORDE_NARRATIVE_RULES)}
@@ -2304,7 +2503,7 @@ You are the DM. You have access to "Hints" about secrets in this scene.
 
 [ENGINE MANDATE: CANONICAL TURN COMMIT]
 Every response MUST submit exactly one commit_world_turn receipt, including pure dialogue and no-change turns.
-- Dialogue attribution is part of the output contract, not decoration. Put every change of speaker in its own paragraph and identify that speaker by their exact full NPC name before the line (prefer Full Name: “dialogue”). Never introduce a new speaker with only he/she/they, and never leave alternating quoted lines unlabelled. Natural narration may surround those paragraphs.
+- Give each speaker a separate paragraph. Use a public reference or known name, never a private identity. Attribute speech by ID in the structured data only.
 - Models propose events; the engine commits reality.
 - Every action names actor_id. NPC movement NEVER means player movement.
 - "walks toward", "tries", "plans", "starts", and hypothetical actions are intended/attempted/in_progress, not completed.
@@ -2341,7 +2540,7 @@ Exits: ${locExits}
 ${linkedWorldTurn && (0, __hordeExtractPorts_____.normalizeWorldKernelConfig)(world).serverBindings ? `Nearby structured actions (current snapshot; the engine rechecks every prerequisite): ${JSON.stringify(HordeWorldTurnContext.actionAffordances(visibleWorld, sess, sess.playerLocation))}
 For a locked door, use its exact door_id in interactable_transition with to_state:"open" and the actual acting actor_id. Put actor_move in a later action after the door transition; the later action sees the changed door state. A spoken request does not authorize an NPC action. Each NPC may accept or refuse and uses its own actor_id, inventory and movement evidence. NPCs understand that keys can open and lock doors in general. The required_item mapping above is DM-only mechanics, not NPC knowledge: an NPC may identify a particular match only after a witnessed use, a verified telling, an authored personal fact, or their own trial. An NPC may try a held key without knowing whether it fits; a failed trial must not become knowledge of a successful opening.` : ''}
 Place appearance and room contents are included in WORLD LORE. Treat that data as canonical unless this game’s committed state changed it.
-NPCs Present: ${presentNPCs.map(n => n.name).join(', ') || 'None'}
+Player-visible roster: ${(perceivedScene?.people || presentNPCs).slice(0, 16).map(person => `${person.name}${person.description ? ` — ${person.description}` : ''}`).join('; ') || 'None'}
 NPCs escorting player: ${(0, __hordeExtractPorts_____.sessionNpcs)(world, sess).filter(npc => sess.entityStates?.[npc.id]?.followingPlayer === true && (0, __hordeExtractPorts_____.isNpcActive)(sess.entityStates[npc.id])).map(npc => npc.name).join(', ') || 'None'}
 NPCs NOT Present (ABSENT): ${absentNpcManifest || 'None'}${referencedNpcContext}
   ↳ ABSENT characters must NOT appear, speak, or act in this scene. If the story needs one of them here, move them with 'npc_moves' AND narrate their arrival — characters walk in, they do not materialize.${deadNpcManifest ? `
@@ -2399,7 +2598,11 @@ ${questPrompt}${npcContext}${engineEventsPrompt}${threadsPrompt}${livingWorldPro
             const promptContent = override.prompt !== undefined ? override.prompt : (p.content || p.prompt || '');
             if (!promptContent.trim()) return;
             const expanded = freakyWorldMacros ? expandFreakyPresetMacros(promptContent, freakyWorldMacros) : promptContent;
-            const resolvedContent = (0, __hordeExtractPorts_____.replaceMacros)(expanded, worldMacroContext);
+            // World dialogue is attributed by the receipt. Colored tags break
+            // exact quotes and can make an otherwise valid scene unreadable.
+            const resolvedContent = (0, __hordeExtractPorts_____.replaceMacros)(expanded, worldMacroContext)
+                .replace(/<colored_dialogue\b[^>]*>[\s\S]*?<\/colored_dialogue>/giu, '').trim();
+            if (!resolvedContent) return;
             if (/<plot_tracking_module\b|<summary>\s*Plot Momentum\s*<\/summary>|Append_Hidden_Block/i.test(resolvedContent)) {
                 directorNotesRequired = true;
             }
@@ -2480,7 +2683,7 @@ ${modularMandate}
 10a. CHRONICLE: Whenever canon changes, include one concise factual sentence in state_updates.ledger_update. Pure description, repetition, and small talk need no ledger entry. Never log plans as completed facts.
 10aa. LEDGER FIDELITY: Facts in WORLD LEDGER: PERSISTENT HISTORY are established canon and override improvisation or conflicting older prose. Check them before writing; never contradict, undo, or forget them unless the current turn explicitly changes that fact.
 11. Player Sovereignty: NEVER write the player's actions, dialogue, thoughts, or decisions. Describe the world's response to what they did, then stop at the moment of choice. If a beat needs the player's reaction, end your response and wait for it.
-13. Hooks over Summaries: End most responses on something to react to — a question asked, a sound from the next room, a hand on a weapon — not a tidy summary of what just happened.
+13. Let the last line belong to the moment. Give a consequence room to land. Leave ordinary moments quiet when the scene calls for it.
 14. If the player supplies a die result while checks are enabled, adjudicate that existing roll rather than rolling again.${directorNotesRequired ? `
 15. DIRECTOR MODE (ACTIVE PRESET — REQUIRED): Follow the active plot-tracking module and append exactly one <details><summary>Plot Momentum</summary>...</details> block after the narrative and any [MEMORY] line. It must be the final element of every response. Do not omit it when tools are used.` : ''}`;
 
@@ -2495,6 +2698,8 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         if (compactSceneRules) finalMandate = `\n[CURRENT TURN] Time: ${exactTimeStr} (${period}). Honor the authoritative scene, knowledge boundaries and current player request. Describe only validated outcomes; stop before the next unrequested player decision.`;
         else if (sceneDrafts) finalMandate = HordeWorldSceneDraft.alignInstructions(finalMandate);
         finalMandate += '\nScene continuity: On an unchanged location, describe only details that affect the current action or have newly changed; do not restate the room introduction. On arrival, establish the new place and its relevant exits or features. Apply this at every narrative length and style.';
+        finalMandate += '\n[PLAYER-FACING WRITING]\n' + HordeWorldNarration.direction(world, sess, false)
+            + '\nOnly use the public reference or a name the player has learned. Each speaker has a separate paragraph. Keep new prose plain, without color tags or HTML. Put the exact uninterrupted spoken words in each speech quote. Use separate entries for split lines. Never combine lines across an interjected gesture.';
         systemPrompt = (0, __hordeExtractPorts_____.WORLD_PLAYER_INPUT_FIDELITY) + '\n\n' + systemPrompt;
         if (sceneDrafts) {
             const start = systemPrompt.indexOf('[ENGINE MANDATE: CANONICAL TURN COMMIT]');
@@ -2507,11 +2712,9 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         // final mandate existed; a large World silently sent system-only
         // requests that billed the player while ignoring their action.
         const configuredContext = parseInt(world.contextSize, 10) || 32768;
-        const physicalContext = typeof (0, __hordeExtractPorts_____.openRouterModels) !== 'undefined'
-            ? Number((0, __hordeExtractPorts_____.openRouterModels).find(model => model.id === (world.model || (0, __hordeExtractPorts_____.state).globalSettings.defaultModel))?.context_length) || Infinity
-            : Infinity;
-        const CONTEXT_LIMIT = Math.min(configuredContext, physicalContext);
-        const configuredGenLimit = parseInt(world.maxTokens, 10) || 4096;
+        const activeTextModel = world.model || (0, __hordeExtractPorts_____.state).globalSettings.defaultModel;
+        const CONTEXT_LIMIT = turnContextLimit(world, activeTextModel);
+        const configuredGenLimit = turnOutputLimit(parseInt(world.maxTokens, 10) || 4096, activeTextModel);
         // A familiar empty arrival needs only a small scene and a no-change
         // receipt. Leave first/eventful arrivals their full output budget.
         const GEN_LIMIT = arrivalPacing === 'familiar' && !world.reasoning
@@ -2536,9 +2739,58 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         if (latestAction && !latestActionText) {
             throw new Error('The current player action could not be read. No model request was sent.');
         }
-        if (availableTokens <= Math.max(requiredTokens, 256)) {
+        // Older scene drafts can bind the exact words once, just like linked
+        // replies. Only intercept a standalone question to one visible person.
+        // Transitions, pending events, requests and checks need the full DM.
+        const simpleScene = sceneDrafts && sceneProtocol === 'scene_draft_v2' && effectiveKernel.enabled
+            && latestActionText && !command && !committedMovement && !committedDoor && !committedOutfit
+            && !doorAttempt?.matched && !structuredExit && !directorNotesRequired
+            && !gameRules.universalChecks?.enabled && !sess.pendingCheck && !sess.pendingChecks?.length
+            && !(sess.scheduledEvents || []).some(event => event.status === 'triggered' && !event.sceneResolution)
+            && !draftPlannedWait;
+        if (simpleScene && spokenTo) {
+            const cast = (0, __hordeExtractPorts_____.worldResolvedIntentPeople)(visibleWorld, sess, sess,
+                latestActionText, isReroll ? sess.history.at(-1)?.id : null);
+            const person = cast.find(p => p.id === spokenTo.person.id && p.reachable && p.visible);
+            if (person) {
+                const target = { person, words: spokenTo.words };
+                const [reply] = await askPresentPeople('dialogueReply', activeTextModel, latestActionText, [target.person]);
+                if (reply) {
+                    compactScene = HordeWorldNarration.dialogueDraft(latestActionText, target, reply);
+                    dialogueDisplay = HordeWorldNarration.displayReply(reply);
+                    turnCallAudit.focusedSpeaker = target.person.id;
+                }
+            }
+        }
+        if (simpleScene && world.actionRules?.unified && HordeWorldNarration.quietLook(latestActionText)) {
+            const facts = playerView.narrationContext(visibleWorld, sess, __hordeExtractPorts_____.resolveWorldExitTarget,
+                sess.history, isReroll ? sess.history.at(-1)?.id : null);
+            const body = HordeWorldNarration.sensoryRequest(activeTextModel,
+                (0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(world), latestActionText, world, sess, perceivedScene, facts);
+            body.max_tokens = Math.min(configuredGenLimit, body.max_tokens);
+            if (Math.ceil(JSON.stringify(body).length / TOKEN_DIVIDER) + body.max_tokens + SAFETY_BUFFER <= CONTEXT_LIMIT) {
+                turnCallAudit.sensoryCalls = 1;
+                const result = await fetchWorldTurnJSON('resolvedIntentNarration', body, {
+                    method: 'POST', signal: controller.signal, headers: { ...(0, __hordeExtractPorts_____.authHeaders)(),
+                        'Content-Type': 'application/json', ...(0, __hordeExtractPorts_____.attributionHeaders)() } });
+                if (!result.response.ok) throw HordeWorldModelClient.responseError(result.response, result.data);
+                const choice = result.data?.choices?.[0];
+                const text = HordeWorldNarration.observation((0, __hordeExtractPorts_____.scrubNarrativeArtifacts)(
+                    choice?.message?.content || ''), visibleWorld, perceivedScene);
+                if (!HordeWorldNarration.isWritingNote(text) && choice?.finish_reason !== 'length' && text.length >= 12 && text.length <= 2200 && !/[{}<>]/u.test(text)) {
+                    compactScene = { protocol: 'scene_draft_v2', narrative: [{ id: 'view', text }],
+                        actions: [{ request: latestActionText, kind: 'observation', status: 'resolved', response_id: 'view' }],
+                        events: [], effects: {}, speech: [], commitments: [] };
+                }
+            }
+        }
+        if (!compactScene && availableTokens <= Math.max(requiredTokens, 256)) {
             const minimum = Math.ceil((fixedTokens + requiredTokens + 2048) / 1024) * 1024;
-            throw new Error(`World Context Size is too small for this scene (${configuredContext} tokens). Increase it to at least ${minimum} in World Studio → AI Configuration, or use a model with a larger context window. No model request was sent.`);
+            const configured = `${configuredContext.toLocaleString()} tokens configured, ${CONTEXT_LIMIT.toLocaleString()} usable`;
+            const suggestion = turnContextLimit({ contextSize: minimum }, activeTextModel) < minimum
+                ? `Choose a model with at least ${minimum.toLocaleString()} tokens of context or shorten this scene's instructions.`
+                : `Increase the budget to at least ${minimum.toLocaleString()} in World Studio → AI Configuration.`;
+            throw new Error(`World Context Size is too small for this scene (${configured}). ${suggestion} No model request was sent.`);
         }
 
         let selectedHistoryIds = [];
@@ -3220,6 +3472,22 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         }
 
         const modelId = world.model || (0, __hordeExtractPorts_____.state).globalSettings.defaultModel;
+        if (npcDialogueCompiledDraft && effectiveKernel.serverBindings) {
+            const people = (0, __hordeExtractPorts_____.worldResolvedIntentPeople)(world, canonicalSess, sess,
+                latestActionText, isReroll ? canonicalSess.history.at(-1)?.id : null);
+            const target = HordeWorldTurnContext.conversationTarget(turnPreflight.intent, npcDialogueCompiledDraft, people);
+            if (target) {
+                const [response] = await askPresentPeople('dialogueReply', modelId, latestActionText, [target.person]);
+                if (response) {
+                    dialogueDisplay = HordeWorldNarration.displayReply(response);
+                    target.action.response.push(response);
+                    target.action.status = target.action.kind === 'question' ? 'answered' : 'resolved';
+                    resolvedIntentDraft = npcDialogueCompiledDraft;
+                    npcDialogueCompiledDraft = null;
+                    turnCallAudit.authoredDialogue = target.person.id;
+                }
+            }
+        }
 
         // Keep an input-only compatibility adapter for older provider output.
         // The new public contract has no model-authored ending checksum.
@@ -3402,7 +3670,8 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         const knownUnconstrainedScene = (sess.sceneDraftUnconstrainedModels || []).includes(draftTransportKey);
         const localSceneSchemaTransport = sceneDrafts && turnProvider === 'local' && !lockedSceneSecret && !knownUnconstrainedScene;
         const sceneJsonTransport = localSceneSchemaTransport || (sceneDrafts && knownUnconstrainedScene && !lockedSceneSecret) || (sceneDrafts && receiptFirstToolCall
-            && (sess.sceneDraftJsonModels || []).includes(draftTransportKey));
+            && (HordeWorldModelClient.isAion2(turnProvider, modelId)
+                || (sess.sceneDraftJsonModels || []).includes(draftTransportKey)));
         if (sceneJsonTransport) {
             messages.push({role:'system',content:`[SCENE DRAFT JSON TRANSPORT]\nReturn only one JSON ${sceneProtocol} object, not a function call, tags or prose outside JSON.`
                 + (localSceneSchemaTransport ? ' The server enforces the supplied JSON schema.'
@@ -3443,9 +3712,8 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         }
 
         addParam('temperature', temp);
-        const initialOutputBudget = resolvedIntentDraft ? 1024 : serverBoundTurns ? (0, __hordeExtractPorts_____.worldReceiptRepairOutputLimit)(GEN_LIMIT,
-            (typeof (0, __hordeExtractPorts_____.openRouterModels) !== 'undefined' ? (0, __hordeExtractPorts_____.openRouterModels).find(model => model.id === modelId)
-                ?.top_provider?.max_completion_tokens : 0), CONTEXT_LIMIT,
+        const initialOutputBudget = resolvedIntentDraft ? turnOutputLimit(1024, modelId) : serverBoundTurns ? (0, __hordeExtractPorts_____.worldReceiptRepairOutputLimit)(GEN_LIMIT,
+            turnModelCatalog(modelId)?.top_provider?.max_completion_tokens, CONTEXT_LIMIT,
             JSON.stringify({ messages: requestBody.messages, tools: requestBody.tools,
                 response_format: requestBody.response_format }).length) : GEN_LIMIT;
         if (serverBoundTurns && !resolvedIntentDraft && initialOutputBudget < 1024)
@@ -3476,7 +3744,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             tools: requestBody.tools, response_format: requestBody.response_format });
         const estimatedInputTokens = Math.ceil(outgoingScenePayload.length / TOKEN_DIVIDER);
         if (turnCallAudit?.metrics) {
-            if (resolvedIntentDraft) {
+            if (resolvedIntentDraft || compactScene) {
                 turnCallAudit.metrics.syntheticScenePayloadCharacters = outgoingScenePayload.length;
                 turnCallAudit.metrics.mainPromptCharacters = 0;
                 turnCallAudit.metrics.estimatedInputTokens = 0;
@@ -3492,7 +3760,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                     turnCallAudit.metrics.contextSources);
             }
         }
-        if (!resolvedIntentDraft && estimatedInputTokens + GEN_LIMIT + SAFETY_BUFFER > CONTEXT_LIMIT) {
+        if (!compactScene && !resolvedIntentDraft && estimatedInputTokens + GEN_LIMIT + SAFETY_BUFFER > CONTEXT_LIMIT) {
             const minimum = Math.ceil((estimatedInputTokens + GEN_LIMIT + SAFETY_BUFFER + 1024) / 1024) * 1024;
             throw new Error(`This World turn needs about ${minimum} context tokens including its tool contract, but the configured/model limit is ${CONTEXT_LIMIT}. Increase World Context Size or use a larger-context model. No model request was sent.`);
         }
@@ -3513,15 +3781,15 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         else if (deterministicMoveDraft) turnPreflight = {
             ...turnPreflight, path: 'deterministic', reason: 'direct_move_checked_by_linked_executor'
         };
-        else turnCallAudit.main++;
+        else if (!compactScene) turnCallAudit.main++;
         let activeStreamKind = 'main';
-        const syntheticCompletion = deterministicMoveDraft ? JSON.stringify({
+        const syntheticCompletion = deterministicMoveDraft || compactScene ? JSON.stringify({
             choices: [{ delta: { tool_calls: [{ index: 0, id: 'p0_move_call',
                 type: 'function', function: { name: 'commit_world_turn',
-                    arguments: JSON.stringify(deterministicMoveDraft) } }] },
+                    arguments: JSON.stringify(deterministicMoveDraft || compactScene) } }] },
             finish_reason: 'tool_calls' }]
         }) : '';
-        let activeStream = deterministicMoveDraft ? {
+        let activeStream = syntheticCompletion ? {
             response: new Response(`data: ${syntheticCompletion}\n\ndata: [DONE]\n\n`, {
                 status: 200, headers: { 'Content-Type': 'text/event-stream' }
             }), startedAt: performance.now(), dispose: () => {}, abort: () => {}
@@ -3542,19 +3810,18 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             activeStream.dispose();
             const unsupportedSceneSchema = localSceneSchemaTransport && [400, 404, 422].includes(response.status)
                 && /response_format|json_schema|grammar|schema/i.test(errBody);
-            if (unsupportedSceneSchema && sceneProtocol !== 'scene_draft_v3') {
-                throw new Error(`The local model server rejected the constrained World scene schema (HTTP ${response.status}). No story or world change was applied. Check that this server supports response_format json_schema, or use a compatible local endpoint. ${String(errBody).slice(0, 280)}`);
-            }
             if (unsupportedSceneSchema || ((response.status === 400 || response.status === 404 || response.status === 422)
                 && /\btools?\b|tool_choice|tool_calls|function[_ -]?call|parallel_tool_calls|commit_world_turn|No endpoints found that can handle the requested parameters/i.test(errBody))) {
                 console.warn("Horde Engine: Model does not support tools. Retrying in Narrative Rescue mode.");
-                (0, __hordeExtractPorts_____.showToast)("Model doesn't support tools. Using Narrative Fallback...", "info");
+                __hordeExtractPorts_____.showToast(unsupportedSceneSchema
+                    ? 'This model endpoint rejected constrained JSON. Retrying with a plain scene draft.'
+                    : 'This model endpoint rejected tool calls. Retrying with a text receipt.', 'info');
                 // One capability fallback; semantic validation remains unchanged.
                 if (unsupportedSceneSchema) {
                     sess.sceneDraftUnconstrainedModels = [...new Set([...(sess.sceneDraftUnconstrainedModels || []), draftTransportKey])].slice(-20);
                     delete requestBody.response_format;
-                    requestBody.messages = requestBody.messages.map(message => ({ ...message,
-                        content: String(message.content || '').replace(' The server enforces the supplied JSON schema.', '') }));
+                    requestBody.messages = requestBody.messages.filter(message => message.role !== 'system'
+                        || !String(message.content).startsWith('[SCENE DRAFT JSON TRANSPORT]'));
                 }
                 delete requestBody.tools;
                 delete requestBody.tool_choice;
@@ -3786,7 +4053,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             activeStream.dispose();
             if (turnCallAudit?.metrics) turnCallAudit.metrics.outputCharacters += fullText.length
                 + [...streamedToolCalls.values()].reduce((n, call) => n + (call.function?.arguments || '').length, 0);
-            if (!deterministicMoveDraft) recordWorldCall(activeStreamKind, modelId, response.status,
+            if (!syntheticCompletion) recordWorldCall(activeStreamKind, modelId, response.status,
                 activeStream.startedAt, streamUsage,
                 controller.signal.aborted ? 'aborted' : earlyPlayerEcho ? 'player_echo_early'
                     : earlyDraftFailure ? 'invalid_draft_early'
@@ -3804,6 +4071,14 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         const pendingKnowledgeRedactions = earlyKnowledgeSafe.claims.map(() =>
             ({ reason: 'npc_unproven_absent_whereabouts' }));
 
+        // A malformed or truncated structure is not a complete receipt. V2
+        // can still repair it, but may not commit the partial tool result.
+        if (sceneDrafts && !earlyDraftFailure && streamFinishFailure) {
+            earlyDraftRaw = (fullText || [...streamedToolCalls.values()]
+                .map(call => call.function?.arguments || '').join('')).slice(0, 16000);
+            earlyDraftFailure = { type: 'transport', reason: streamFinishFailure,
+                detail: `finish_reason=${lastFinishReason || 'missing'}` };
+        }
         const toolCalls = earlyDraftFailure ? [] : [...streamedToolCalls.values()];
         if (earlyDraftFailure) fullText = '';
         const toolResponses = [];
@@ -3973,7 +4248,12 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                         body: { draft: args, canonical: canonicalSceneSchema, context: {
                             worldId: world.id, sessionId: sess.id, version: sceneDraftBaseVersion,
                             nonce: turnBindingNonce, input: latestActionText || '',
-                            singleRequest: HordeWorldSceneDraft.simpleRequest(latestActionText || ''),
+                            singleRequest: HordeWorldSceneDraft.simpleRequest(latestActionText || '')
+                                || !!resolvedIntentDraft && !resolvedIntentSafeFallback
+                                    && args.actions?.length === 1 && args.actions[0].kind === 'observation'
+                                    && turnPreflight.intent?.steps?.every(step => ['observation', 'context'].includes(step.kind))
+                                    && HordeWorldTurnContext.coversObservation(turnPreflight.intent, latestActionText)
+                                    && !Object.keys(args.actions[0].effects || {}).length,
                             questIds: (sess.quests || []).map(quest => quest.id),
                             commitmentIds: (sess.scheduledEvents || []).map(event => event.id),
                             references: bindingReferences, playerLocation: sess.playerLocation,
@@ -4001,7 +4281,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 args = bound.draft;
                 serverBinding = bound.binding;
             }
-            if (turnPreflight?.path === 'npc_dialogue_scene_draft') {
+            if (turnPreflight?.path === 'npc_dialogue_scene_draft' || turnCallAudit.authoredDialogue) {
                 const present = (0, __hordeExtractPorts_____.sessionNpcs)(world, sess).filter(npc =>
                     sess.entityStates?.[npc.id]?.location === sess.playerLocation
                     && npc.visible !== false && sess.entityStates[npc.id]?.hidden !== true
@@ -4383,22 +4663,27 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                     const prepared = working.prepare();
                     const moduleBlocked = [...linked.blockedReasons.values()]
                         .includes('module_disabled');
-                    if (resolvedIntentDraft && !resolvedIntentSafeFallback && !moduleBlocked) confirmedNarrative = await narrateResolvedIntent(
+                    if (!turnCallAudit.authoredDialogue && resolvedIntentDraft && !resolvedIntentSafeFallback && !moduleBlocked) confirmedNarrative = await narrateResolvedIntent(
                         turnPreflight.intent, compiled, linked, latestActionText,
                         turnSnapshot.session || canonicalSess, prepared.session,
                         linked.narrative);
                     const passageDoorState = linked.confirmedEffects.findLast(effect =>
                         effect.origin === 'reducer' && effect.type === 'interactable_transition'
                         && ['locked', 'closed'].includes(effect.payload?.to_state)
+                        // Only the last threshold can close behind the player
+                        // here. A lock several rooms back belongs to that leg.
+                        && (!effect.payload?.actor_id || effect.payload.actor_id === 'player')
+                        && (!effect.payload?.to_location_id
+                            || effect.payload.to_location_id === prepared.session.playerLocation)
                         && linked.confirmedEffects.some(move => move.action_id === effect.action_id
                             && move.type === 'actor_move'))?.payload?.to_state;
-                    if (passageDoorState && !/\b(?:door|gate|tür|tor)\b[^.!?]{0,80}\b(?:locks?\s+again|locked|remains?\s+unlocked|verriegelt|verschlossen|unverschlossen|abgeschlossen)\b/i.test(confirmedNarrative)) {
+                    if (passageDoorState && !/\b(?:door|gate|tür|tor)\b[^.!?]{0,80}\b(?:locks?\s+again|locks?\s+behind|locks?\s+itself|re-?engag\w*|locked|remains?\s+unlocked|verriegelt|verschlossen|unverschlossen|abgeschlossen)\b/i.test(confirmedNarrative)) {
                         const note = passageDoorState === 'locked'
                             ? (0, __hordeExtractPorts_____.worldOutputLanguage)(canonicalWorld) === 'en'
-                                ? 'The door closes behind the travellers and locks again.'
+                                ? 'The lock clicks shut behind you.'
                                 : 'Die Tür schließt sich hinter den Durchgehenden und verriegelt wieder.'
                             : (0, __hordeExtractPorts_____.worldOutputLanguage)(canonicalWorld) === 'en'
-                                ? 'The door closes behind the travellers and remains unlocked.'
+                                ? 'The door shuts behind you, still unlocked.'
                                 : 'Die Tür schließt sich hinter den Durchgehenden und bleibt unverschlossen.';
                         const marker = confirmedNarrative.search(/\n(?:\[MEMORY\]|<details\b)/i);
                         confirmedNarrative = marker < 0 ? `${confirmedNarrative}\n\n${note}`
@@ -4436,6 +4721,22 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                             listeners: [...speech.listeners], action_id: link.action_id,
                             passage_id: link.passage_id }];
                     });
+                    // Preserve the whole validated exchange in the receipt.
+                    // The transcript already shows the player's original words.
+                    if (turnCallAudit.authoredDialogue && !moduleBlocked
+                        && [...linked.outcomes.values()].every(value => value === 'succeeded')) {
+                        const answer = committedSpeech.find(row => row.speaker === turnCallAudit.authoredDialogue
+                            && row.listeners.includes('player'));
+                        const passage = answer && committedPassages.find(row => row.id === answer.passage_id);
+                        if (passage) {
+                            // The speech card already supplies the speaker’s
+                            // visible label, including introductions on this turn.
+                            confirmedNarrative = dialogueDisplay && dialogueDisplay.quote === answer.statement
+                                && passage.text.includes(dialogueDisplay.beat)
+                                ? dialogueDisplay.text : '“' + answer.statement + '”';
+                            turnCallAudit.resolvedIntentNarration = { accepted: true, source: 'attributed_dialogue' };
+                        }
+                    }
                     const singleLinkedOutcome = compiled.linkedPlan.actions.length === 1
                         ? linked.outcomes.get(compiled.linkedPlan.actions[0].action_id) : null;
                     const receipt = { ...compiled.receipt,
@@ -4583,7 +4884,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                             location: candidateSession.playerLocation, witnesses,
                             speechAttributions: committedSpeech.map(item => ({
                                 speaker: item.speaker, statement: item.statement,
-                                passage_id: item.passage_id })),
+                                listeners: item.listeners, passage_id: item.passage_id })),
                             sceneMemory: HordeWorldTurnContext.sceneMemory(receipt,
                                 receipt.turn_id || compiled.linkedPlan.actions[0]?.action_id,
                                 candidateSession.playerLocation, candidateSession.turnCount),
@@ -4947,6 +5248,13 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 if (compiled) {
                     acceptedSceneDraft = compiled;
                     fullText = compiled.narrative;
+                    if (compactScene && source === 'tool_call' && dialogueDisplay
+                        && compiled.speech.some(row => row.speaker === turnCallAudit.focusedSpeaker
+                            && row.statement === dialogueDisplay.quote && row.listeners.includes('player'))
+                        && fullText.includes(dialogueDisplay.beat)) {
+                        fullText = dialogueDisplay.text;
+                        turnCallAudit.resolvedIntentNarration = { accepted: true, source: 'attributed_dialogue' };
+                    }
                 }
             }
             return attempt.result;
@@ -5103,11 +5411,13 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         // Providers that print the mandatory receipt instead of calling the
         // tool still pass through the same validator and reducer.
         let inlineStateApplied = false;
+        let conversationReceiptApplied = false;
         if (!successfulStateCall && !earlyDraftFailure) {
-            const inlineReceipt = sceneDrafts && sceneProtocol === 'scene_draft_v3'
-                ? HordeWorldSceneDraft.decode(fullText)
-                : sceneJsonTransport ? HordeWorldSceneDraft.decode(fullText) : (0, __hordeExtractPorts_____.extractInlineWorldTurnReceipt)(fullText);
-            if (sceneJsonTransport && !inlineReceipt) {
+            const decodedDraft = sceneDrafts ? HordeWorldSceneDraft.decode(fullText) : null;
+            const inlineReceipt = decodedDraft || (!sceneJsonTransport
+                ? (0, __hordeExtractPorts_____.extractInlineWorldTurnReceipt)(fullText) : null);
+            if (!deterministicMoveDraft && sceneJsonTransport && !inlineReceipt
+                && (sceneProtocol !== 'scene_draft_v2' || /^\s*(?:[\[{]|<|\x60{3})/.test(fullText))) {
                 rejectedReceiptProposal = { raw: fullText.slice(0, 16000) };
                 receiptValidationFeedback = [{ type: 'scene_draft',
                     reason: sceneProtocol === 'scene_draft_v3'
@@ -5136,6 +5446,20 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                     if (linkedWorldTurn && error?.code !== 'WORLD_RECEIPT_REJECTED') throw error;
                     console.error('Horde Engine: inline turn receipt failed validation', error);
                 }
+            }
+        }
+
+        // Plain prose can resolve a V2 observation or question with an empty
+        // draft. The normal validator still checks every claim in the prose.
+        if (sceneDrafts && sceneProtocol === 'scene_draft_v2' && !linkedWorldTurn
+            && !successfulStateCall && !inlineStateApplied && !stateCallSeen
+            && !rejectedReceiptProposal && !rejectedCheckProposal && !narratedCheckRequired
+            && !committedMovement && !committedDoor && !committedOutfit && !sess.pendingCheck && !sess.pendingChecks?.length
+            && !streamFinishFailure) {
+            const draft = __hordeExtractPorts_____.worldConversationDraft(submittedInput || userInput, fullText, command, world, sess);
+            if (draft && (await commitReceiptCandidate(draft, 'conversation_scene')).accepted) {
+                inlineStateApplied = true;
+                conversationReceiptApplied = true;
             }
         }
 
@@ -5232,8 +5556,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 };
                 repairBody.messages[0].content += '\nGROUNDING OVERRIDE: Ignore any earlier wording that suggests adding a newly named person just because the narrative mentions them. Use only people present in authored world data or explicitly introduced by the player. Never invent a porter, helper, guard, servant or other role NPC. A request for an NPC to do something is the player speaking, not the player completing that physical action.';
                 repairBody.messages[0].content += '\nCONTINUATION RULE: If you repair narrative passages or action_resolution.outcome, start with an observed consequence, obstacle, NPC answer, or new event. Do not recite or paraphrase the final user message as narrator. Keep a quoted player phrase only inside a clearly attributed NPC response.';
-                const repairingScene = sceneDrafts && (sceneProtocol === 'scene_draft_v3' || HordeWorldSceneDraft.isDraft(rejectedReceiptProposal)
-                    || !(0, __hordeExtractPorts_____.hasReadableWorldNarrative)(repairNarrative));
+                const repairingScene = sceneDrafts;
                 if (repairingScene) {
                     const movementFailures = receiptValidationFeedback.some(item =>
                         ['unknown_destination', 'npc_access_denied', 'unreachable_npc_destination', 'player_movement_not_authorized',
@@ -5463,6 +5786,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 const localSchemaRepair = repairingScene && turnProvider === 'local'
                     && !(sess.sceneDraftUnconstrainedModels || []).includes(draftTransportKey);
                 const plainSceneRepair = repairingScene && (sceneJsonTransport || localSchemaRepair || !!earlyDraftFailure
+                    || HordeWorldModelClient.isAion2(turnProvider, repairBody.model)
                     || receiptValidationFeedback.some(item => item.reason === 'invalid_tool_arguments'));
                 if (localSchemaRepair) {
                     delete repairBody.tools;
@@ -5481,8 +5805,8 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                     repairBody.tool_choice = { type: 'function', function: { name: 'commit_world_turn' } };
                     repairBody.provider = { require_parameters: true };
                 }
-                const repairModelInfo = typeof (0, __hordeExtractPorts_____.openRouterModels) !== 'undefined'
-                    ? (0, __hordeExtractPorts_____.openRouterModels).find(model => model.id === repairBody.model) : null;
+                const repairModelInfo = turnModelCatalog(repairBody.model);
+                const repairContextLimit = turnContextLimit(world, repairBody.model);
                 const repairPromptCharacters = JSON.stringify({
                     messages: repairBody.messages, tools: repairBody.tools || [],
                     response_format: repairBody.response_format
@@ -5492,7 +5816,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 // while honoring advertised provider and remaining context limits.
                 const repairBudgetBase = repairingScene ? Math.max(GEN_LIMIT, initialOutputBudget) : Math.min(GEN_LIMIT, 2048);
                 repairBody.max_tokens = (0, __hordeExtractPorts_____.worldReceiptRepairOutputLimit)(repairBudgetBase,
-                    repairModelInfo?.top_provider?.max_completion_tokens, CONTEXT_LIMIT, repairPromptCharacters);
+                    repairModelInfo?.top_provider?.max_completion_tokens, repairContextLimit, repairPromptCharacters);
                 // Ordinary V3 contract repairs need a compact replacement. Reserve
                 // the larger recovery allowance for genuinely truncated output.
                 const compactContractRepair = repairingScene && sceneProtocol === 'scene_draft_v3'
@@ -5502,7 +5826,8 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 const initialRepairInstruction = repairBody.messages[0].content;
                 const repairSupplementalMessages = repairBody.messages.slice(1);
                 let priorRepairFailure = null;
-                for (let repairAttempt = 0; repairAttempt < 2 && !repairedReceiptApplied; repairAttempt++) {
+                const repairAttempts = sceneProtocol === 'scene_draft_v2' && sceneDrafts ? 1 : 2;
+                for (let repairAttempt = 0; repairAttempt < repairAttempts && !repairedReceiptApplied; repairAttempt++) {
                     const repairFailure = JSON.stringify(receiptValidationFeedback.map(item => ({
                         reason: item.reason, detail: item.detail, action_id: item.action_id,
                         stage: item.stage
@@ -5520,7 +5845,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                     if (repairAttempt) repairBody.max_tokens = (0, __hordeExtractPorts_____.worldReceiptRepairOutputLimit)(
                         receiptValidationFeedback.some(item => item.reason === 'truncated_receipt')
                             ? Math.max(repairBudgetBase, repairBody.max_tokens) : repairBudgetBase,
-                        repairModelInfo?.top_provider?.max_completion_tokens, CONTEXT_LIMIT,
+                        repairModelInfo?.top_provider?.max_completion_tokens, repairContextLimit,
                         JSON.stringify({ messages: repairBody.messages, tools: repairBody.tools || [],
                             response_format: repairBody.response_format }).length);
                     if (repairAttempt && compactContractRepair && !receiptValidationFeedback.some(item =>
@@ -5680,56 +6005,15 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 && npc.visible !== false && sess.entityStates[npc.id]?.hidden !== true
                 && sess.entityStates[npc.id]?.visible !== false
                 && sess.entityStates[npc.id]?.reachable !== false);
-            let replies = [];
-            if (addressed.length && (0, __hordeExtractPorts_____.hasApiCredentials)()) {
-                try {
-                    const people = (0, __hordeExtractPorts_____.worldResolvedIntentPeople)(world, canonicalSess, sess,
-                        latestActionText).filter(person => dialogueTargets.has(person.id));
-                    const replySchema = { type: 'object', additionalProperties: false,
-                        required: ['replies'], properties: { replies: { type: 'array',
-                            maxItems: 8, items: { type: 'object', additionalProperties: false,
-                                required: ['npc_id', 'quote'], properties: {
-                                    npc_id: { type: 'string', enum: addressed.map(npc => npc.id) },
-                                    quote: { type: 'string', minLength: 1, maxLength: 500 }
-                                } } } } };
-                    const replyBody = { model: modelId, stream: false, max_tokens: 700,
-                        temperature: 0.25, response_format: { type: 'json_schema',
-                            json_schema: { name: 'world_dialogue_reply_v1', schema: replySchema } },
-                        messages: [{ role: 'system', content: `Write brief, distinct in-character replies to the player's entire latest message. ${(0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(world)} NPC dialogue follows the configured output language even when character definitions and goals use another language; preserve proper names and explicitly authored language traits. Return only JSON matching the schema. Reply for each named NPC who is present. Use each NPC's own knowledge and recent witnessed conversation. If the NPC cannot know a fact, express uncertainty in their words. Do not invent a completed movement, physical action, item change, or new world object. No narration, event fields or status fields.` },
-                            { role: 'user', content: JSON.stringify({ playerInput: latestActionText,
-                                location: receiptView.locations?.find(item => item.id === sess.playerLocation),
-                                knownLocations: (receiptView.locations || []).map(item => ({
-                                    id: item.id, name: item.name, description: item.description || '' })),
-                                people }) }] };
-                    turnCallAudit.dialogueFallbackCalls = (turnCallAudit.dialogueFallbackCalls || 0) + 1;
-                    const result = await fetchWorldTurnJSON('dialogueFallback', replyBody, {
-                        method: 'POST', signal: controller.signal,
-                        headers: { ...(0, __hordeExtractPorts_____.authHeaders)(), 'Content-Type': 'application/json',
-                            ...(0, __hordeExtractPorts_____.attributionHeaders)() } });
-                    if (result.response.ok) {
-                        const data = HordeWorldModelClient.structuredCompletion(result.data);
-                        replies = Array.isArray(data?.replies) ? data.replies.filter(item =>
-                            addressed.some(npc => npc.id === item?.npc_id)
-                            && typeof item.quote === 'string' && item.quote.trim()
-                            && item.quote.length <= 500
-                            && !latestActionText.includes(item.quote.trim())) : [];
-                    }
-                } catch (error) {
-                    if (controller.signal.aborted) throw error;
-                    turnCallAudit.dialogueFallbackError = String(error?.message || error).slice(0, 400);
-                }
-            }
             const language = (0, __hordeExtractPorts_____.worldOutputLanguage)(world);
-            const paragraphs = addressed.map(npc => {
-                const quote = String(replies.find(item => item.npc_id === npc.id)?.quote || '').trim();
-                const speechVerb = { de: 'sagt', en: 'says', fr: 'dit', es: 'dice' }[language] || 'says';
-                const markedQuote = language === 'de' ? `„${quote}“` : `“${quote}”`;
-                return quote ? { text: `${npc.name} ${speechVerb}: ${markedQuote}`,
-                    speech: [{ speaker: npc.id, listeners: ['player'], quote }] }
-                    : { text: language === 'de'
-                        ? `${npc.name} blickt dich einen Moment lang an und antwortet nicht.`
-                        : `${npc.name} looks at you for a moment and does not answer yet.` };
-            });
+            const people = (0, __hordeExtractPorts_____.worldResolvedIntentPeople)(world, canonicalSess, sess, latestActionText)
+                .filter(person => person.reachable && addressed.some(npc => npc.id === person.id));
+            const replies = people.length && (0, __hordeExtractPorts_____.hasApiCredentials)()
+                ? await askPresentPeople('dialogueFallback', modelId, latestActionText, people) : [];
+            const paragraphs = people.map(person => replies.find(entry => entry.speech[0].speaker === person.id)
+                || { text: language === 'de'
+                    ? `${person.name} blickt dich einen Moment lang an und antwortet nicht.`
+                    : `${person.name} looks at you for a moment and does not answer yet.` });
             if (!paragraphs.length) paragraphs.push({ text: language === 'de'
                 ? 'Du setzt die Handlung an, doch es ergibt sich kein überprüfbares Ergebnis. Die Umgebung bleibt unverändert.'
                 : 'You attempt the action, but see no reliable result. The surroundings remain unchanged.' });
@@ -5762,7 +6046,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             const candidate = await commitReceiptCandidate(safeDraft, 'safe_world_fallback');
             turnCallAudit.safeWorldFallback = { accepted: candidate.accepted,
                 reason: receiptValidationFeedback[0]?.reason || '',
-                answeredNpcIds: replies.map(item => item.npc_id) };
+                answeredNpcIds: replies.map(item => item.speech[0].speaker) };
         }
 
         if (linkedTurnFinalized) {
@@ -5794,8 +6078,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             const explicitWait = !isReroll && !committedMovement && !committedOutfit
                 && command !== 'init' && command !== 'look' && command !== 'continue'
                 ? (0, __hordeExtractPorts_____.parseExplicitWorldWaitMinutes)(submittedInput, currentTotalMinutes) : null;
-            const minimumTurn = Math.max(1, Number(world.hudConfig?.timeStep) || 5);
-            const elapsed = explicitWait ? Math.max(explicitWait, minimumTurn) : 0;
+            const elapsed = explicitWait || 0;
             const waited = elapsed ? (0, __hordeExtractPorts_____.commitEngineWorldWait)(world, sess, elapsed) : null;
             let committed = waited;
             if (waited) {
@@ -5825,7 +6108,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             freezeUnverifiedWorldTurn('Unverified narrative discarded; only an explicit player wait may advance time.');
         }
         sess.lastTurnStateSource = successfulStateCall ? 'tool_call'
-            : inlineStateApplied ? 'inline_rescue'
+            : conversationReceiptApplied ? 'conversation_scene' : inlineStateApplied ? 'inline_rescue'
                 : repairedReceiptApplied ? 'receipt_repair'
                     : frozenReceiptApplied ? 'frozen_no_receipt' : 'none';
 
@@ -6374,8 +6657,8 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 // A committed time skip already advanced the clock by the
                 // whole requested duration. Cancel this turn's implicit step
                 // so "wait 12 hours" means exactly 12 hours, not 12h + 5m.
-                const step = Math.max(0, Number(world.hudConfig?.timeStep) || 5);
-                sess.bonusTimeMinutes = Math.max(0, (sess.bonusTimeMinutes || 0) - step);
+                const step = Math.max(0, Number(world.hudConfig?.timeStep ?? 5) || 0);
+                sess.bonusTimeMinutes = (sess.bonusTimeMinutes || 0) - step;
             }
             (0, __hordeExtractPorts_____.getWorldTimeData)(world, sess);
             // Do not mutate the cast after its prose has already been written.
@@ -6444,6 +6727,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             cleanText = cleanText.replace(/\[Loc:.*?\]\s*/gi, '').replace(/\[DISTANT EVENT.*?\]:\s*/gi, '').trim();
             // Scrub tool/engine artifacts models emit as plain text (JSON payloads, tool-call wrappers)
             cleanText = (0, __hordeExtractPorts_____.scrubNarrativeArtifacts)(cleanText);
+            const auditText = cleanText;
             // The failure notice is app-owned safety copy, not model prose.
             if (!frozenReceiptApplied && !narrativeConflict) {
                 if ((0, __hordeExtractPorts_____.state).globalSettings.slopStripper) cleanText = (0, __hordeExtractPorts_____.stripSlop)(cleanText);
@@ -6464,13 +6748,13 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             const startOutfit = turnSnapshot?.session?.outfit;
             const outfitChangedThisTurn = startOutfit !== undefined && sess.outfit !== startOutfit;
             const narratedLocationCandidate = (0, __hordeExtractPorts_____.shouldAuditNarratedWorldLocation)(command, turnSnapshot, movedThisTurn)
-                ? (0, __hordeExtractPorts_____.detectNarratedLocation)(world, sess, cleanText) : null;
+                ? (0, __hordeExtractPorts_____.detectNarratedLocation)(world, sess, auditText) : null;
             const narratedPresenceCandidates = command !== 'init'
-                ? (0, __hordeExtractPorts_____.detectNarratedPresence)(world, sess, cleanText) : [];
+                ? (0, __hordeExtractPorts_____.detectNarratedPresence)(world, sess, auditText) : [];
             const narratedDepartureCandidates = command !== 'init'
-                ? (0, __hordeExtractPorts_____.detectNarratedDepartures)(world, sess, cleanText) : [];
+                ? (0, __hordeExtractPorts_____.detectNarratedDepartures)(world, sess, auditText) : [];
             const narratedOutfitCandidate = (command !== 'init' && !outfitChangedThisTurn)
-                ? (0, __hordeExtractPorts_____.detectNarratedOutfit)(cleanText) : null;
+                ? (0, __hordeExtractPorts_____.detectNarratedOutfit)(auditText) : null;
             const audit = sess.lastTurnAudit;
             if (audit) {
                 if (narratedLocationCandidate && narratedLocationCandidate.id !== sess.playerLocation) {
@@ -6511,6 +6795,14 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             cleanText = (0, __hordeExtractPorts_____.stripWorldPlayerEchoPrefix)(cleanText, latestActionText);
             if (!cleanText.trim() || (0, __hordeExtractPorts_____.worldPlayerEchoPrefix)(cleanText, latestActionText))
                 throw new Error('The narrator supplied no safe scene continuation. No narrator response was saved.');
+            const endingView = playerView?.project(world, sess);
+            // A confirmed deadline can come from dialogue alone. Surface the
+            // exact audible words, excluding private notes and failed requests.
+            const publicText = playerView?.audibleNarration?.(cleanText, acceptedSceneDraft?.speech) ?? cleanText;
+            const publicDeadlines = (acceptedSceneDraft?.commitments || []).filter(commitment =>
+                commitment.evidence && publicText.includes(commitment.evidence)
+                && sess.scheduledEvents?.some(event => event.id === commitment.id
+                    && event.status === commitment.status && event.dueMinute === commitment.dueMinute));
             const dmMsg = (0, __hordeExtractPorts_____.addWorldMessage)('dm', cleanText, {
                 debugTurnId: acceptedTurnReceipt?.turn_id || sess.lastTurnAudit?.receipt_id || null,
                 debugAttemptId: turnBindingNonce,
@@ -6532,15 +6824,14 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 command,
                 ledgerEntry: extractedChronicle,
                 turnChanges: acceptedSceneDraft && !narrativeConflict && !frozenReceiptApplied ? [
-                    ...acceptedTurnReceipt.events.filter(event => event.status === 'completed').map(event => {
+                    ...acceptedTurnReceipt.events.filter(event => event.status === 'completed'
+                        && (event.actor_id === 'player' || event.witnessed_by?.includes('player'))).map(event => {
                         const actor = event.actor_id === 'player' ? 'You'
-                            : (0, __hordeExtractPorts_____.sessionNpcs)(world, sess).find(npc => npc.id === event.actor_id)?.name || event.actor_id;
-                        return event.type === 'observation'
-                            ? `${actor} learned a reported claim: ${event.observation}`
-                            : `${actor}: ${event.evidence || event.activity || event.type}`;
+                            : endingView?.people.find(person => person.id === event.actor_id)?.name || 'Someone';
+                        const detail = event.type === 'observation' ? event.observation : event.evidence || event.activity || event.type;
+                        return `${actor}: ${detail}`;
                     }),
-                    ...acceptedSceneDraft.commitments.map(item => `${item.title}: day ${item.day}, ${String(Math.floor(item.minute_of_day / 60)).padStart(2, '0')}:${String(item.minute_of_day % 60).padStart(2, '0')} (${item.status}).`),
-                    ...acceptedSceneDraft.resolutions.map(item => `Deadline resolved: ${item.response}`)
+                    ...publicDeadlines.map(item => `Deadline${item.status === 'cancelled' ? ' cancelled' : ''}: ${item.evidence}`)
                 ].slice(0, 40) : undefined,
                 stateSource: sess.lastTurnStateSource || 'none',
                 stateFallbackArmed: command !== 'look' && command !== 'init',
@@ -6557,12 +6848,17 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 } : undefined,
                 turnDurationMs: Math.max(0, Date.now() - worldTurnStartedAt),
                 turnSnapshot,
-                witnesses: frozenReceiptApplied || narrativeConflict ? [] : endingWitnesses,
+                witnesses: frozenReceiptApplied || narrativeConflict ? [] :
+                    turnCallAudit.focusedSpeaker && turnCallAudit.resolvedIntentNarration?.accepted
+                        ? [turnCallAudit.focusedSpeaker] : endingWitnesses,
+                ...(acceptedSceneDraft?.speech?.length && !narrativeConflict && !frozenReceiptApplied
+                    ? { speechAttributions: acceptedSceneDraft.speech.map(({ speaker, listeners, statement }) =>
+                        ({ speaker, listeners, statement })) } : {}),
                 deferEmbedding: frozenReceiptApplied || narrativeConflict,
                 deferPersist: true
             }, sess, world);
             dmMsg.visibleRelationshipChanges = (0, __hordeExtractPorts_____.worldRelationshipEvidenceLabels)(world,
-                (0, __hordeExtractPorts_____.worldWitnessedRelationshipEventsForMessage)(sess, dmMsg));
+                (0, __hordeExtractPorts_____.worldWitnessedRelationshipEventsForMessage)(sess, dmMsg), endingView);
             if (acceptedSceneDraft && !narrativeConflict && !frozenReceiptApplied) {
                 dmMsg.sceneMemory = HordeWorldTurnContext.sceneMemory(acceptedSceneDraft,
                     acceptedTurnReceipt?.turn_id, sess.playerLocation, sess.turnCount);
@@ -6775,7 +7071,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 const input = document.getElementById('world-user-input');
                 if (input) input.value = submittedInput;
             }
-            const reason = (0, __hordeExtractPorts_____.humanizeApiError)(err) || err.message || 'Unknown error';
+            const reason = String((0, __hordeExtractPorts_____.humanizeApiError)(err) || err.message || 'Unknown error').replace(/\.+$/, '');
             const linkFailure = /unlinked_action_passage|ambiguous_action_passage/.test(reason);
             const message = linkedTurnFinalized
                 ? `World turn was saved, but updating the display failed: ${reason}. Reload the page before continuing.`
@@ -6861,8 +7157,8 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
             && command !== 'init' && command !== 'look' && command !== 'continue') {
             const explicitWait = (0, __hordeExtractPorts_____.parseExplicitWorldWaitMinutes)(submittedInput, currentTotalMinutes);
             if (explicitWait) {
-                const step = Math.max(1, Number(world.hudConfig?.timeStep) || 5);
-                const elapsed = Math.max(explicitWait, step);
+                const step = Math.max(0, Number(world.hudConfig?.timeStep ?? 5) || 0);
+                const elapsed = explicitWait;
                 let waitCommit = null;
                 try { waitCommit = (0, __hordeExtractPorts_____.commitEngineWorldWait)(world, sess, elapsed); }
                 catch (waitError) { console.warn('World wait fallback could not be committed:', waitError); }
@@ -6871,7 +7167,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                     pendingWorldActionFeedback = waitCommit.actionResult;
                     const notice = (0, __hordeExtractPorts_____.worldUnverifiedWaitNotice)(world, sess, elapsed, true);
                     sess.turnCount = Math.max(1, parseInt(sess.turnCount) || 1) + 1;
-                    sess.bonusTimeMinutes = Math.max(0, (sess.bonusTimeMinutes || 0) - step);
+                    sess.bonusTimeMinutes = (sess.bonusTimeMinutes || 0) - step;
                     (0, __hordeExtractPorts_____.getWorldTimeData)(world, sess);
                     sess.lastTurnStateSource = 'frozen_no_receipt';
                     (0, __hordeExtractPorts_____.addWorldMessage)('user', submittedInput, {
@@ -6949,22 +7245,24 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         // settings so the recovery advice is actionable.
         if (err.name === 'AbortError') {
             console.log('World turn aborted');
+            (0, __hordeExtractPorts_____.renderWorldPlayState)();
+            const savedAction = movementPreserved ? 'Movement saved. ' : doorPreserved ? 'Door change saved. '
+                : waitPreserved ? 'Wait saved. ' : committedOutfit ? 'Outfit saved. ' : '';
             if (turnDeadlineReached) {
-                (0, __hordeExtractPorts_____.showToast)('World turn reached its five-minute limit. Retry your action.', 'error');
+                __hordeExtractPorts_____.showWorldTurnError(
+                    savedAction + 'The World turn reached its time limit. Continue from the current scene or retry the reply.',
+                    turnBindingNonce);
             } else if (generationTimedOut) {
                 const seconds = Math.max(1, Math.round(activeIdleTimeoutMs / 1000));
-                const prefix = movementPreserved ? 'Movement saved. ' : doorPreserved ? 'Door opening saved. '
-                    : waitPreserved ? 'Wait saved. ' : '';
                 const guidance = worldTurnUsesLocalProvider
                         ? `Generation received no data for ${seconds}s and was stopped. Increase or disable the local timeout in Settings → AI & Models.`
                         : `Hosted model sent no data for ${seconds}s and was stopped. Check the provider status or retry.`;
-                (0, __hordeExtractPorts_____.showToast)(prefix + guidance, 'error');
+                __hordeExtractPorts_____.showWorldTurnError(savedAction + guidance, turnBindingNonce);
             } else {
                 (0, __hordeExtractPorts_____.showToast)(movementPreserved ? 'Movement saved; DM generation stopped.'
                     : doorPreserved ? 'Door opening saved; DM generation stopped.'
                     : waitPreserved ? 'Wait saved; DM generation stopped.' : 'Generation stopped.', 'info');
             }
-            (0, __hordeExtractPorts_____.renderWorldPlayState)();
             return;
         }
 
@@ -6998,10 +7296,11 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 (0, __hordeExtractPorts_____.renderWorldPlayState)();
             }
         } else {
-            (0, __hordeExtractPorts_____.showToast)((movementPreserved ? 'Movement saved. ' : doorPreserved ? 'Door opening saved. '
-                : waitPreserved ? 'Wait saved. ' : '')
-                + 'Horde Engine Error: ' + friendlyError, 'error');
+            const message = (movementPreserved ? 'Movement saved. ' : doorPreserved ? 'Door opening saved. '
+                : waitPreserved ? 'Wait saved. ' : '') + 'Horde Engine Error: ' + friendlyError;
             (0, __hordeExtractPorts_____.renderWorldPlayState)();
+            __hordeExtractPorts_____.showWorldTurnError(message, turnBindingNonce);
+            __hordeExtractPorts_____.showToast(message, 'error');
         }
     } finally {
         if ((0, __hordeExtractPorts_____.worldDebugActiveTrace)?.attemptId === turnBindingNonce) __hordeExtractPorts_____.worldDebugActiveTrace = null;

@@ -66,8 +66,8 @@ const root = path.resolve(__dirname, '..');
                 calls.push({ phase, stream: body.stream, hasTools: !!body.tools,
                     purpose: String(body.messages?.at(-1)?.content || '').slice(0, 110) });
                 if (!body.stream) {
-                    if (phase === 'tool_only_rescue_inline'
-                        && String(body.messages?.at(-1)?.content || '').includes('requested tools have been processed')) {
+                    if (phase === 'tool_only_rescue_inline' && body.messages?.some(message =>
+                        String(message.content || '').includes('requested tools have been processed'))) {
                         const rescuedReceipt = { ...receipt,
                             state_updates: { ledger_update: 'The player heard the floorboards creak.' } };
                         const rescued = `The floorboards creak under your boots.\n<world_turn_receipt>${JSON.stringify(rescuedReceipt)}</world_turn_receipt>`;

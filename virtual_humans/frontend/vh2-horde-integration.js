@@ -42,7 +42,7 @@ function vh2RefreshControlsAfterHostChange(companion){
 }
 // Safe authored fields copied into a new persistent life. Keep this contract in
 // exact parity with engine/vh2-profile-fields.json; the contract audit enforces it.
-const VH2_PROFILE_TRANSFER_FIELDS=Object.freeze(['age','allowPhotos','allowVideoClips','allowVoiceNotes','initiativeMode','knownBeforeDays','libidoBaseline','libidoEnabled','desirePattern','sexualInitiative','intimacyBoundaries','alcoholPattern','mindProfile','embodimentProfile','cognitionProfile','lifeWeatherEnabled','location','locationLabel','locationLatitude','locationLongitude','locationMode','occupation','pronouns','sexualConfidence','sexualRiskAppetite','sleepArchetype','socialAccessRules','socialAdultLevel','socialAudience','socialContentTypes','socialCurrency','socialFeedEnabled','socialFeedImages','socialMonetization','socialPhotoRatio','socialPlatform','socialPlayerRole','socialPostFrequency','socialPostingRules','socialSubscriptionPrice','socialThirstTrapLevel','socialWritingStyle','timezone','timezoneOffsetMinutes','videoAudio','videoDuration','videoModel','videoProvider','videoReferencePolicy','videoResolution','videoStyleRules','connectionType','connectionRole','relationshipContext','priorContact','socialWorld','privateLife','routine','playerKnowledge','initialMotive','connectionAuthenticity','startingScenario','openingMode','openingMessage']);
+const VH2_PROFILE_TRANSFER_FIELDS=Object.freeze(['age','allowPhotos','photoBehaviorMode','allowVideoClips','allowVoiceNotes','initiativeMode','knownBeforeDays','libidoBaseline','libidoEnabled','desirePattern','sexualInitiative','intimacyBoundaries','alcoholPattern','mindProfile','embodimentProfile','cognitionProfile','lifeWeatherEnabled','location','locationLabel','locationLatitude','locationLongitude','locationMode','occupation','pronouns','sexualConfidence','sexualRiskAppetite','sleepArchetype','socialAccessRules','socialAdultLevel','socialAudience','socialContentTypes','socialCurrency','socialFeedEnabled','socialFeedImages','socialMonetization','socialPhotoRatio','socialPlatform','socialPlayerRole','socialPostFrequency','socialPostingRules','socialSubscriptionPrice','socialThirstTrapLevel','socialWritingStyle','timezone','timezoneOffsetMinutes','videoAudio','videoDuration','videoModel','videoProvider','videoReferencePolicy','videoResolution','videoStyleRules','connectionType','connectionRole','relationshipContext','priorContact','socialWorld','privateLife','routine','playerKnowledge','initialMotive','connectionAuthenticity','startingScenario','openingMode','openingMessage']);
 function vh2ConversationQuery(timeline){const id=timeline?.vh2?.conversationPersonaId||timeline?.vh2?.canonicalPersonaId;return id?'&personaId='+encodeURIComponent(id):'';}
 const vh2ConversationOpenLocks=new Set();
 function vh2CopyLifeOwnership(life,chat){
@@ -328,7 +328,7 @@ function vh2ImageConfiguration(companion,saved={}){
  const model=companion.imageModel||(mcp?'provider default':saved.provider===provider?saved.model:'');
  if(!model)throw Error('Select an image model for '+provider+'.');
  const apiKey=provider==='openrouter'?(providerAuthHeaders(provider).Authorization||'').replace(/^Bearer\s+/i,''):'';
- return {scope:'horde:'+companion.id,provider,enabled:saved.enabled===true,tool:mcp?companion.mcpImageTool:'',arguments:mcp?safeJsonClone(companion.mcpImageArguments||{}):{},model,dailyLimit:saved.dailyLimit||4,maxReferences:saved.maxReferences||10,apiKey,imageParameters:provider==='openrouter'?safeJsonClone(companion.imageParameters||{}):{},imageProviderOptions:provider==='openrouter'?safeJsonClone(companion.imageProviderOptions||{}):{},imageProviderTag:provider==='openrouter'?companion.imageProviderTag||'':'',imageProviderSlug:provider==='openrouter'?saved.imageProviderSlug||'':''};
+ return {scope:'horde:'+companion.id,provider,enabled:saved.enabled===true,tool:mcp?companion.mcpImageTool:'',arguments:mcp?safeJsonClone(companion.mcpImageArguments||{}):{},model,dailyLimit:saved.dailyLimit??100,explicitDailyLimit:saved.explicitDailyLimit??100,maxReferences:saved.maxReferences||10,apiKey,imageParameters:provider==='openrouter'?safeJsonClone(companion.imageParameters||{}):{},imageProviderOptions:provider==='openrouter'?safeJsonClone(companion.imageProviderOptions||{}):{},imageProviderTag:provider==='openrouter'?companion.imageProviderTag||'':'',imageProviderSlug:provider==='openrouter'?saved.imageProviderSlug||'':''};
 }
 function vh2SupportsDurableImages(companion,timeline=getActiveCompanionTimeline(companion.id)){
  if(['local_image','comfyui'].includes(companion.imageSource))return false;
@@ -355,6 +355,109 @@ async function vh2SaveImageProvider(companion,timeline,body){
  await vh2Poll(companion,timeline,{force:true});
  return receipt;
 }
+
+function readVh2PhotoProvider(companion, timeline) {
+    const path = '/vh2/image-provider?scope=' + encodeURIComponent('horde:' + companion.id);
+    return timeline?.vh2?.worldId ? vh2Request(timeline, path) : mcpBridgeRequest(path);
+}
+
+async function saveVh2PhotoBehavior(companion, timeline, mode) {
+    if (timeline?.vh2?.worldId) {
+        const command = await vh2Enqueue(timeline, 'configure_expression_profile', { fields: { photoBehaviorMode: mode } });
+        await vh2Flush(timeline);
+        if (timeline.vh2.outbox.some(entry => entry.key === command)) {
+            throw new Error('The photo behavior change is queued. Reconnect to finish saving it.');
+        }
+    }
+    companion.photoBehaviorMode = mode;
+    await saveVirtualHumansState();
+}
+
+const vh2PhotoSettingsLoads = new WeakMap();
+
+async function loadCompanionVh2PhotoSettings(companion) {
+    const daily = document.getElementById('cs-vh2-photo-daily-limit');
+    const explicit = document.getElementById('cs-vh2-explicit-photo-daily-limit');
+    const mode = document.getElementById('cs-vh2-photo-behaviour');
+    const status = document.getElementById('cs-vh2-photo-budget-status');
+    const button = document.getElementById('cs-vh2-photo-settings-save');
+    if (button.disabled) return;
+    const timeline = getActiveCompanionTimeline(companion.id);
+    const context = JSON.stringify([companion.id, timeline?.id, timeline?.vh2?.hostId]);
+    if (daily.dataset.context !== context) {
+        daily.dataset.context = context;
+        daily.value = explicit.value = 100;
+        mode.value = companion.photoBehaviorMode || 'natural';
+    }
+    const initialDaily = daily.value, initialExplicit = explicit.value;
+    const request = readVh2PhotoProvider(companion, timeline);
+    vh2PhotoSettingsLoads.set(button, request);
+    const current = () => state.editingCompanionId === companion.id
+        && getActiveCompanionTimeline(companion.id) === timeline
+        && vh2PhotoSettingsLoads.get(button) === request;
+    status.textContent = 'Loading saved photo settings…';
+    try {
+        const saved = await request;
+        if (!current()) return;
+        if (daily.value === initialDaily) daily.value = saved.dailyLimit ?? 100;
+        if (explicit.value === initialExplicit) explicit.value = saved.explicitDailyLimit ?? 100;
+        status.textContent = saved.configured
+            ? 'Saved values. ' + vh2ImageBudgetText(saved)
+            : 'Choose a supported VH2 image provider and model to save allowances.';
+    } catch (error) {
+        if (current()) status.textContent = 'Could not load photo settings. ' + error.message;
+    }
+}
+
+async function saveCompanionVh2PhotoSettings() {
+    const companion = getCompanion(state.editingCompanionId);
+    const button = document.getElementById('cs-vh2-photo-settings-save');
+    if (!companion || button.disabled) return;
+    const status = document.getElementById('cs-vh2-photo-budget-status');
+    const timeline = getActiveCompanionTimeline(companion.id);
+    const dailyLimit = Number(document.getElementById('cs-vh2-photo-daily-limit').value);
+    const explicitDailyLimit = Number(document.getElementById('cs-vh2-explicit-photo-daily-limit').value);
+    const mode = document.getElementById('cs-vh2-photo-behaviour').value;
+    if (![dailyLimit, explicitDailyLimit].every(limit => Number.isInteger(limit) && limit >= 1 && limit <= 100)) {
+        status.textContent = 'Enter whole-number limits from 1 to 100.';
+        return;
+    }
+    vh2PhotoSettingsLoads.delete(button);
+    button.disabled = true;
+    status.textContent = 'Saving photo settings…';
+    const current = () => state.editingCompanionId === companion.id && getActiveCompanionTimeline(companion.id) === timeline;
+    try {
+        const saved = await readVh2PhotoProvider(companion, timeline);
+        const provider = saved.configured ? saved : vh2ImageConfiguration(companion, saved);
+        const body = {
+            scope: 'horde:' + companion.id, provider: provider.provider, tool: provider.tool || '',
+            arguments: safeJsonClone(provider.arguments || {}), model: provider.model || 'provider default',
+            enabled: provider.enabled === true, dailyLimit, explicitDailyLimit,
+            maxReferences: provider.maxReferences ?? 10, apiKey: saved.configured ? '' : provider.apiKey || '',
+            imageParameters: provider.imageParameters || {}, imageProviderOptions: provider.imageProviderOptions || {},
+            imageProviderTag: provider.imageProviderTag || '', imageProviderSlug: provider.imageProviderSlug || ''
+        };
+        const options = { method: 'POST', body };
+        const receipt = timeline?.vh2?.worldId
+            ? await vh2Request(timeline, '/vh2/image-provider', options)
+            : await mcpBridgeRequest('/vh2/image-provider', options);
+        if (timeline?.vh2) {
+            timeline.vh2.imageProviderSaveEpoch = (timeline.vh2.imageProviderSaveEpoch || 0) + 1;
+            timeline.vh2.imageProvider = { ...receipt, stale: false };
+        }
+        await saveVh2PhotoBehavior(companion, timeline, mode);
+        if (current()) status.textContent = 'Saved. ' + vh2ImageBudgetText(receipt);
+    } catch (error) {
+        if (current()) status.textContent = 'Could not save photo settings. ' + error.message;
+    } finally {
+        button.disabled = false;
+        if (!current() && state.view === 'companionStudio') {
+            const next = getCompanion(state.editingCompanionId);
+            if (next) void loadCompanionVh2PhotoSettings(next);
+        }
+    }
+}
+
 async function vh2PollOwned(companion,timeline,options={}){
     let changed=false;
     try{
@@ -493,7 +596,7 @@ function vh2RenderControls(companion){
         {
             const panel=document.createElement('details');panel.innerHTML='<summary>Photo capture preview</summary><p class="form-hint">First review a frozen moment and its references. Capturing the moment makes no provider call. Generation uses your configured provider and credits; you choose when to submit.</p>';
             const scene=document.createElement('input');scene.className='form-input';scene.placeholder='Expression or framing, e.g. a relaxed close-up';scene.maxLength=600;scene.dataset.vh2PhotoScene='';panel.append(scene);
-            const mode=document.createElement('select');mode.className='form-input';mode.innerHTML='<option value="front_camera_selfie">Front camera selfie</option><option value="mirror_selfie">Mirror selfie</option>';panel.append(mode);
+            const mode=document.createElement('select');mode.className='form-input';mode.innerHTML='<option value="personal_photograph">Personal photograph</option><option value="front_camera_selfie">Front camera selfie</option><option value="mirror_selfie">Mirror selfie</option>';panel.append(mode);
             const destination=document.createElement('select');destination.className='form-input';destination.innerHTML='<option value="private_chat">Send in private chat</option><option value="gallery">Keep in gallery (do not send or post)</option>';panel.append(destination);
             const button=document.createElement('button');button.type='button';button.className='tool-btn';button.textContent='Review current moment';button.disabled=vh2PhotoLocks.has(timeline.id);
             button.onclick=async()=>{if(!scene.value.trim())return showToast('Describe the photo framing first.','info');button.disabled=true;try{await vhUiCommand(timeline,'capture_photo',{scene:scene.value,captureType:mode.value,destination:destination.value});await vhOpenPhotoReview(companion,timeline,timeline.vh2.lastPhotoId);}catch(error){showToast(error.message,'error');}finally{button.disabled=false;vh2RenderControls(companion);}};panel.append(button);
@@ -648,6 +751,23 @@ async function vh2NormalizeUploadedImage(file){
     const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(Error('Could not read this image.'));reader.readAsDataURL(file);});
     return vh2NormalizeStoredImage(data);
 }
+
+function vh2PhotoContinuityHistory(timeline,snapshot,photoId,messages){
+    const link=timeline.vh2;
+    const photos=link.photos||[];
+    const target=photos.find(photo=>photo.id===photoId);
+    const personaId=snapshot.recipientPersonaId||target?.recipientPersonaId;
+    const generation=snapshot.recipientConversationGeneration??target?.recipientConversationGeneration??0;
+    const privateChat=snapshot.destination==='private_chat';
+    const selectedPersona=link.canonicalPersonaId||link.conversationPersonaId;
+    const ownChat=privateChat&&personaId&&personaId===selectedPersona&&generation===(link.conversationGeneration??0);
+    const earlier=photos.filter(photo=>photo.assetId&&photo.id!==photoId&&photo.destination===snapshot.destination&&(
+        privateChat?photo.status==='delivered'&&personaId&&photo.recipientPersonaId===personaId&&(photo.recipientConversationGeneration??0)===generation:photo.status==='stored'
+    )).map(photo=>({id:photo.id,role:'companion',type:'photo',photo:vh2PhotoAssetUrl(link.worldId,photo.assetId,timeline),timestamp:photo.at,photoContext:photo.photoContext}));
+    const transcript=ownChat?messages.filter(message=>message.id!==photoId&&vh2MessageMatchesConversation(message,link)):[];
+    return [...transcript,...earlier].sort((a,b)=>(a.photoContext?.atMs||a.timestamp)-(b.photoContext?.atMs||b.timestamp));
+}
+
 async function vh2PreparePhoto(companion,timeline,photoId,authored=safeJsonClone(companion),history=safeJsonClone(timeline.messages)){
         const worldId=timeline.vh2.worldId;
         const snapshot=await vh2Request(timeline,'/vh2/photo-job?worldId='+encodeURIComponent(worldId)+'&id='+encodeURIComponent(photoId));
@@ -667,8 +787,10 @@ async function vh2PreparePhoto(companion,timeline,photoId,authored=safeJsonClone
         if(!frozen.imageModel&&!['higgsfield','magnific','local_image','comfyui'].includes(frozen.imageSource)&&typeof companionImageModelFallback==='function')frozen.imageModel=companionImageModelFallback(companionImageProviderId(frozen));
         // Resolve image assets by canonical IDs; runtime and context remain service-owned.
         vh2RestorePhotoReferences(frozen,authored);
-        const context={...snapshot.photoContext,roomId:'',style:snapshot.companion.photoStyle||authored.photoStyle,direction:snapshot.companion.photoDirection??authored.photoDirection??'',personality:snapshot.companion.personality||''};
-        const previous=context.referenceStudy?null:companionPhotoPrevious(history.filter(m=>(m.photoContext?.atMs||m.timestamp)<=snapshot.photoContext.atMs),context,authored.photoContinuityMinutes??90,true);
+        const context={...snapshot.photoContext,style:snapshot.companion.photoStyle||authored.photoStyle,direction:snapshot.companion.photoDirection??authored.photoDirection??'',personality:snapshot.companion.personality||''};
+        const { setting, clothing } = companionPhotoSceneOverrides(snapshot.scene);
+        const allowsContinuity = !setting && !clothing;
+        const previous=allowsContinuity&&!context.referenceStudy?companionPhotoPrevious(vh2PhotoContinuityHistory(timeline,snapshot,photoId,history),context,authored.photoContinuityMinutes??90,true):null;
         if(previous?.photo){previous.photo=await vh2PhotoData(previous.photo);context.style=previous.photoContext.style||context.style;context.direction=previous.photoContext.direction??context.direction;}
         await vh2EnsureAssetUrls(timeline,(snapshot.referenceAssets||[]).map(e=>e.assetId));const bibleReferences=await Promise.all((snapshot.referenceAssets||[]).map(e=>vh2PhotoData(vh2PhotoAssetUrl(worldId,e.assetId,timeline))));
         if(context.assetStudy?.role==='identity'&&!bibleReferences.length&&authored.basePhoto)bibleReferences.push(await vh2PhotoData(authored.basePhoto));
@@ -681,7 +803,7 @@ async function vh2PreparePhoto(companion,timeline,photoId,authored=safeJsonClone
         if(context.referenceStudy&&(!context.assetStudy||context.assetStudy.requiresReference)&&!references.length)throw Error('Upload and approve an identity reference before generating missing views.');
         if(references.length>1&&['local_image'].includes(frozen.imageSource))throw Error('This local image route cannot yet preserve multiple VH2 references. Choose a multi-reference provider.');
         const referenceHashes=await Promise.all(references.map(async ref=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ref)))).map(b=>b.toString(16).padStart(2,'0')).join('')));
-        const manifest={style:context.style||'',direction:context.direction||'',promptPreview:buildCompanionPhotoPrompt(frozen,snapshot.scene,{photoContext:context,previousPhoto:attachedPrevious,bibleReferences,attachedReferences:referencePlan?.selected,hasReference:referencePlan?.identityAttached,atMs:context.atMs,captureType:snapshot.captureType}),referenceHashes,provider:String(['higgsfield','magnific','local_image','comfyui'].includes(frozen.imageSource)?frozen.imageSource:companionImageProviderId(frozen)),model:String(frozen.imageModel||'provider default')};
+        const manifest={style:context.style||'',direction:context.direction||'',promptPreview:buildCompanionPhotoPrompt(frozen,snapshot.scene,{vh2Capture:true,photoContext:context,previousPhoto:attachedPrevious,bibleReferences,attachedReferences:referencePlan?.selected,hasReference:referencePlan?.identityAttached,atMs:context.atMs,captureType:snapshot.captureType}),referenceHashes,provider:String(['higgsfield','magnific','local_image','comfyui'].includes(frozen.imageSource)?frozen.imageSource:companionImageProviderId(frozen)),model:String(frozen.imageModel||'provider default')};
         if(referencePlan)manifest.usedReferenceAssetIds=(snapshot.referenceAssets||[]).filter((entry,index)=>selectedReferences.includes(bibleReferences[index])).map(entry=>entry.id);
         return {snapshot,frozen,context,previous,bibleReferences,references,referencePlan,manifest,photoId};
 }
@@ -690,8 +812,6 @@ async function vh2GeneratePhoto(companion,timeline,scene,captureType,destination
     vh2PhotoLocks.add(timeline.id);
     // Freeze browser-owned visual configuration before any asynchronous work.
     const authored=safeJsonClone(companion),history=safeJsonClone(timeline.messages);
-    for(const p of timeline.vh2.photos||[])if(p.status==='stored')history.push({type:'photo',photo:vh2PhotoAssetUrl(timeline.vh2.worldId,p.assetId,timeline),timestamp:p.at,photoContext:p.photoContext});
-    history.sort((a,b)=>a.timestamp-b.timestamp);
     try{
         if(!existingPhotoId)await vh2Enqueue(timeline,'capture_photo',{scene,captureType,destination});
         await vh2Flush(timeline);
@@ -1455,13 +1575,14 @@ function vh2EcosystemPanels(host,companion,timeline){
 }
 
 function vh2ImageSettingsFields(host,companion,timeline){
- const p=timeline.vh2.imageProvider||{},feedback=document.createElement('p');feedback.setAttribute('role','status');
- const explanation=document.createElement('p');explanation.textContent='Manual generation uses provider credits and is not limited by the automatic daily allowance. Turning off automatic photos does not disable Generate image.';host.append(explanation);
+const p=timeline.vh2.imageProvider||{},feedback=document.createElement('p');feedback.setAttribute('role','status');
+ const explanation=document.createElement('p');explanation.textContent='Spontaneous photos and explicit chat requests have separate daily caps. Manual Image Activity generation remains separate. Each cap resets at 00:00 UTC.';host.append(explanation);
  const providerSelect=document.createElement('select');providerSelect.className='form-input';providerSelect.setAttribute('aria-label','Background image provider');for(const id of ['openrouter','gemini','magnific','higgsfield']){const option=document.createElement('option');option.value=id;option.textContent=id==='gemini'?'Google Gemini (direct API)':id;providerSelect.append(option);}providerSelect.value=p.provider||'openrouter';host.append(providerSelect);
  const toolLabel=document.createElement('label');toolLabel.textContent='Image tool';const toolSelect=document.createElement('select');toolSelect.setAttribute('aria-label','Image tool');toolLabel.append(toolSelect);host.append(toolLabel);
  const geminiKey=document.createElement('input');geminiKey.type='password';geminiKey.autocomplete='off';geminiKey.className='form-input';geminiKey.placeholder='Gemini API key (blank keeps the saved key)';geminiKey.setAttribute('aria-label','Background Gemini API key');host.append(geminiKey);
- const controls={};for(const [key,label,value,type] of [['enabled','Render photos selected for social posts',p.enabled||false,'checkbox'],['model','Image model',p.model||companion.imageModel||'','text'],['dailyLimit','Automatic photos per day',p.dailyLimit||4,'number'],['maxReferences','Model reference capacity',p.maxReferences||10,'number']]){const row=document.createElement('label');row.textContent=label;const input=document.createElement('input');input.className='form-input';input.type=type;if(type==='checkbox')input.checked=value;else input.value=value;row.append(input);host.append(row);controls[key]=input;}
- const save=document.createElement('button');save.className='tool-btn';save.textContent='Save image settings';save.onclick=async()=>{save.disabled=true;try{const provider=providerSelect.value;const key=provider==='openrouter'?(providerAuthHeaders('openrouter').Authorization||'').replace(/^Bearer\s+/i,''):provider==='gemini'?geminiKey.value:'';if(['magnific','higgsfield'].includes(provider)&&!toolSelect.value)throw Error('Choose an image generation tool.');await vh2SaveImageProvider(companion,timeline,{...(provider===p.provider?{imageParameters:p.imageParameters||{},imageProviderOptions:p.imageProviderOptions||{},imageProviderTag:p.imageProviderTag||'',imageProviderSlug:p.imageProviderSlug||''}:{}),provider,tool:toolSelect.value||'',arguments:safeJsonClone(provider===p.provider?p.arguments||{}:companion.imageSource===provider?companion.mcpImageArguments||{}:{}),scope:'horde:'+companion.id,apiKey:key,enabled:controls.enabled.checked,model:controls.model.value||(['magnific','higgsfield'].includes(provider)?'provider default':''),dailyLimit:Number(controls.dailyLimit.value),maxReferences:Number(controls.maxReferences.value)});feedback.textContent='Image settings saved. '+vh2ImageBudgetText(timeline.vh2.imageProvider);}catch(error){feedback.textContent=error.message;}finally{save.disabled=false;}};host.append(save,feedback);
+ const controls={};for(const [key,label,value,type] of [['enabled','Allow spontaneous automatic photos',p.enabled||false,'checkbox'],['model','Image model',p.model||companion.imageModel||'','text'],['dailyLimit','Automatic photos per day',p.dailyLimit||100,'number'],['explicitDailyLimit','Explicit chat photo requests per day',p.explicitDailyLimit||100,'number'],['maxReferences','Model reference capacity',p.maxReferences||10,'number']]){const row=document.createElement('label');row.textContent=label;const input=document.createElement('input');input.className='form-input';input.type=type;if(type==='checkbox')input.checked=value;else input.value=value;row.append(input);host.append(row);controls[key]=input;}
+ const modeRow=document.createElement('label');modeRow.textContent='Character photo behaviour';const mode=document.createElement('select');mode.className='form-input';mode.setAttribute('aria-label','Character photo behavior');for(const [value,label] of [['natural','Natural / Autonomous — occasional spontaneous photos'],['request_only','Request Only — only when you ask'],['photo_friendly','Photo Friendly — more willing to initiate']])mode.append(new Option(label,value));mode.value=companion.photoBehaviorMode||'natural';modeRow.append(mode);host.append(modeRow);const modeHelp=document.createElement('p');modeHelp.className='form-hint';modeHelp.textContent='Explicit requests work in every mode. All generated photos use the configured daily caps and provider safeguards.';host.append(modeHelp);controls.photoBehaviorMode=mode;
+ const save=document.createElement('button');save.className='tool-btn';save.textContent='Save image settings';save.onclick=async()=>{save.disabled=true;try{const provider=providerSelect.value;const key=provider==='openrouter'?(providerAuthHeaders('openrouter').Authorization||'').replace(/^Bearer\s+/i,''):provider==='gemini'?geminiKey.value:'';if(['magnific','higgsfield'].includes(provider)&&!toolSelect.value)throw Error('Choose an image generation tool.');await vh2SaveImageProvider(companion,timeline,{...(provider===p.provider?{imageParameters:p.imageParameters||{},imageProviderOptions:p.imageProviderOptions||{},imageProviderTag:p.imageProviderTag||'',imageProviderSlug:p.imageProviderSlug||''}:{}),provider,tool:toolSelect.value||'',arguments:safeJsonClone(provider===p.provider?p.arguments||{}:companion.imageSource===provider?companion.mcpImageArguments||{}:{}),scope:'horde:'+companion.id,apiKey:key,enabled:controls.enabled.checked,model:controls.model.value||(['magnific','higgsfield'].includes(provider)?'provider default':''),dailyLimit:Number(controls.dailyLimit.value),explicitDailyLimit:Number(controls.explicitDailyLimit.value),maxReferences:Number(controls.maxReferences.value)});await saveVh2PhotoBehavior(companion,timeline,controls.photoBehaviorMode.value);feedback.textContent='Image settings saved. '+vh2ImageBudgetText(timeline.vh2.imageProvider);}catch(error){feedback.textContent=error.message;}finally{save.disabled=false;}};host.append(save,feedback);
 
  const models=document.createElement('datalist');models.id='vh-image-models-'+crypto.randomUUID();controls.model.setAttribute('list',models.id);host.append(models);let version=0,tools=[];
  const populateModels=()=>{models.replaceChildren();const tool=tools.find(t=>t.name===toolSelect.value),root=tool?.inputSchema||{},schema=root.properties?.params?.properties?root.properties.params:root;const fields=schema.properties||{},key=['model','model_id','modelId','model_name','mode'].find(k=>fields[k]?.enum);for(const value of fields[key]?.enum||[])models.append(new Option(String(value),String(value)));};toolSelect.onchange=populateModels;
@@ -1470,7 +1591,7 @@ function vh2ImageSettingsFields(host,companion,timeline){
   if(mcp){const args=provider===p.provider?p.arguments||{}:companion.mcpImageArguments||{},native=args.params||args;if(controls.model.value==='provider default')controls.model.value=native.model||native.mode||'';toolSelect.disabled=true;feedback.textContent='Loading available image tools…';try{const result=await mcpBridgeRequest('/providers/'+provider+'/tools',{timeoutMs:15000});if(epoch!==version)return;tools=result.tools||result;for(const tool of tools){const root=tool.inputSchema||{},schema=root.properties?.params?.properties?root.properties.params:root;if(!['prompt','text','description','positive_prompt'].some(k=>schema.properties?.[k]))continue;if(![...toolSelect.options].some(o=>o.value===tool.name))toolSelect.append(new Option(tool.title||tool.name,tool.name));}populateModels();feedback.textContent='';}catch(error){if(epoch===version)feedback.textContent='Could not load tool choices. '+error.message;}finally{if(epoch===version)toolSelect.disabled=false;}}
   else if(provider==='openrouter'&&typeof getCompanionOutputModels==='function'){try{const choices=await getCompanionOutputModels('image',false,'openrouter');if(epoch===version)for(const m of choices||[])models.append(new Option(m.name||m.id,m.id));}catch(error){if(epoch===version)feedback.textContent='Saved model kept. Model choices could not be refreshed.';}}
  };providerSelect.onchange();
- controls.dailyLimit.min=1;controls.dailyLimit.max=100;controls.maxReferences.min=1;controls.maxReferences.max=20;
+ for(const key of ['dailyLimit','explicitDailyLimit']){controls[key].min=1;controls[key].max=100;}controls.maxReferences.min=1;controls.maxReferences.max=20;
 }
 
 function vh2BackgroundPanel(host,companion,timeline){
@@ -1672,7 +1793,8 @@ function vh2ImageJobPresentation(photo,job){
 }
 function vh2ImageBudgetText(p={}){
  const b=p.autonomousBudget;
- return 'Automatic photos: '+(p.enabled?(b?`${b.used} / ${b.limit} today`:`up to ${p.dailyLimit||4} per day`):'off')+'. Manual generation is outside this allowance.';
+ const e=p.explicitBudget;
+ return 'Automatic photos: '+(p.enabled?(b?`${b.used} / ${b.limit} today`:`up to ${p.dailyLimit||100} per day`):'off')+'. Explicit chat requests: '+(e?`${e.used} / ${e.limit} today`:`up to ${p.explicitDailyLimit||100} per day`)+'. Manual Image Activity generation is separate.';
 }
 async function vh2OpenImageSettings(companion,timeline){
  const d=vhProductDialog('Image settings','Choose the renderer for this life. Automatic photos have a daily allowance; images you generate yourself are separate.');

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { functionSource } = require('./app_source');
 
 const app = fs.readFileSync('app.js', 'utf8');
 const video = fs.readFileSync('video-worlds.js', 'utf8');
@@ -28,9 +29,12 @@ test('Video Adventures use independent state and views', () => {
 });
 
 test('the first draft persists definitions, sessions and active selection', () => {
-    assert.match(app, /videoWorlds: state\.videoWorlds/);
-    assert.match(app, /videoWorldSessions: state\.videoWorldSessions/);
-    assert.match(app, /activeVideoWorldId: state\.activeVideoWorldId/);
+    const snapshot = functionSource('persistStateSnapshot');
+    const load = functionSource('loadState');
+    for (const key of ['videoWorlds', 'videoWorldSessions', 'activeVideoWorldId']) {
+        assert.match(snapshot, new RegExp(key + ': state\\.' + key));
+        assert.match(load, new RegExp("HordeDB\\.get\\('" + key + "'\\)"));
+    }
     assert.match(video, /await saveState\(\)/);
 });
 
@@ -38,15 +42,16 @@ test('Fal is server-routed and credentials stay out of backups', () => {
     assert.match(html, /id="global-fal-key"/);
     assert.match(video, /mcpBridgeRequest\(`\/\$\{provider\}\/video\/jobs`/);
     assert.match(bridge, /parsed_path == "\/fal\/video\/jobs"/);
-    assert.doesNotMatch(app.match(/const payload = \{([\s\S]*?)\n    \};/)[1], /falApiKey/);
+    assert.doesNotMatch(functionSource('inMemoryBackupPayload'), /falApiKey/);
+    assert.match(functionSource('inMemoryBackupPayload'), /redactGlobalSettingsCredentials/);
 });
 
 test('Fal media is selectable across Worlds and Virtual Humans', () => {
     assert.match(html, /id="w-visual-image-provider"[\s\S]*?<option value="fal">Fal<\/option>/);
     assert.match(html, /id="cs-image-source"[\s\S]*?<option value="fal">Fal<\/option>/);
     assert.match(html, /id="cs-video-provider"[\s\S]*?<option value="fal">Fal<\/option>/);
-    assert.match(app, /mcpBridgeRequest\('\/fal\/image\/generate'/);
-    assert.match(app, /pollCompanionFalVideoJob/);
+    assert.match(functionSource('requestCompanionPhoto'), /mcpBridgeRequest\('\/fal\/image\/generate'/);
+    assert.match(functionSource('pollCompanionVideoJob'), /pollCompanionFalVideoJob/);
     assert.match(bridge, /parsed_path == "\/fal\/image\/generate"/);
 });
 
@@ -98,15 +103,16 @@ test('Spicy mode is an explicit HotAPI route with ordered premium fallbacks', ()
     assert.match(bridge, /submit_hotapi_video_job/);
     assert.match(bridge, /\/hotapi\/video\/jobs/);
     assert.match(bridge, /seedance-2\.5-spicy/);
-    assert.match(app, /hotapiApiKey/);
-    assert.match(app, /horde_hotapi_api_key/);
+    assert.match(functionSource('persistGlobalSettingsOnly'), /hotapiApiKey/);
+    assert.match(functionSource('loadState'), /horde_hotapi_api_key/);
 });
 
 test('Fal pricing and safety defaults match the current provider contract', () => {
-    assert.match(app, /falRate480: 0\.05/);
-    assert.match(app, /falRate768: 0\.08/);
-    assert.match(app, /migrateExpiredFalLaunchRates/);
-    assert.match(app, /falPricingVersion: 2/);
+    const settings = functionSource('repairLoadedState');
+    assert.match(settings, /falRate480: 0\.05/);
+    assert.match(settings, /falRate768: 0\.08/);
+    assert.match(settings, /migrateExpiredFalLaunchRates/);
+    assert.match(settings, /falPricingVersion: 2/);
     assert.match(html, /id="global-fal-safety-checker"/);
     assert.match(video, /function rendererDuration/);
     assert.match(video, /\[6, 8, 10, 12, 14, 16, 18, 20\]/);
@@ -114,7 +120,7 @@ test('Fal pricing and safety defaults match the current provider contract', () =
 
 test('Fal configuration is testable and expanded cards use the full modal width', () => {
     assert.match(html, /id="test-fal-conn-btn"/);
-    assert.match(app, /mcpBridgeRequest\('\/fal\/video\/test'/);
+    assert.match(functionSource('setupGlobalSettings'), /mcpBridgeRequest\('\/fal\/video\/test'/);
     assert.match(bridge, /parsed_path == "\/fal\/video\/test"/);
     assert.match(css, /\.settings-provider-grid > \.settings-provider-card\[open\]/);
 });
@@ -196,7 +202,7 @@ test('story-block normalization enforces a complete bounded decision tree', () =
 test('Director and timeline controls are user-configurable', () => {
     assert.match(html, /id="video-world-director-model"/);
     assert.match(html, /id="video-world-director-model-results"/);
-    assert.match(app, /inputId: 'video-world-director-model'.*providerAware: true/);
+    assert.match(functionSource('setupCatalogModelSearchFields'), /inputId: 'video-world-director-model'.*providerAware: true/);
     assert.match(html, /id="video-world-test-director"/);
     assert.match(video, /const DEFAULT_DIRECTOR_MODEL = 'google\/gemma-4-31b-it'/);
     assert.match(video, /max_tokens: depth === 1 \? 2600 : 6500/);

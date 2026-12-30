@@ -3,7 +3,7 @@
 function create(__hordeExtractPorts____) {
 function replaceMacros(text, char, origin = {}) {
     if (!text) return text;
-    const persona = origin.persona !== undefined ? origin.persona : (0, __hordeExtractPorts____.state).personas.find(p => p.id === (0, __hordeExtractPorts____.state).activePersonaId);
+    const persona = origin.persona !== undefined ? origin.persona : __hordeExtractPorts____.chatPersona(origin.session);
     const userName = persona ? persona.name : 'User';
     const personaDesc = (0, __hordeExtractPorts____.personaPromptText)(persona);
     const charName = char ? char.name : '';

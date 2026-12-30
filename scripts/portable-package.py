@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 
 TREES = ('world-packs', 'worlds', 'virtual_humans', 'infrastructure', 'chat', 'ui', 'assets/bundled',
-         'assets/worlds', 'assets/manual', 'assets/bgm', 'multiplayer-relay', 'deploy/vh2-self-host')
+         'assets/worlds', 'assets/manual', 'docs/user', 'assets/bgm', 'multiplayer-relay', 'deploy/vh2-self-host')
 PRIVATE_NAMES = {'.env', '.git', '.venv', 'venv', 'node_modules', '.wrangler',
                  'mcp-auth.json', 'always-on-queue.json', 'storage-state.json', 'cookies.json'}
 NOISE_NAMES = {'__pycache__', '.DS_Store', '__MACOSX'}
@@ -18,32 +18,35 @@ NOISE_NAMES = {'__pycache__', '.DS_Store', '__MACOSX'}
 
 def excluded(name):
     return (name in PRIVATE_NAMES or name in NOISE_NAMES or name.endswith(('.pyc', '.pyo', '.sqlite',
-            '.sqlite-wal', '.sqlite-shm', '.db', '.log')) or
+            '.sqlite-wal', '.sqlite-shm', '.db', '.log', '.liv_world')) or
             name.startswith('.env.') and name != '.env.example')
 
 
-def stage_tree(source, destination):
+def stage_tree(source, destination, *, omit_root=()):
     """Never follow filesystem links or copy runtime state into a public bundle."""
     source, destination = Path(source), Path(destination)
     if source.is_symlink():
         raise ValueError(f'Portable source tree must not be a symlink: {source}')
+    def ignored(directory, names):
+        return [name for name in names if excluded(name)
+                or (Path(directory) == source and name in omit_root)]
+
     for directory, folders, files in os.walk(source, followlinks=False):
-        folders[:] = [name for name in folders if not excluded(name)]
-        for name in folders + [name for name in files if not excluded(name)]:
+        folders[:] = [name for name in folders if name not in ignored(directory, folders)]
+        for name in folders + [name for name in files if name not in ignored(directory, files)]:
             path = Path(directory) / name
             if path.is_symlink():
                 raise ValueError(f'Portable runtime assets must not be symlinks: {path}')
-    shutil.copytree(source, destination,
-                    ignore=lambda directory, names: [name for name in names if excluded(name)])
+    shutil.copytree(source, destination, ignore=ignored)
 
 
 def stage_trees(source, app):
     source, app = Path(source), Path(app)
     for name in TREES:
         tree = source / name
-        if not tree.exists() and name == 'assets/worlds':
+        if name == 'assets/bgm' or (not tree.exists() and name == 'assets/worlds'):
             continue
-        stage_tree(tree, app / name)
+        stage_tree(tree, app / name, omit_root={'media', 'tests'} if name == 'worlds' else ())
 
 
 def write_archive(source, output, epoch=None):

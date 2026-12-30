@@ -31,7 +31,7 @@ function history(options) {
             if (current) throw new Error('The current player action exceeds this World’s context budget. Shorten the action or increase World Context Size. No model request was sent.');
             break;
         }
-        const role = m.role === 'dm' ? 'assistant' : 'user';
+        const role = m.role === 'dm' || (m.role === 'system' && m.roomAction) ? 'assistant' : 'user';
         if (messages[0]?.role === role) messages[0].content = content + '\n\n' + messages[0].content;
         else messages.unshift({ role, content });
         remaining -= tokens;
@@ -57,7 +57,7 @@ function recentHistory(options) {
         if (i !== options.start && m.role === 'user'
             && options.history[i + 1]?.stateSource === 'frozen_no_receipt') continue;
         if (m.role === 'user') pending.push({ m, i });
-        else if (m.role === 'dm') {
+        else if (m.role === 'dm' || (m.role === 'system' && m.roomAction)) {
             groups.push([...pending, { m, i }]);
             pending = [];
         }
@@ -80,7 +80,7 @@ function recentHistory(options) {
                 const name = options.locations.find(loc => loc.id === m.location)?.name;
                 content = `[DISTANT EVENT (HIDDEN FROM PRESENT NPCs)]: ${name ? `[Loc: ${name}] ` : ''}${content}`;
             }
-            return { role: m.role === 'dm' ? 'assistant' : 'user', content, id: m.id };
+            return { role: m.role === 'user' ? 'user' : 'assistant', content, id: m.id };
         }).filter(m => m.content);
         const cost = prepared.reduce((n, m) => n + Math.ceil((m.content.length + 48) / 3.2), 0);
         if (cost > remaining) {
@@ -255,11 +255,11 @@ function actionAffordances(world, session, locationId) {
         ?.inventory.some(item => nameOf(item).normalize('NFKC').toLowerCase()
             === String(required || '').normalize('NFKC').toLowerCase()) || false;
     const doors = (location?.exits || []).filter(exit => exit && typeof exit === 'object'
-        && exit.doorId).map(exit => ({
+        && exit.doorId && exit.physicalDoor !== false).map(exit => ({
             door_id: exit.doorId, from_location_id: locationId,
             to_location_id: exit.targetLocationId || exit.to || null,
-            lock_state: session?.unlockedExits?.[exit.doorId] ? 'open'
-                : exit.lockState || 'unspecified',
+            lock_state: session?.unlockedExits?.[exit.doorId] === true ? 'open'
+                : session?.unlockedExits?.[exit.doorId] || exit.lockState || exit.doorInitialState || 'unspecified',
             required_item: exit.requiredItem || exit.lockKeyItem || null,
             actors_holding_required_item: exit.requiredItem || exit.lockKeyItem
                 ? holdings.filter(entry => held(entry.actor_id,
@@ -348,7 +348,112 @@ function recall(history, query, location, limit = 4500, excludedIds = [], option
     }
     return selected.sort((a,b) => a.index - b.index).map(item => item.text).join('\n');
 }
+// Only the engine-compiled, effect-free observation path uses this. Source
+// coverage must include the contextual spans and allow just separators.
+function coversObservation(intent, input) {
+    let cursor = 0, count = 0;
+    const separator = /^[\s.,;!?–—-]*(?:(?:and|then|and then|und|dann|und dann)[\s.,;!?–—-]+)?$/iu;
+    for (const step of intent.steps) {
+        if (step.kind === 'observation') count++;
+        else if (step.kind !== 'context') return false;
+        if (!step.source_quote) return false;
+        const index = input.indexOf(step.source_quote, cursor);
+        if (index < 0 || !separator.test(input.slice(cursor, index))) return false;
+        cursor = index + step.source_quote.length;
+    }
+    return count === 1 && /^[\s.,;!?–—-]*$/u.test(input.slice(cursor));
+}
+
+// A social exchange needs attributed words, not a second model-authored
+// action plan. Keep the exact request, preconditions and player speech from
+// the compiled intent. Only an in-room, effect-free conversation qualifies.
+function conversationTarget(intent, draft, people) {
+    const steps = intent?.steps || [];
+    const talk = steps.filter(step => ['speech', 'question'].includes(step.kind));
+    if (talk.length !== 1 || talk[0].social_purpose === 'action_request'
+        || steps.some(step => step !== talk[0] && !['context', 'observation'].includes(step.kind)
+            || step.depends_on?.length || step.actor_id && step.actor_id !== 'player')
+        || !draft?.actions?.length || draft.actions.some(action =>
+            !['speech', 'question', 'observation'].includes(action.kind)
+            || Object.keys(action.effects || {}).length || action.depends_on?.length)) return null;
+    const targets = new Set([...(talk[0].target_ids || []), talk[0].recipient_id].filter(Boolean));
+    if (targets.size !== 1) return null;
+    const person = people.find(item => targets.has(item.id) && item.reachable && item.visible);
+    if (!person) return null;
+    const action = draft.actions.find(entry => entry.kind === talk[0].kind);
+    if (!action?.response?.[0]?.speech?.some(row => row.speaker === 'player')) return null;
+    return { person, action };
+}
+
+function dialogueRequest(model, language, playerInput, location, people, direction = '') {
+    const schema = { type: 'object', additionalProperties: false,
+        required: ['replies'], properties: { replies: { type: 'array',
+            minItems: 1, maxItems: Math.min(8, people.length), items: { type: 'object', additionalProperties: false,
+                required: ['npc_id', 'basis', 'quote', 'spare', 'beat'], properties: {
+                    npc_id: { type: 'string', enum: people.map(npc => npc.id) },
+                    basis: { type: 'string', maxLength: 180 },
+                    quote: { type: 'string', minLength: 1, maxLength: 500 },
+                    spare: { type: 'string', maxLength: 250 },
+                    beat: { type: 'string', maxLength: 180 }
+                } } } } };
+    return { model, stream: false, max_tokens: Math.min(1800, 650 + people.length * 180), temperature: 0.66,
+        response_format: { type: 'json_schema', json_schema: { name: 'world_dialogue_reply_v1', schema } },
+        messages: [{ role: 'system', content: `Write brief, distinct in-character replies to the player’s latest words. ${language}
+Return one JSON object {"replies":[{"npc_id":"supplied ID","basis":"copy one relevant fact exactly or leave empty","quote":"only the words spoken","spare":"a tighter alternative line","beat":""}]}. One reply per person. No markup, quoted stage directions or extra quotation marks. The UI supplies the speaker.
+${HordeWorldNarration.speechCraft}
+Read playerInput as the latest line. Respond as the speaker in first person. In conversation, self is you and player is the person addressing you. First copy a short phrase from the evidence into basis. Use it as the ONLY concrete premise of the line. A my_action is something I did myself. Anything I was told is hearsay. If challenged, account for the last thing I actually said. Was it a guess, personal experience or something I heard? Admit the difference. No invented incident to prove a point.
+For an open question, volunteer one preference or practical judgment about something right here. Put the personality in the phrasing, the price of an answer, or the part that goes unsaid. Keep the facts small. No extra witnesses, names, numbers, dates, evidence, customers, transactions or events. No new actions by the player. Use direction, persona and voice as private acting notes. Topics are the speaker’s own lines and may be paraphrased when relevant.
+Give a second take in spare. Express the same answer in the speaker’s voice using ONLY what the chosen phrase actually establishes. No new proper nouns, details or explanations. Put any uncertainty in the speaker’s mouth. One or two short sentences. This is an alternative to quote, never a continuation.
+When introductionName is given, introduce yourself naturally with that name (in English, start with “I’m”). Otherwise keep your name private. Leave beat empty by default. When the delivery changes the meaning, beat may contain one short, visible or audible detail of the voice or facial expression, in third person present. No names, thoughts, prop handling or gestures with objects.` },
+        { role: 'user', content: JSON.stringify({ playerInput, location, direction,
+            people: people.map(person => HordeWorldNarration.speaker(person, playerInput)) }) }] };
+}
+
+function dialogueBeat(value, person, language) {
+    if (typeof value !== 'string') return '';
+    const beat = value.trim();
+    if (!beat || beat.length > 140 || beat.split(/\s+/).length > 18
+        || /[{}<>\[\]"„“”«»\r\n]|doesn['’]t reach|hangs? in the air|breath .*holding|something unreadable/iu.test(beat) || root.HordeWorldNarration?.isWritingNote(beat)
+        || person.privateCharacterName?.split(/\s+/u).some(part => part.length > 1 && beat.includes(part))) return '';
+    // Optional delivery only. Spoken words stand on their own if the
+    // extra sentence attempts to act for someone or handle a prop.
+    if (language === 'en' && (!/^\p{Lu}.+[.!?…]$/u.test(beat) || !/\b(?:voice|tone|breath|whisper|pitch|syllable|pause[sd]?|smile[sd]?|grins?|mouth|lips?|eyes?|eyebrows?|brows?|laughs?|blinks?|frowns?|chin|jaw|cheeks?)\b/iu.test(beat)
+        || /\b(?:i|my|we|our|you|your|someone|because|as if|as though|across|behind|towards?|secretly|thinks?|knows?|realizes?|decides?|wants?|remembers?|steps?|walks?|moves?|lifts?|picks?|takes?|leaves?|says?|asks?|replies|meanwhile)\b/iu.test(beat))) return '';
+    return beat;
+}
+
+function dialogueParagraphs(data, people, input, language) {
+    const replies = Array.isArray(data?.replies) ? data.replies : [];
+    return people.flatMap(person => {
+        const matches = replies.filter(item => item?.npc_id === person.id);
+        if (matches.length !== 1 || typeof matches[0].quote !== 'string') return [];
+        const line = root.HordeWorldNarration?.dialogueLine(matches[0], person, input, language) ?? matches[0].quote.trim();
+        let quote = line.replace(/^(?:“(.+)”|"(.+)"|„(.+)“|«(.+)»)$/u, '$1$2$3$4').trim();
+        if (!quote || quote.length > 500 || input.includes(quote) || root.HordeWorldNarration?.isWritingNote(quote)
+            || /[{}<>\r\n]|\b(?:actor_move|world_turn_receipt|state_updates)\b/i.test(quote)) return [];
+        // A bare name is only an introduction in a response to this
+        // specific question. Keep incidental third-person mentions private.
+        const name = person.privateCharacterName;
+        if (language === 'en' && name && /\b(?:your name|who are you|what (?:do people|can i|should i|do i) call you|introduce yourself)\b/iu.test(input)) {
+            const first = name.split(/\s+/u)[0];
+            if (first !== name && quote.startsWith(first + '. ' + name)) quote = quote.slice(first.length + 2);
+            const given = [name, first].find(part => quote.startsWith(part)
+                && /^(?:$|[.!](?:\s|$)|,\s+| will do\b)/u.test(quote.slice(part.length)));
+            if (given && !/^(?:,\s+(?:he|she|they|that|who|the one)\b)/i.test(quote.slice(given.length))) {
+                quote = 'I’m ' + given + quote.slice(given.length).replace(/^ will do\b/u, '');
+            }
+        }
+        const label = person.name.charAt(0).toUpperCase() + person.name.slice(1);
+        const verb = { de: 'sagt', en: 'says', fr: 'dit', es: 'dice' }[language] || 'says';
+        const beat = line === matches[0].quote.trim() ? dialogueBeat(matches[0].beat, person, language) : '';
+        const spoken = language === 'de' ? `${label} ${verb}: „${quote}“` : `${label} ${verb}, “${quote}”`;
+        return [{ text: beat ? beat + '\n' + spoken : spoken,
+            speech: [{ speaker: person.id, listeners: ['player'], quote }] }];
+    });
+}
+
 root.HordeWorldTurnContext = { history, sceneMemory, eventAudience, circulatesAsWorldFact,
+    coversObservation, conversationTarget, dialogueRequest, dialogueParagraphs,
     recall, loreForPrompt,
     historySources, sourceLinkedRecall, requestClauses, contextBudget, actionAffordances };
 if (typeof module !== 'undefined') module.exports = root.HordeWorldTurnContext;

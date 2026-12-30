@@ -7,34 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-
-function functionSource(name) {
-    const start = app.indexOf(`function ${name}(`);
-    assert(start >= 0, `Missing function: ${name}`);
-    const signatureEnd = /\)\s*\{/.exec(app.slice(start));
-    assert(signatureEnd, `Missing function body: ${name}`);
-    const brace = start + signatureEnd.index + signatureEnd[0].lastIndexOf('{');
-    let depth = 0;
-    let quote = null;
-    let escaped = false;
-    for (let index = brace; index < app.length; index++) {
-        const char = app[index];
-        if (quote) {
-            if (escaped) escaped = false;
-            else if (char === '\\') escaped = true;
-            else if (char === quote) quote = null;
-            continue;
-        }
-        if (char === '"' || char === "'" || char === '`') {
-            quote = char;
-            continue;
-        }
-        if (char === '{') depth++;
-        else if (char === '}' && --depth === 0) return app.slice(start, index + 1);
-    }
-    throw new Error(`Unclosed function: ${name}`);
-}
+const { buildContext } = require('./app_source.js');
 
 const toasts = [];
 const ledger = [];
@@ -104,18 +77,7 @@ const names = [
     'performAuthoritativeChecks',
     'applyPlayerConditionUpdates'
 ];
-const rulesConstantsStart = app.indexOf('const WORLD_RULE_MODULE_KEYS');
-const rulesNormalizerStart = app.indexOf('function normalizeWorldGameRules(');
-assert(rulesConstantsStart >= 0 && rulesNormalizerStart > rulesConstantsStart, 'Missing modular rule definitions');
-const ruleDefinitionsSource = app.slice(rulesConstantsStart, rulesNormalizerStart);
-const composedSource = `${ruleDefinitionsSource}\n${names.map(functionSource).join('\n')}\n${names.map(name => `this.${name} = ${name};`).join('\n')}`;
-try {
-    vm.runInContext(composedSource, context);
-} catch (error) {
-    const line = Number(String(error.stack || '').match(/evalmachine.<anonymous>:(\d+)/)?.[1]) || 1;
-    console.error(composedSource.split('\n').slice(Math.max(0, line - 8), line + 5).join('\n'));
-    throw error;
-}
+buildContext(vm, names, context);
 
 function makeWorld(mode = 'fail_forward') {
     return {
@@ -221,7 +183,7 @@ function makeSession() {
     const world = makeWorld();
     const originalStats = JSON.stringify(world.hudConfig.stats);
     const pure = context.applyWorldRuleProfile(world, 'pure_narrative');
-    assert(Object.values(pure.modules).every(enabled => enabled === false));
+    assert.deepEqual(Object.keys(pure.modules).filter(name => pure.modules[name]), ['inventory']);
     assert.equal(JSON.stringify(world.hudConfig.stats), originalStats, 'profiles must preserve dormant stat configuration');
     const session = makeSession();
     session.playerStats.hp = 0;

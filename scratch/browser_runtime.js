@@ -13,4 +13,14 @@ function browserRuntime() {
     return { chromium, launchOptions: browserOptions() };
 }
 
-module.exports = { browserOptions, browserRuntime };
+// Keep browser checks out of tracked screenshots and runtime assets.
+function artifactDirectory(name) {
+    const path = require('node:path');
+    const base = process.env.HORDE_TEST_ARTIFACT_DIR;
+    if (!base) return fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'horde-' + name + '-'));
+    const directory = path.join(base, name);
+    fs.mkdirSync(directory, { recursive: true });
+    return directory;
+}
+
+module.exports = { browserOptions, browserRuntime, artifactDirectory };

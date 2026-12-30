@@ -1,7 +1,7 @@
 'use strict';
 const {spawn}=require('node:child_process'),assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
 const { chromium, launchOptions } = require('./browser_runtime').browserRuntime();
-const output=path.resolve('scratch/v18-release-results');fs.mkdirSync(output,{recursive:true});
+const output=require('./browser_runtime').artifactDirectory('v18-bundle');
 async function decodeClip(card){
  await card.scrollIntoViewIfNeeded();
  return card.locator('video').evaluate(async video=>{

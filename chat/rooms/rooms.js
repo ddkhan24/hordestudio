@@ -140,8 +140,7 @@ function openRoomStudio(roomId = null) {
     document.getElementById('room-avatar').value = r.avatar || '';
     document.getElementById('room-bg').value = r.bg || '';
     document.getElementById('room-model').value = r.model || '';
-    configureContextSliderForModel('room-context-size', r.model);
-    document.getElementById('room-context-size').value = r.contextSize || 8192;
+    configureContextSliderForModel('room-context-size', r.model, r.contextSize || 8192);
     updateContextSliderUI('room-context-size', 'room-context-size-val', 'room-context-size-badge');
     document.getElementById('room-max-tokens').value = r.maxTokens || 2048;
     document.getElementById('room-temp').value = r.temp || 0.9;

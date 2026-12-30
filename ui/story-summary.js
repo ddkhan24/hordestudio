@@ -21,6 +21,7 @@ async function summarizeStory() {
     const isRoom = !invokedFromStudio && !!(0, __hordeExtractPorts_____.state).activeRoomId;
     const sessionId = invokedFromStudio ? (0, __hordeExtractPorts_____.state).editingChar.id : (isRoom ? (0, __hordeExtractPorts_____.state).activeRoomId : (0, __hordeExtractPorts_____.state).activeCharId);
     const session = (0, __hordeExtractPorts_____.getSessionForOwner)(sessionId);
+    const personaId = __hordeExtractPorts_____.chatPersona(session)?.id || '';
 
     if (!session || !session.messages || session.messages.length < 2) {
         return (0, __hordeExtractPorts_____.showToast)('Not enough history to summarize', 'info');
@@ -104,7 +105,10 @@ async function summarizeStory() {
         const summary = data.choices[0].message.content;
         
         // Show in a modal first (reusing confirm modal with different behavior)
-        (0, __hordeExtractPorts_____.showConfirmModal)('Story Summary', summary, async () => {
+        const description = invokedFromStudio
+            ? `Saving this summary to ${config.name}'s character memory makes it available in every chat with this character.\n\n`
+            : '';
+        (0, __hordeExtractPorts_____.showConfirmModal)('Story Summary', description + summary, async () => {
             // "Confirm" in this context will save to memory
             (0, __hordeExtractPorts_____.showToast)('Embedding summary...', 'info');
             try {
@@ -123,12 +127,15 @@ async function summarizeStory() {
                     (0, __hordeExtractPorts_____.state).characters[index].memory = [...((0, __hordeExtractPorts_____.state).characters[index].memory || []), ...additions];
                     if ((0, __hordeExtractPorts_____.state).editingChar?.id === config.id) (0, __hordeExtractPorts_____.state).editingChar.memory = (0, __hordeExtractPorts_____.safeJsonClone)((0, __hordeExtractPorts_____.state).characters[index].memory);
                 } else {
+                    if (!__hordeExtractPorts_____.state.chats[sessionId]?.includes(session)) {
+                        throw new Error('The source chat was deleted.');
+                    }
                     const continuity = (0, __hordeExtractPorts_____.ensureChatContinuity)(session, config.id);
                     const inserted = (0, __hordeExtractPorts_____.upsertContinuityMemoryRecords)(continuity, blocks, {
                         type: 'manual_summary', scope: 'timeline', sourceSessionId: session.id,
                         sourceMessageIds: trimmedMessages.map(message => message.id).filter(Boolean),
                         startIndex: startIdx, endIndex: allMessages.length,
-                        personaId: (0, __hordeExtractPorts_____.state).activePersonaId || ''
+                        personaId
                     });
                     for (const record of inserted) await (0, __hordeExtractPorts_____.hydrateChatMemoryEmbedding)(record);
                 }
@@ -138,7 +145,7 @@ async function summarizeStory() {
             } catch (err) {
                 (0, __hordeExtractPorts_____.showToast)('Failed to save summary: ' + err.message, 'error');
             }
-        }, 'Add to Memory', 'Close');
+        }, invokedFromStudio ? 'Add to character memory' : 'Add to chat memory', 'Close');
 
     } catch (err) {
         (0, __hordeExtractPorts_____.showToast)('Summarization failed: ' + err.message, 'error');

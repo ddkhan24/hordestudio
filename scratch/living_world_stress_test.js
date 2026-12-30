@@ -1,17 +1,6 @@
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
-
-const appPath = path.join(__dirname, '..', 'app.js');
-const source = fs.readFileSync(appPath, 'utf8');
-const helperStart = source.indexOf('function isValidScheduleTime');
-const helperEnd = source.indexOf('function validateWorldReferences', helperStart);
-const actionsStart = source.indexOf('function processStructuredActions(args)');
-const actionsEnd = source.indexOf('// (removed: processAIActions', actionsStart);
-assert(helperStart >= 0 && helperEnd > helperStart, 'Living-world helper block not found');
-assert(actionsStart >= 0 && actionsEnd > actionsStart, 'Structured-action block not found');
 
 const context = {
     console: { log() {}, warn() {}, error: console.error },
@@ -125,12 +114,12 @@ const context = {
     },
     renderWorldLocations() {}
 };
-vm.createContext(context);
 Object.assign(context, { livingClamp: require('../virtual_humans/engine/vh-simulation-core').livingClamp, livingId: require('../virtual_humans/engine/vh-simulation-core').livingId });
-vm.runInContext(source.slice(helperStart, helperEnd), context, { filename: 'living-world-helpers.js' });
-vm.runInContext(source.slice(actionsStart, actionsEnd), context, { filename: 'living-world-actions.js' });
 // Load the actual navigation dependencies instead of assuming schedules teleport.
-require('./app_source.js').buildContext(vm, ['worldForSession', 'findWorldTravelPath', 'getWorldPathTravelTime', 'normalizeWorldKernelConfig'], context);
+require('./app_source.js').buildContext(vm, [
+    'normalizeLivingWorldState', 'processStructuredActions', 'runLivingWorldTick',
+    'syncNPCSchedules', 'updatePlaystyleProfile', 'addWorldNews'
+], context);
 
 function makeWorld(locationCount = 3, npcCount = 3) {
     const locations = Array.from({ length: locationCount }, (_, index) => ({
@@ -185,8 +174,7 @@ function json(value) {
     assert.equal(sess.economy.currency, 'coin');
     assert.equal(sess.playstyle.summary, 'No clear playstyle pattern yet.');
     assert.deepEqual(Object.keys(sess.npcScheduleOverrides), []);
-    assert.equal(sess.locationStates.loc_0.prosperity, 50, 'the current location must bootstrap persistent local state');
-    assert.equal(sess.locationStates.loc_0.danger, 0);
+    assert.equal(sess.locationStates.loc_0.conditions.length, 0, 'the current location must bootstrap persistent local state');
     assert.equal(sess.livingWorldActivity.turn, 0);
     context.addWorldNews(sess, 'A hidden agenda advanced.', { playerVisible: false, type: 'npc_goal' });
     assert.equal(sess.worldNews[0].playerVisible, false);
@@ -357,8 +345,6 @@ function json(value) {
             add_conditions: ['Under curfew'],
             condition_duration_turns: 4,
             control_faction_id: 'guild',
-            danger_change: 15,
-            prosperity_change: -5,
             resource_changes: { timber: 20 }
         }],
         npc_relationship_updates: [{
@@ -414,11 +400,14 @@ function json(value) {
             autonomy: 'high',
             deadline_in_turns: 8
         }]
-    });
+    }, world, sess, { relationshipEvents: [{
+        type: 'relationship', status: 'completed', actor_id: 'npc_0', target_id: 'npc_1', change: -25,
+        evidence: 'They competed for the same post.'
+    }] });
     assert.equal(sess.questEvaluationPasses, 1, 'Structured actions must finish with one quest evaluation pass');
     assert.equal(sess.factions.length, 2);
     assert.equal(sess.locationStates.loc_0.controlFactionId, 'guild');
-    assert.equal(sess.locationStates.loc_0.danger, 15);
+    assert.equal(sess.locationStates.loc_0.conditions[0].label, 'Under curfew');
     assert.equal(sess.factions.find(faction => faction.id === 'guild').relations[0].factionId, 'watch');
     assert.equal(sess.npcScheduleOverrides.npc_0.length, 2, 'Invalid schedule blocks must be rejected');
     assert.equal(sess.scheduledEvents.find(event => event.id === 'curfew_end').dueTurn, 4);

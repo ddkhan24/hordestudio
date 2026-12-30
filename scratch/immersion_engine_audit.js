@@ -4,7 +4,7 @@
  */
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { app, buildContext } = require('./app_source.js');
+const { functionSource, buildContext } = require('./app_source.js');
 
 const context = {
     console: { log() {}, warn() {}, error() {} },
@@ -160,8 +160,9 @@ test('display regex does not turn a present NPC into a canonical arrival claim',
         assert.equal(context.detectNarratedPresence(world, sess, rawNarrative).length, 0);
         assert.equal(context.detectNarratedPresence(world, sess, display)[0]?.id, 'maera');
     }
-    const auditBlock = app.slice(app.indexOf('// Scrubber: Remove any hallucinated location/system headers'),
-        app.indexOf('const audit = sess.lastTurnAudit;', app.indexOf('// Scrubber: Remove any hallucinated location/system headers')));
+    const turn = functionSource('executeWorldTurn');
+    const scrubber = turn.indexOf('// Scrubber: Remove any hallucinated location/system headers');
+    const auditBlock = turn.slice(scrubber, turn.indexOf('const audit = sess.lastTurnAudit;', scrubber));
     assert.match(auditBlock, /const auditText = cleanText;/);
     assert.match(auditBlock, /detectNarratedPresence\(world, sess, auditText\)/);
     context.state.regexScripts = [];
@@ -263,19 +264,16 @@ test('several NPC outfits stay actor-scoped and incomplete NPC clothing rejects'
     assert.equal(sess.outfit, 'shirt and trousers');
 });
 
-test('an empty player outfit echo uses only a verified precommitted outfit', () => {
+test('an empty player outfit echo cannot overwrite a saved outfit', () => {
     for (let attempt = 0; attempt < 3; attempt++) {
         const { world, sess } = fixture();
         sess.outfit = 'linen shirt';
         const candidate = receipt({ events: [{ type: 'outfit', actor_id: 'player',
             status: 'completed', outfit: '' }] });
-        const result = context.validateWorldTurnReceipt(world, sess, candidate,
-            { precommittedOutfit: 'linen shirt' });
-        assert(!result.rejectedEvents.some(item => item.reason === 'missing_outfit'));
-        assert.equal(result.acceptedEvents[0]?.outfit, 'linen shirt');
+        const result = context.validateWorldTurnReceipt(world, sess, candidate);
+        assert(result.rejectedEvents.some(item => item.reason === 'missing_outfit'));
+        assert.equal(result.legacyArgs.outfit_update, undefined);
         assert.equal(sess.outfit, 'linen shirt');
-        const unsupported = context.validateWorldTurnReceipt(world, sess, candidate);
-        assert(unsupported.rejectedEvents.some(item => item.reason === 'missing_outfit'));
     }
 });
 
@@ -341,7 +339,7 @@ test('tagged provider fallback uses the same receipt shape', () => {
 });
 
 test('the live turn no longer applies prose-derived movement or presence', () => {
-    const turn = app.slice(app.indexOf('async function executeWorldTurn'), app.indexOf('function processStructuredActions'));
+    const turn = functionSource('executeWorldTurn');
     assert(!turn.includes('applyNarratedLocation(world, sess, cleanText)'));
     assert(!turn.includes('applyNarratedPresence(world, sess, cleanText)'));
     assert(!turn.includes('applyNarratedOutfit(sess, cleanText)'));

@@ -261,7 +261,9 @@ function upgradeWorldSchemaData(sourceWorld, { source = 'manual' } = {}) {
 
 function upgradeBundledWorldDefinition(world) {
     try {
-        const bundled = upgradeWorldSchemaData(world, { source: 'bundled' }).world;
+        const authored = ports.safeJsonClone(world);
+        globalThis.HordeBundledContent?.update(authored);
+        const bundled = upgradeWorldSchemaData(authored, { source: 'bundled' }).world;
         (bundled.locations || []).forEach(location => {
             delete location.danger;
             delete location.prosperity;
@@ -492,9 +494,19 @@ function validateWorldPathways(world) {
 function validateWorldData(value, label = 'World', { clone = true } = {}) {
     (0, ports.requirePlainObject)(value, label);
     globalThis.HordeWorldLore?.validateShape(value);
+    if (value.actionRules !== undefined) {
+        ports.requirePlainObject(value.actionRules, `${label} action rules`);
+        const { unified, minutes, minutePlans } = value.actionRules;
+        if (minutePlans !== undefined && typeof minutePlans !== 'boolean')
+            throw new Error(`${label} minute plan resolution must be true or false`);
+        if (unified !== undefined && typeof unified !== 'boolean')
+            throw new Error(`${label} local command setting must be true or false`);
+        if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 0 || minutes > 60))
+            throw new Error(`${label} action time must be 0–60 whole minutes`);
+    }
     (0, ports.requireString)(value.name, `${label} name`, { max: 300 });
     (0, ports.requireSafeId)(value.id, `${label} id`, { optional: true });
-    ['description', 'dmPrompt', 'intro', 'model', 'authorNote'].forEach(key =>
+    ['description', 'dmPrompt', 'intro', 'model', 'authorNote', 'narrationStyle'].forEach(key =>
         (0, ports.requireString)(value[key], `${label} ${key}`, { optional: true }));
     (0, ports.requireString)(value.banner, `${label} banner`, { optional: true, max: 2_000_000 });
     (0, ports.requireArray)(value.locations, `${label} locations`, { max: 2000 });
@@ -569,8 +581,31 @@ function validateWorldData(value, label = 'World', { clone = true } = {}) {
         (0, ports.requirePlainObject)(entity, `${label} entity ${index + 1}`);
         (0, ports.requireString)(entity.name, `${label} entity ${index + 1} name`, { max: 300 });
         (0, ports.requireSafeId)(entity.id, `${label} entity ${index + 1} id`, { optional: true });
+        const actor = `${label} entity ${index + 1}`;
+        ports.requireString(entity.playerLabel, `${actor} visible label`, { optional: true, max: 120 });
+        ports.requireString(entity.playerDescription, `${actor} visible description`, { optional: true, max: 1000 });
+        ports.requireString(entity.speechStyle, `${actor} dialogue style`, { optional: true });
+        for (const field of ['knownToPlayer', 'sparringPartner'])
+            if (entity[field] !== undefined && typeof entity[field] !== 'boolean')
+                throw new Error(`${actor} ${field} must be true or false`);
+        ports.requireArray(entity.dialogueTopics, `${actor} conversation topics`, { optional: true, max: 50 });
+        (entity.dialogueTopics || []).forEach((entry, i) => {
+            const topic = `${actor} conversation topic ${i + 1}`;
+            ports.requirePlainObject(entry, topic);
+            ports.requireString(entry.topic, `${topic} label`, { max: 120 });
+            ports.requireString(entry.reply, `${topic} reply`, { max: 2000 });
+        });
         ['description', 'persona', 'type', 'startLocation', 'homeLocation', 'goal', 'agenda', 'goalAutonomy'].forEach(key =>
             (0, ports.requireString)(entity[key], `${label} entity ${index + 1} ${key}`, { optional: true }));
+        if (Array.isArray(entity.interactable?.transitions)) {
+            entity.interactable.transitions.forEach((transition, stepIndex) => {
+                const name = `${label} entity ${index + 1} transition ${stepIndex + 1}`;
+                (0, ports.requireString)(transition?.actionLabel, `${name} action label`, { optional: true, max: 120 });
+                (0, ports.requireString)(transition?.resultText, `${name} result text`, { optional: true, max: 800 });
+                if (transition?.explicitChoice !== undefined && typeof transition.explicitChoice !== 'boolean')
+                    throw new Error(`${name} explicit choice must be true or false`);
+            });
+        }
         if (entity.visuals !== undefined) {
             (0, ports.requirePlainObject)(entity.visuals, `${label} entity ${index + 1} visuals`);
             ['portraitAssetId', 'portraitPosition', 'dialogueColor'].forEach(key =>

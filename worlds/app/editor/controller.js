@@ -20,6 +20,7 @@ function createNewWorld() {
     ports.state.editingWorld = {
         id: 'world_' + Date.now(),
         name: 'New World',
+        actionRules: { unified: true, minutes: 1 },
         description: 'A new persistent realm...',
         dmPrompt: 'You are the Dungeon Master. Maintain the physics and lore of this world. Narrate in the second person.',
         locations: [{
@@ -81,12 +82,34 @@ function createNewWorld() {
 function setupWorldStudioTabs() {
     const tabs = document.querySelectorAll('.world-studio-tab');
     const panels = document.querySelectorAll('#world-studio-view .studio-panel');
-
+    const picker = document.getElementById('world-studio-section');
+    const tools = document.getElementById('world-studio-tools');
+    let group;
+    for (const tab of tabs) {
+        if (tab.previousElementSibling?.classList.contains('world-studio-group')) {
+            group = document.createElement('optgroup');
+            group.label = tab.previousElementSibling.textContent;
+            picker.append(group);
+        }
+        (group || picker).append(new Option(tab.textContent, tab.dataset.tab));
+    }
+    picker.onchange = () => Array.from(tabs).find(tab => tab.dataset.tab === picker.value)?.click();
+    tools.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && tools.open) {
+            tools.open = false;
+            tools.querySelector('summary').focus();
+            event.stopPropagation();
+        }
+    });
+    document.addEventListener('click', event => {
+        if (tools.open && !tools.querySelector('summary').contains(event.target)) tools.open = false;
+    });
     tabs.forEach(tab => {
         tab.onclick = () => {
             tabs.forEach(t => t.classList.remove('active'));
             tab.classList.add('active');
             const target = tab.dataset.tab;
+            picker.value = target;
 
             panels.forEach(p => {
                 p.classList.add('hidden');
@@ -154,6 +177,17 @@ function setupWorldStudioLogic() {
         } catch (error) {
             console.error('Save World failed:', error);
             (0, ports.showToast)(`World could not be saved: ${error.message || error}`, 'error');
+        }
+    };
+    document.getElementById('playtest-world-btn').onclick = async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            await saveWorld({ playtest: true });
+        } catch (error) {
+            ports.showToast('Could not start playtest. ' + error.message, 'error');
+        } finally {
+            button.disabled = false;
         }
     };
     document.getElementById('save-play-world-btn').onclick = async () => {
@@ -227,6 +261,7 @@ function setupWorldStudioLogic() {
         // Never hand someone a world carrying references to things that are gone.
         (0, ports.normalizeAuthoredWorld)(ports.state.editingWorld);
         const exportedWorld = (0, ports.safeJsonClone)(ports.state.editingWorld);
+        globalThis.HordeBundledWriting?.preserveForCopy(exportedWorld);
         (0, ports.pruneWorldMediaAssets)(exportedWorld);
         const media = (0, ports.worldMediaSummary)(exportedWorld);
         exportedWorld._format = 'horde-world';
@@ -337,8 +372,15 @@ function setupWorldStudioLogic() {
     });
 
     // Token Count Triggers
-    ['w-studio-name', 'w-studio-desc', 'w-studio-dm-prompt', 'w-studio-intro', 'w-studio-note'].forEach(id => {
-        document.getElementById(id).oninput = (0, ports.updateWorldTokenCount);
+    ['w-studio-name', 'w-studio-desc', 'w-studio-dm-prompt', 'w-studio-intro', 'w-studio-note', 'w-narration-style'].forEach(id => {
+        document.getElementById(id).oninput = event => {
+            if (id === 'w-narration-style' && ports.state.editingWorld) {
+                const value = event.target.value.trim();
+                if (value) ports.state.editingWorld.narrationStyle = value;
+                else delete ports.state.editingWorld.narrationStyle;
+            }
+            (0, ports.updateWorldTokenCount)();
+        };
     });
     
     document.getElementById('w-studio-reasoning').onchange = (e) => {
@@ -621,6 +663,10 @@ function openWorldStudio(worldId = null) {
     document.getElementById('w-studio-intro').value = w.intro || '';
     renderWorldVoiceSettings(w);
     document.getElementById('w-studio-note').value = w.authorNote || '';
+    const writing = document.getElementById('w-narration-style');
+    writing.value = w.narrationStyle || '';
+    writing.placeholder = globalThis.HordeBundledWriting?.lookup(w.id, 'style')
+        || 'Keep it spare. Let a change in the background noise signal trouble.';
     document.getElementById('w-output-language').value = ['auto', 'en', 'de', 'fr', 'es']
         .includes(w.outputLanguage) ? w.outputLanguage : 'auto';
     
@@ -648,6 +694,7 @@ function openWorldStudio(worldId = null) {
     document.getElementById('w-agent-model').value = agentConfig.model;
     const kernelConfig = (0, ports.normalizeWorldKernelConfig)(w);
     document.getElementById('w-kernel-enabled').checked = kernelConfig.enabled;
+    document.getElementById('w-kernel-scene-protocol').value = kernelConfig.sceneDraftProtocol;
     document.getElementById('w-kernel-location-limit').value = kernelConfig.sceneLocationLimit;
     document.getElementById('w-kernel-memory-mode').value = kernelConfig.memoryMode;
     document.getElementById('w-kernel-repair-mode').value = kernelConfig.repairMode;
@@ -664,8 +711,7 @@ function openWorldStudio(worldId = null) {
     
     const contextSizeInput = document.getElementById('w-studio-context-size');
     if (contextSizeInput) {
-        (0, ports.configureContextSliderForModel)('w-studio-context-size', w.model || ports.state.globalSettings.defaultModel);
-        contextSizeInput.value = w.contextSize ?? 32768;
+        (0, ports.configureContextSliderForModel)('w-studio-context-size', w.model, w.contextSize ?? 32768);
         (0, ports.updateContextSliderUI)('w-studio-context-size', 'w-studio-context-size-val', 'w-studio-context-size-badge');
     }
 
@@ -686,6 +732,8 @@ function openWorldStudio(worldId = null) {
     document.getElementById('w-hud-start-weekday').value = ports.WORLD_WEEKDAYS.includes(w.hudConfig.startWeekday) ? w.hudConfig.startWeekday : 'Monday';
     document.getElementById('w-hud-show-days').checked = w.hudConfig.showDays || false;
     document.getElementById('w-hud-enable-schedules').checked = !!w.hudConfig.enableSchedules;
+    document.getElementById('w-direct-actions').checked = w.actionRules?.unified === true;
+    document.getElementById('w-action-minutes').value = w.actionRules?.minutes ?? 1;
     const awayTime = document.getElementById('w-time-advances-away');
     if (awayTime) awayTime.checked = w.settings?.timeAdvancesWhenAway === true;
     (0, ports.renderWorldStudioStats)();
@@ -713,7 +761,7 @@ function openWorldStudio(worldId = null) {
     }
 }
 
-async function saveWorld() {
+async function saveWorld({ playtest = false } = {}) {
     const w = ports.state.editingWorld;
     if (!w) return;
     if (!(0, ports.validateWorldStartingQuestDrafts)(w)) return false;
@@ -724,6 +772,9 @@ async function saveWorld() {
     w.dmPrompt = document.getElementById('w-studio-dm-prompt').value.trim();
     w.intro = document.getElementById('w-studio-intro').value.trim();
     w.authorNote = document.getElementById('w-studio-note').value.trim();
+    const style = document.getElementById('w-narration-style').value.trim();
+    if (style) w.narrationStyle = style;
+    else delete w.narrationStyle;
     w.outputLanguage = document.getElementById('w-output-language').value;
     w.model = document.getElementById('w-studio-model').value.trim();
     w.worldAgent = (0, ports.normalizeWorldAgentConfig)({
@@ -734,12 +785,13 @@ async function saveWorld() {
         }
     });
     w.kernel = (0, ports.normalizeWorldKernelConfig)({ kernel: {
+        ...w.kernel,
         enabled: document.getElementById('w-kernel-enabled').checked,
+        sceneDraftProtocol: document.getElementById('w-kernel-scene-protocol').value,
         sceneLocationLimit: document.getElementById('w-kernel-location-limit').value,
         memoryMode: document.getElementById('w-kernel-memory-mode').value,
         repairMode: document.getElementById('w-kernel-repair-mode').value,
-        compactTools: document.getElementById('w-kernel-compact-tools').checked,
-        effectMode: w.kernel?.effectMode
+        compactTools: document.getElementById('w-kernel-compact-tools').checked
     } });
     const requestedTemperature = parseFloat(document.getElementById('w-studio-temp').value);
     w.temp = Number.isFinite(requestedTemperature) ? requestedTemperature : 0.9;
@@ -773,6 +825,12 @@ async function saveWorld() {
     globalThis.HordeBackgroundSim?.normalizeSettings(w);
     w.settings ||= {};
     w.settings.timeAdvancesWhenAway = document.getElementById('w-time-advances-away')?.checked === true;
+    const direct = document.getElementById('w-direct-actions');
+    if (direct && (direct.checked || w.actionRules)) {
+        const minutes = document.getElementById('w-action-minutes').valueAsNumber;
+        w.actionRules = { ...w.actionRules, unified: direct.checked,
+            minutes: Number.isFinite(minutes) ? Math.min(60, Math.max(0, Math.floor(minutes))) : 1 };
+    }
     const statIdRenames = (0, ports.syncWorldStudioStatsFromDOM)(w);
     if (!(0, ports.saveWorldGameRuleControls)(w, statIdRenames)) return false;
     // Half-written rows and references to things deleted this session must not
@@ -803,6 +861,32 @@ async function saveWorld() {
         return false;
     }
 
+    if (playtest) {
+        if (ports.state.editingWorld !== w || ports.state.view !== 'worldStudio') return false;
+        if (ports.worldMutationInProgress || ports.worldTurnInProgress || ports.state.worldPlaytest) {
+            ports.showToast('Finish the current World action before playtesting.', 'info');
+            return false;
+        }
+        const draft = ports.safeJsonClone(w);
+        globalThis.HordeBundledWriting?.preserveForCopy(draft);
+        draft.locations = draft.locations.filter(place => !place.sessionOrigin);
+        draft.entities = draft.entities.filter(entity => !entity.sessionOrigin);
+        if (!draft.locations.length) throw new Error('Create a starting place first.');
+        // getRandomValues is also available on a LAN served over plain HTTP.
+        draft.id = 'preview_' + Array.from(crypto.getRandomValues(new Uint8Array(16)),
+            byte => byte.toString(16).padStart(2, '0')).join('');
+        // Only this runtime handle grants temporary status. Imported data can
+        // never mark itself as exempt from persistence.
+        ports.state.worldPlaytest = { id: draft.id, previousId: ports.state.activeWorldId };
+        ports.state.worlds.push(draft);
+        try {
+            ports.enterWorld(draft.id);
+        } catch (error) {
+            endWorldPlaytest();
+            throw error;
+        }
+        return true;
+    }
     const idx = ports.state.worlds.findIndex(world => world.id === w.id);
     const previousWorld = idx !== -1 ? ports.state.worlds[idx] : null;
     const savedCandidate = JSON.parse(JSON.stringify(w));
@@ -834,6 +918,20 @@ async function saveWorld() {
         filesCurrent ? 'success' : 'error');
     renderWorlds();
     return true;
+}
+
+function endWorldPlaytest() {
+    const state = ports.state;
+    const preview = state.worldPlaytest;
+    if (!preview) return;
+    const index = state.worlds.findIndex(world => world.id === preview.id);
+    if (index !== -1) state.worlds.splice(index, 1);
+    delete state.worldInstances[preview.id];
+    for (const [key, backup] of ports.pendingWorldSnapshotBackups) {
+        if (backup.worldId === preview.id) ports.pendingWorldSnapshotBackups.delete(key);
+    }
+    if (state.activeWorldId === preview.id) state.activeWorldId = preview.previousId;
+    delete state.worldPlaytest;
 }
 
 async function deleteWorld() {
@@ -1181,6 +1279,7 @@ async function importLivingWorldState(raw, source = 'archive') {
     if (idConflict || nameConflict) {
         const decision = confirm(`A World with this ${idConflict ? 'ID or timeline' : 'name'} already exists. Import “${world.name}” as an independent copy? Its existing saves will remain untouched.`);
         if (!decision) return false;
+        globalThis.HordeBundledWriting?.preserveForCopy(world);
         world.id = `world_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
         world.name = `${world.name} (imported)`;
     }
@@ -1310,6 +1409,7 @@ function setupWorldImport() {
                         });
                         (0, ports.requireSafeId)(instance.activeSessionId, 'Active timeline id');
                         if (!sessionIds.has(instance.activeSessionId)) throw new Error('Active timeline is missing from the campaign.');
+                        globalThis.HordeBundledWriting?.preserveForCopy(world);
                         world.id = `world_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
                         (0, ports.normalizeAuthoredWorld)(world);
                         const importedInstance = (0, ports.normalizeMigratedWorldInstance)(world, instance);
@@ -1337,7 +1437,13 @@ function setupWorldImport() {
                         catch (e) { console.warn('Banner re-optimization failed on import:', e); }
                     }
 
-                    const world = (0, ports.validateWorldData)(rawWorld);
+                    // The current validator requires locations, so older standalone
+                    // templates with only places need the pure migration first.
+                    const hasLegacyPlaces = !Array.isArray(rawWorld?.locations)
+                        && Array.isArray(rawWorld?.places) && rawWorld.places.length > 0;
+                    const world = hasLegacyPlaces
+                        ? ports.upgradeWorldSchemaData(rawWorld, { source: 'template-import' }).world
+                        : ports.validateWorldData(rawWorld);
 
                     // A portable export can also repair an orphaned library
                     // entry. If sessions still exist for its original ID and
@@ -1349,6 +1455,7 @@ function setupWorldImport() {
                     const hasOrphanedRuntime = !!(originalId && (ports.state.worldInstances?.[originalId]
                         || ports.state.activeWorldId === originalId
                         || ports.state.worldRecoverySnapshots?.[originalId]));
+                    globalThis.HordeBundledWriting?.preserveForCopy(world);
                     world.id = hasOrphanedRuntime && !hasVisibleCollision
                         ? originalId : 'world_' + Date.now();
                     world.locations.forEach((location, index) => {
@@ -1507,7 +1614,7 @@ return {
     fetchWorldModelSettings,
     renderWorldVoiceSettings,
     openWorldStudio,
-    saveWorld,
+    saveWorld, endWorldPlaytest,
     deleteWorld,
     renderWorldStudio,
     renderWorldVisualModelSearch,

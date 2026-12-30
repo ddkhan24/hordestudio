@@ -31,10 +31,12 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Verify browser transactions and gameplay wiring
         run: |
+          node scratch/model_context_budget_browser_audit.js
           node scripts/check-worlds-browser.js
           node scratch/vh2_photo_settings_browser_audit.js
           node scratch/vh2_provider_settings_race_audit.js
           node scratch/chat_release_browser_audit.js
+          node scratch/chat_session_isolation_browser_audit.js
           node scratch/vh_release_remote_persona_browser_audit.js
           node scratch/browser_storage_transaction_audit.js
           node scratch/browser_storage_reopen_audit.js

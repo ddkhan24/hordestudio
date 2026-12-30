@@ -39,6 +39,7 @@ function create(ports) {
         ensureChatContinuity,
         normalizeChatMemoryRecord,
         chatMemoryVisibleTo,
+        chatPersona,
         labsSocialContext,
         chatHudPrompt,
         retrieveWorldLedgerArchive,
@@ -60,6 +61,7 @@ function create(ports) {
         normalizeChatCitations,
         HordeWorldModelClient,
         normalizedProviderId,
+        getTextModelCatalogEntry,
         apiBase,
         authHeaders,
         attributionHeaders,
@@ -222,13 +224,15 @@ async function handleChatImageGeneration(character, session) {
 async function buildContext(config, targetChar, messages, userText, origin = {}) {
     const isRoom = origin.isRoom ?? !!state.activeRoomId;
     const session = origin.session || getCurrentSession();
-    const activePersona = origin.persona !== undefined ? origin.persona : state.personas.find(p => p.id === state.activePersonaId);
+    const activePersona = origin.persona !== undefined ? origin.persona : chatPersona(session);
     const checkStopped = () => { if (origin.signal?.aborted) throw origin.signal.reason || new DOMException('Generation stopped', 'AbortError'); };
     checkStopped();
     const macroOrigin = { session, persona: activePersona || null };
     const expandMacros = value => replaceMacros(value, targetChar, macroOrigin);
-    const memoryQuery = chatMemoryQuery(messages, userText, config, targetChar);
-    const memoryBudgetTokens = Math.max(500, Math.min(2600, Math.floor((config.contextSize || 8192) * 0.16)));
+    const memoryQuery = chatMemoryQuery(messages, userText, config, targetChar, isRoom);
+    const contextLimit = origin.contextLimit || Number(config.contextSize) || 8192;
+    const outputLimit = origin.outputLimit || Number(config.maxTokens) || 2048;
+    const memoryBudgetTokens = Math.max(500, Math.min(2600, Math.floor(contextLimit * 0.16)));
     
     // 1. Gather auxiliary data (Lore, Memory)
     let worldTruths = '';
@@ -526,8 +530,6 @@ Do not emit a memory line for ordinary dialogue, repeated information, mood, des
     }
 
     // 4. History Truncation and Macro Replacement
-    const CONTEXT_LIMIT_TOKENS = config.contextSize || 8192;
-    
     // Account for system prompt tokens
     let systemTokens = Math.ceil(systemPromptText.length / 3.5);
     
@@ -540,9 +542,11 @@ Do not emit a memory line for ordinary dialogue, repeated information, mood, des
     // Safety buffer (increased to 500 to account for overhead and imprecise estimation)
     const SAFETY_BUFFER = 500;
     
-    let availableTokens = CONTEXT_LIMIT_TOKENS - systemTokens - injectedTokens - (config.maxTokens || 2048) - SAFETY_BUFFER;
+    let availableTokens = contextLimit - systemTokens - injectedTokens - outputLimit - SAFETY_BUFFER;
     
     const fullHistory = [...messages];
+    const latestUserMessage = fullHistory.findLast(message => message?.role === 'user' && message.content);
+    let keptLatestUserMessage = false;
     let messagesToSend = [];
     let latestFreakyStateKept = false;
 
@@ -581,11 +585,16 @@ Do not emit a memory line for ordinary dialogue, repeated information, mood, des
                 sum + (item.kind === 'image' ? 900 : item.kind === 'video' ? 4000 : item.kind === 'audio' ? 2000 : 1200), 0) : 0);
         if (availableTokens - msgTokens > 0) {
             messagesToSend.unshift({ role, content: await chatProviderContent(m, content) });
+            if (m === latestUserMessage) keptLatestUserMessage = true;
             checkStopped();
             availableTokens -= msgTokens;
         } else {
             break;
         }
+    }
+
+    if (latestUserMessage && !keptLatestUserMessage) {
+        throw new Error('Your latest message does not fit alongside the chat instructions and reply allowance. Increase the context budget, shorten the prompt, or choose a model with a larger window.');
     }
 
     // 5. Apply History Injections at their configured depth + role
@@ -705,15 +714,20 @@ async function handleChat(isReroll = false, specificCharId = null) {
     if (!session) return;
     if (!session.messages) session.messages = [];
     const interactionKey = chatInteractionKey();
-    const persona = state.personas.find(item => item.id === state.activePersonaId) || null;
+    const persona = chatPersona(session);
     const config = isRoom ? state.rooms.find(item => item.id === sessionId) : state.characters.find(item => item.id === sessionId);
     const targetId = specificCharId || (isReroll && isRoom ? session.messages.at(-1)?.charId : null);
     const targetChar = isRoom ? state.characters.find(item => item.id === targetId) : config;
     if (!config || ((isReroll || !isRoom || specificCharId) && !targetChar)) return;
     const originProvider = normalizedProviderId();
-    const originApiUrl = apiBase() + '/chat/completions';
+    const originApiBase = apiBase();
+    const originApiUrl = originApiBase + '/chat/completions';
     const originHeaders = { ...authHeaders(), 'Content-Type': 'application/json', ...attributionHeaders() };
     const originModel = config.model || state.globalSettings.defaultModel;
+    const modelInfo = getTextModelCatalogEntry?.(originModel, originApiBase);
+    const contextLimit = Math.min(Number(config.contextSize) || 8192, Number(modelInfo?.context_length) || Infinity);
+    const outputLimit = Math.min(Number(config.maxTokens) || 2048,
+        Number(modelInfo?.top_provider?.max_completion_tokens) || Infinity);
     const isCurrentChat = () => getCurrentSession() === session;
     const renderOriginChat = () => { if (isCurrentChat()) renderChat(); };
 
@@ -853,7 +867,8 @@ async function handleChat(isReroll = false, specificCharId = null) {
 
         // 1. Build modular context
         const apiMessages = await HordeWorldModelClient.runAbortable(() =>
-            buildContext(config, targetChar, session.messages, text, { session, isRoom, persona, signal: ports.generationController.signal }),
+            buildContext(config, targetChar, session.messages, text, { session, isRoom, persona,
+                contextLimit, outputLimit, signal: ports.generationController.signal }),
             ports.generationController.signal);
         
         // Final context size check for UI
@@ -887,7 +902,7 @@ async function handleChat(isReroll = false, specificCharId = null) {
         };
 
         addParam('temperature', config.temp || 0.9);
-        addParam('max_tokens', config.maxTokens || 2048);
+        addParam('max_tokens', outputLimit);
         addParam('top_p', config.topP || 1);
         if (config.freqPenalty) addParam('frequency_penalty', config.freqPenalty);
         if (config.presPenalty) addParam('presence_penalty', config.presPenalty);

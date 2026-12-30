@@ -299,7 +299,7 @@ const COMPANION_IMAGE_PARAMETER_DEFS = Object.freeze({
 
 const COMPANION_PHOTO_CAPTURE_TYPES = Object.freeze([
     'auto', 'front_camera_selfie', 'mirror_selfie', 'group_selfie',
-    'timer_or_propped', 'taken_by_someone'
+    'timer_or_propped', 'taken_by_someone', 'personal_photograph'
 ]);
 
 const COMPANION_TTS_MODEL_FALLBACK = 'mistralai/voxtral-mini-tts-2603';

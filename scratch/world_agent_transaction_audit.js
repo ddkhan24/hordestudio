@@ -5,18 +5,21 @@ const vm = require('node:vm');
 const { buildContext } = require('./app_source.js');
 
 (async () => {
-    const world = { id: 'w', entities: [] };
-    const session = { id: 's', turnCount: 10, _worldEpoch: 0, marker: 'before', worldNews: [] };
+    const world = { id: 'w', entities: [], locations: [] };
+    const session = { id: 's', turnCount: 10, _worldEpoch: 0, marker: 'before', worldNews: [], history: [] };
     const state = { worldInstances: { w: { sessions: [session] } } };
     let saves = 0;
     let feedback = 0;
     let rejectActions = false;
     let failSave = false;
-    const context = buildContext(vm, ['runWorldAgent', 'attemptWorldStateMutation'], {
+    const context = buildContext(vm, ['runWorldAgent'], {
         state, worldTurnInProgress: false, worldMutationInProgress: false,
         normalizeWorldAgentConfig: () => ({ model: 'fixture/model' }),
+        normalizeLivingWorldState: () => {},
+        normalizePlayerRulesState: () => {},
         buildWorldAgentDigest: () => 'fixture world',
         authHeaders: () => ({}),
+        worldDebugActivity: () => {},
         fetchWorldObservedJSON: async () => ({
             response: { ok: true },
             data: { choices: [{ message: { content: JSON.stringify({
@@ -32,14 +35,6 @@ const { buildContext } = require('./app_source.js');
             return { moduleRejections: rejectActions ? [{ reason: 'invalid' }] : [], feedback: [] };
         },
         addWorldNews: (sess, summary) => sess.worldNews.push(summary),
-        captureWorldTurnState: (_world, sess) => ({ marker: sess.marker,
-            entities: JSON.parse(JSON.stringify(world.entities)), news: [...sess.worldNews] }),
-        restoreWorldTurnState: (_world, sess, snapshot) => {
-            sess.marker = snapshot.marker;
-            sess.worldNews = [...snapshot.news];
-            world.entities = JSON.parse(JSON.stringify(snapshot.entities));
-            return true;
-        },
         saveWorldsState: async () => { saves++; if (failSave) throw new Error('disk failed'); },
         flushWorldActionFeedback: () => { feedback++; }
     });
@@ -49,8 +44,8 @@ const { buildContext } = require('./app_source.js');
     assert.equal(rejected.applied, false);
     assert.equal(rejected.rejected.length, 1);
     assert.equal(session.marker, 'before');
-    assert.deepEqual(world.entities, []);
-    assert.deepEqual(session.worldNews, []);
+    assert.equal(world.entities.length, 0);
+    assert.equal(session.worldNews.length, 0);
     assert.equal(feedback, 0);
     assert.equal(saves, 1, 'a rejected proposal only persists the attempted interval');
     assert.equal(context.worldMutationInProgress, false);
@@ -59,8 +54,8 @@ const { buildContext } = require('./app_source.js');
     failSave = true;
     await assert.rejects(context.runWorldAgent(world, session), /disk failed/);
     assert.equal(session.marker, 'before');
-    assert.deepEqual(world.entities, []);
-    assert.deepEqual(session.worldNews, []);
+    assert.equal(world.entities.length, 0);
+    assert.equal(session.worldNews.length, 0);
     assert.equal(feedback, 0);
     assert.equal(context.worldMutationInProgress, false);
 
@@ -69,7 +64,7 @@ const { buildContext } = require('./app_source.js');
     assert.equal(accepted.applied, true);
     assert.equal(session.marker, 'tentative');
     assert.equal(world.entities[0].id, 'new_person');
-    assert.deepEqual(session.worldNews, ['An NPC plans a meeting.']);
+    assert.deepEqual(Array.from(session.worldNews), ['World update confirmed: world_events (world_events_0).']);
     assert.equal(feedback, 1, 'feedback occurs after the save succeeds');
     assert.equal(context.worldMutationInProgress, false);
     console.log('✓ World Agent rejection and save failure roll back; accepted proposal saves before feedback');

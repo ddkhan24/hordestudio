@@ -561,6 +561,17 @@ test('applying an agenda brings its beats, pool, autonomy and difficulty with it
     assert.equal(mara.goalDifficulty, 40);
 });
 
+test('calibration preserves an executable follow-up plan when filling a blank agenda', () => {
+    const world = castWorld();
+    const mara = world.entities.find(e => e.id === 'e_mara');
+    const plan = { goal: 'Deliver the letter', actionSteps: [{ label: 'Visit the mill',
+        effect: { type: 'actor_move', payload: { actor_id: mara.id, to_location_id: 'l_mill' } } }] };
+    mara.goalPool = [plan];
+    const finding = people(world, { people: [FULL] }).find(f => f.type === 'set_agenda');
+    assert.equal(context.applyCalibrationFinding(world, finding), true);
+    assert.deepEqual(mara.goalPool, [plan]);
+});
+
 test('a schedule is sorted and only applied when every block is usable', () => {
     const world = castWorld();
     const finding = people(world, { people: [FULL] }).find(f => f.type === 'set_schedule');
@@ -645,27 +656,61 @@ test('both passes are offered, and the parser accepts a people reply', () => {
 
 // ------------------------------- one model for every structured pass
 
-test('every structured caller routes through the chosen model', () => {
-    // Narration and JSON want opposite models. Three separate features have
-    // already failed by using the storytelling model for structured work.
-    ['runCalibrationPass', 'runWorldAgent'].forEach(name => {
-        const source = app.slice(app.indexOf(`async function ${name}(`));
-        assert(/structuredModelFor\(world\)/.test(source.slice(0, 3000)),
-            `${name} does not use the audit model`);
+test('structured requests use the chosen model and retain the World Agent override', async () => {
+    const world = { ...bareWorld(), model: 'fixture/storyteller' };
+    const sent = [];
+    const auditPanel = {};
+    const router = buildContext(vm, ['runCalibrationPass', 'runWorldAgent', 'runAIWorldAudit'], {
+        console: { warn() {}, log() {} },
+        state: { editingWorld: world, globalSettings: { structuredModel: 'fixture/structured', defaultModel: 'fixture/default' } },
+        document: { getElementById: () => auditPanel },
+        getAllPresets: () => [],
+        apiBase: () => 'https://fixture.invalid', authHeaders: () => ({}), attributionHeaders: () => ({}),
+        hasApiCredentials: () => true,
+        buildWorldAuditPayloads: () => ['fixture audit payload'],
+        buildWorldAgentDigest: () => 'fixture agent digest',
+        worldDebugActivity: () => {},
+        AbortController, setTimeout, clearTimeout,
+        HordeWorldModelClient: { json: async ({ body }) => {
+            sent.push(body.model);
+            const reply = body.response_format ? '{"people":[]}' : '{"findings":[]}';
+            return { response: { ok: true }, data: { choices: [{ message: { content: reply } }] } };
+        } },
+        fetchWorldObservedJSON: async (target, session, purpose, body) => {
+            assert.equal(target, world);
+            assert.equal(purpose, 'worldAgent');
+            sent.push(body.model);
+            return { response: { ok: true }, data: { choices: [{ message: { content: '{"developments":[]}' } }] } };
+        }
     });
-    const audit = app.slice(app.indexOf('async function runAIWorldAudit('));
-    assert(/structuredModelFor\(world\)/.test(audit.slice(0, 4000)),
-        'the Deep Audit does not use the audit model');
-    assert(/const classifierModel = structuredModelFor\(world\);\s*const recovered = await recoverWorldLedgerEntry\(classifierModel/.test(app),
-        'the chronicle classifier still uses the narration model');
+    await router.runCalibrationPass(world, 'people');
+    await router.runAIWorldAudit();
+    assert.match(auditPanel.innerHTML, /no semantic issues/i);
+    assert((await router.runWorldAgent(world, { id: 'finished', turnCount: 4 })).stale);
+    world.worldAgent = { model: 'fixture/world-agent-override' };
+    await router.runWorldAgent(world, { id: 'finished', turnCount: 4 });
+    assert.deepEqual(sent, ['fixture/structured', 'fixture/structured', 'fixture/structured', 'fixture/world-agent-override']);
+
+    const turn = asyncFunctionSource('executeWorldTurn');
+    assert.match(turn,
+        /const classifierModel = structuredModelFor\(world\);\s*const recovered = await recoverWorldLedgerEntry\(classifierModel,/,
+        'the chronicle classifier must receive the structured model');
+    assert.match(asyncFunctionSource('recoverWorldLedgerEntry'), /body: JSON\.stringify\(\{\s*model: modelId,/,
+        'the chronicle request must use the supplied model');
 });
 
 test('the fallback chain never leaves the model empty', () => {
-    const source = functionSource('structuredModelFor');
-    assert(/globalSettings\?\.structuredModel/.test(source), 'the explicit choice is not read first');
-    assert(/normalizeWorldAgentConfig/.test(source), 'the World Agent model is not consulted');
-    assert(/world\?\.model/.test(source), "the world's own model is not consulted");
-    assert(/defaultModel/.test(source), 'there is no final fallback');
+    const defaults = { structuredModel: 'fixture/structured', defaultModel: 'fixture/default' };
+    const router = buildContext(vm, ['structuredModelFor'], { state: { globalSettings: defaults } });
+    const world = { model: 'fixture/storyteller', worldAgent: { model: 'fixture/agent' } };
+    assert.equal(router.structuredModelFor(world), defaults.structuredModel);
+    defaults.structuredModel = ' ';
+    assert.equal(router.structuredModelFor(world), world.worldAgent.model);
+    delete world.worldAgent;
+    assert.equal(router.structuredModelFor(world), world.model);
+    delete world.model;
+    assert.equal(router.structuredModelFor(world), defaults.defaultModel);
+    assert.equal(router.structuredModelFor(null), defaults.defaultModel);
 });
 
 test('the offered models come from the live catalog, never a hand-written list', () => {
@@ -860,13 +905,58 @@ test('each batch asks for an answer that fits in one reply', () => {
 });
 
 test('a society batch carries only its own slice of the work', () => {
-    const world = bigWorld(30, 60);
+    const world = bigWorld(31, 60);
+    world.factions.push({ id: 'guild', name: 'Guild', goal: 'Keep the mill open' });
     const batches = context.calibrationBatches(world, 'society');
-    const digest = context.calibrationSocietyDigest(world, batches[0]);
-    const pairLines = (digest.pairs.match(/^\d+\. /gm) || []).length;
-    const placeLines = (digest.places.match(/^- \[/gm) || []).length;
-    assert.equal(pairLines + placeLines, batches[0].length,
-        'a batch asked about more than it was given');
+    assert(batches.length > 1);
+    for (const batch of batches) {
+        const digest = context.calibrationSocietyDigest(world, batch);
+        const pairIds = [...digest.pairs.matchAll(/^\d+\. \[([^\]]+)\].*? ↔ \[([^\]]+)\]/gm)]
+            .map(([, a, b]) => [a, b]);
+        const memberIds = [...digest.unaffiliated.matchAll(/^- \[([^\]]+)\]/gm)].map(([, id]) => id);
+        assert.deepEqual(pairIds, batch.filter(unit => unit.kind === 'pair').map(({ pair }) => [pair.a.id, pair.b.id]));
+        assert.deepEqual(memberIds, batch.filter(unit => unit.kind === 'member').map(({ entity }) => entity.id));
+        assert.match(digest.factions, /\[guild\]/, 'existing factions are shared context');
+        const prompt = context.buildCalibrationPrompt(world, 'society', batch);
+        assert.equal(prompt.includes('PAIRS TO JUDGE:'), pairIds.length > 0);
+        assert.equal(prompt.includes('CHARACTERS BELONGING TO NOBODY:'), memberIds.length > 0);
+    }
+});
+
+test('society rejects proposals outside a batch and carries valid faction references forward', async () => {
+    const world = bigWorld(4, 2);
+    const units = context.calibrationWorkUnits(world, 'society');
+    const pair = units.find(unit => unit.kind === 'pair' && unit.pair.a.id === 'e0' && unit.pair.b.id === 'e1');
+    const [member, nextMember] = units.filter(unit => unit.kind === 'member');
+    assert(pair && member && nextMember);
+    const carried = new Map();
+    const relationship = { a: pair.pair.a.id, b: pair.pair.b.id, label: 'siblings' };
+    const faction = { name: 'Millers', goal: 'Keep the mill open' };
+    const firstMembership = { entity: member.entity.id, faction: 'Millers' };
+    const nextMembership = { entity: nextMember.entity.id, faction: 'Millers' };
+    const replies = [
+        { relationships: [relationship, { a: 'e0', b: 'e3', label: 'neighbors' }],
+            factions: [faction], memberships: [firstMembership] },
+        { relationships: [relationship], factions: [faction], memberships: [firstMembership, nextMembership] },
+        { memberships: [nextMembership] }
+    ];
+    const runner = buildContext(vm, ['runCalibrationBatch'], {
+        state: { globalSettings: { structuredModel: 'fixture/structured' } },
+        apiBase: () => 'https://fixture.invalid', authHeaders: () => ({}), attributionHeaders: () => ({}),
+        HordeWorldModelClient: { json: async () => ({ response: { ok: true },
+            data: { choices: [{ message: { content: JSON.stringify(replies.shift()) } }] } }) }
+    });
+    const { findings: fromPair } = await runner.runCalibrationBatch(world, 'society', [pair], carried);
+    assert.deepEqual(fromPair.map(finding => finding.type), ['set_relationship']);
+    assert.equal(carried.size, 0, 'an out-of-batch faction must not become available in later batches');
+
+    const { findings: fromMember } = await runner.runCalibrationBatch(world, 'society', [member], carried);
+    assert.deepEqual(fromMember.map(finding => finding.type), ['add_faction', 'set_faction_membership']);
+    assert.equal(fromMember[1].patch.entityId, firstMembership.entity);
+    const { findings: next } = await runner.runCalibrationBatch(world, 'society', [nextMember], carried);
+    assert.equal(next.length, 1);
+    assert.equal(next[0].patch.factionId, fromMember[0].patch.id);
+    assert.equal(replies.length, 0);
 });
 
 test('the runner keeps going when one batch fails', () => {

@@ -129,7 +129,9 @@ const host = 'world-introduced-arrival.test';
         assert.equal(beforeReload.leader?.name, 'Lead Rider');
         assert.equal(beforeReload.leaderState?.location, 'square');
         assert(beforeReload.scene.present_character_ids.includes('lead_rider'));
-        assert.match(beforeReload.visibleCast, /Lead Rider/);
+        // A speaker label in the model's script is not an introduction heard by the player.
+        assert.doesNotMatch(beforeReload.visibleCast, /Lead Rider|professionally detached/);
+        assert.equal(beforeReload.visibleCast.trim().split(/\n+/).length, 2);
         assert.match(beforeReload.lastMessage, /Lead Rider:/);
         assert.deepEqual(beforeReload.rejected, []);
         assert.equal(beforeReload.savedLeader?.name, 'Lead Rider');
@@ -154,7 +156,7 @@ const host = 'world-introduced-arrival.test';
         assert.equal(afterReload.leader?.name, 'Lead Rider');
         assert.equal(afterReload.leaderState?.location, 'square');
         assert(afterReload.scene.present_character_ids.includes('lead_rider'));
-        assert.match(afterReload.visibleCast, /Lead Rider/);
+        assert.equal(afterReload.visibleCast, beforeReload.visibleCast);
         assert.deepEqual(errors, []);
         console.log('PASS: repaired named arrival stays in scene and storage across reload; player remains in the square');
     } finally {

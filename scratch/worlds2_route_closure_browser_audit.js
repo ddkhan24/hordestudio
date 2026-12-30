@@ -51,7 +51,7 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
             const getButton = (id, text) => [...document.querySelectorAll(`#${id} button`)]
                 .find(button => button.textContent.includes(text));
 
-            sess.locationStates.causeway.conditions = [{ id: 'rain', label: 'Flooded' }];
+            sess.locationStates.causeway = { conditions: [{ id: 'rain', label: 'Flooded' }], controlFactionId: '', resources: {} };
             renderWorldPlayState();
             const wetOnly = {
                 blocked: !!worldLocationTravelBlock(sess, causeway.id),
@@ -67,7 +67,7 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
                 desktopDisabled: closedButton?.disabled,
                 mobileDisabled: getButton('world-mobile-exits-list', 'Marsh Causeway')?.disabled,
                 label: closedButton?.textContent,
-                title: closedButton?.title,
+                accessibleLabel: closedButton?.getAttribute('aria-label'),
                 lockIcon: closedButton ? getComputedStyle(closedButton, '::after').content : '',
                 path: findWorldTravelPath(world, 'square', 'causeway', { session: sess }),
                 throughPath: findWorldTravelPath(world, 'square', 'gate', { session: sess }),
@@ -113,9 +113,9 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
         });
         assert.equal(result.blocked.desktopDisabled, true);
         assert.equal(result.blocked.mobileDisabled, true);
-        assert.doesNotMatch(result.blocked.label, /route closed: Impassable/i);
-        assert.match(result.blocked.title, /Route closed: Impassable/i);
-        assert.match(result.blocked.lockIcon, /🔒/);
+        assert.match(result.blocked.label, /route closed: Impassable/i);
+        assert.match(result.blocked.accessibleLabel, /Route closed: Impassable/i);
+        assert.doesNotMatch(result.blocked.lockIcon, /🔒/);
         assert.equal(result.blocked.path, null);
         assert.equal(result.blocked.throughPath, null);
         assert.equal(result.denied.reason, 'impassable_destination');

@@ -1,0 +1,273 @@
+/** Optional paid test. Run with --live REPORT_DIRECTORY SCRIPT.json.
+ * Pipe an OpenRouter key on stdin. Uses isolated storage, synthetic player
+ * input, an explicit model allowlist and a shared per-directory cost limit.
+ * Keep the report directory outside the source tree. No actual key goes to
+ * the page, file, request log or terminal. Never run in the offline gate.
+ */
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium, launchOptions } = require('./browser_runtime').browserRuntime();
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const { spawn } = require('node:child_process');
+const fixtureServer = `
+from pathlib import Path
+import horde_mcp_bridge as bridge
+from http.server import ThreadingHTTPServer
+from living_world_storage import LivingWorldStore
+bridge.LIVING_WORLD_STORE = LivingWorldStore(Path(bridge.CONFIG_DIR) / 'worlds')
+server = ThreadingHTTPServer(('127.0.0.1', 0), bridge.BridgeHandler)
+print(server.server_port, flush=True)
+server.serve_forever()
+`;
+const prices = { 'deepseek/deepseek-v4-flash': [0.12, 0.25], 'aion-labs/aion-2.0': [1, 2] };
+const [mode, directory, script] = process.argv.slice(2);
+if (mode !== '--live' || !directory || !script || process.stdin.isTTY) throw Error('See instructions at top of file');
+const job = JSON.parse(fs.readFileSync(script, 'utf8'));
+assert(Array.isArray(job.runs) && job.runs.length > 0);
+const selected = process.argv[5];
+if (selected) {
+    job.runs = job.runs.filter(run => run.name === selected);
+    assert(job.runs.length, 'Unknown scenario');
+}
+const scenarios = job.runs.map(run => run.model ? [run] : Object.keys(prices).map(model => ({
+    ...run, name: run.name + '/' + model, model
+})));
+const reportDir = fs.realpathSync(directory);
+assert(!reportDir.startsWith(root + path.sep) && reportDir !== root);
+const budgetFile = path.join(reportDir, 'usage.json');
+const reportFile = path.join(reportDir, path.basename(script, '.json') + '-run.json');
+assert(!fs.existsSync(reportFile));
+const budget = fs.existsSync(budgetFile) ? JSON.parse(fs.readFileSync(budgetFile)) : { charged: 0, reserved: 0, calls: 0 };
+assert(['charged', 'reserved', 'calls'].every(k => Number.isFinite(budget[k]) && budget[k] >= 0),
+    'Invalid usage file');
+const key = fs.readFileSync(0,'utf8').trim();
+// Child bridge and browser processes have no need for the credential.
+delete process.env.OPENROUTER_API_KEY;
+assert(/^sk-or-v1-[a-z0-9]+$/i.test(key), 'Expected an OpenRouter key');
+const clean = val => JSON.stringify(val, null, 2).replaceAll(key,'[redacted]').replace(/sk-or-v1-[a-z0-9]+/ig,'[redacted]');
+const save = (file, val) => fs.writeFileSync(file, clean(val), {mode:0o600});
+const ledger = () => save(budgetFile,budget);
+const runs = [];
+const record = () => save(reportFile, runs);
+const log = (...args) => console.log(...args.map(v=>String(v).replaceAll(key,'[redacted]')));
+function capture(response, entry, pending) {
+    const work = (async () => {
+        entry.status = response.status();
+        const source = (await response.body()).toString();
+        const parts = source.trimStart().startsWith('{') ? [source] : source.split('\n')
+            .filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trim()).filter(line=>line && line!=='[DONE]');
+        let text = '', tool = '';
+        for (const value of parts) {
+            let data;
+            try { data = JSON.parse(value); } catch { continue; }
+            if (data.error) entry.error = String(data.error.message||'').slice(0,240);
+            if (data.usage) {
+                const {prompt_tokens,completion_tokens,cost} = data.usage;
+                entry.usage = {prompt_tokens,completion_tokens,cost, reasoningTokens:data.usage.completion_tokens_details?.reasoning_tokens};
+            }
+            if (data.model) entry.returned = data.model;
+            for (const choice of data.choices||[]) {
+                const delta = choice.message || choice.delta;
+                if (typeof delta?.content==='string') text += delta.content;
+                for (const call of delta?.tool_calls||[]) tool += call.function?.arguments || '';
+                if (choice.finish_reason) entry.finish = choice.finish_reason;
+            }
+        }
+        entry.output = text || tool;
+        const cost = entry.usage?.cost;
+        if (Number.isFinite(cost) && cost >= 0) {
+            budget.reserved = Math.max(0,budget.reserved-entry.reserve);
+            budget.charged += cost;
+            ledger();
+        }
+    })().catch(e=>{entry.readError=e.message.slice(0,100);}).finally(()=>{
+        pending.delete(work);
+        entry.ms=Date.now()-entry.at;
+        record();
+    });
+    pending.add(work);
+}
+async function play(browser, scenario) {
+    const config = fs.mkdtempSync(path.join(reportDir,'isolated-'));
+    const server = spawn(process.env.HORDE_PYTHON_EXECUTABLE || 'python3',['-B','-c',fixtureServer],{
+        cwd:root, env:{...process.env,HORDE_CONFIG_DIR:config,HORDE_NODE_EXECUTABLE:process.execPath},
+        stdio:['ignore','pipe','ignore']
+    });
+    try {
+        const port=await new Promise((resolve,reject)=>{
+            server.stdout.once('data',v=>resolve(Number(v.toString().trim())));
+            server.once('exit',()=>reject(Error('Fixture bridge exited')));
+            server.once('error',reject);
+        });
+        assert(Number.isInteger(port) && port>0);
+        return await visit(browser, scenario, 'http://127.0.0.1:'+port);
+    } finally {
+        if (server.pid && server.exitCode===null && !server.signalCode) {
+            const closed=new Promise(resolve=>server.once('exit',resolve));
+            server.kill();await closed;
+        }
+        fs.rmSync(config,{recursive:true,force:true});
+    }
+}
+async function visit(browser, {model, steps, name, expect = {}, worldId, start, focus}, origin) {
+    assert(Object.hasOwn(prices,model) && Array.isArray(steps));
+    const run = {model, name, turns:[], errors:[]};
+    runs.push(run);record();
+    const context = await browser.newContext({viewport:{width:1400,height:940},serviceWorkers:'block'});
+    // Parallel models must never wait on one another’s response bodies.
+    const pending = new Set();
+    const calls = new Map();
+    let current;
+    await context.route('**/*', async route => {
+        const req = route.request(), url = new URL(req.url());
+        if (url.origin===origin) return route.continue();
+        if (req.redirectedFrom() || url.href!=='https://openrouter.ai/api/v1/chat/completions' || !current || req.method()!=='POST') return route.abort();
+        const raw = req.postData(), body = JSON.parse(raw);
+        const system = body.messages?.[0]?.content || '';
+        if (current.input === '@reload' || !/^(?:Interpret the player|The World |Assess one unresolved|Write brief, distinct|\[(?:SERVER-BOUND |LINKED )?SCENE DRAFT|\[WORLD SCENE (?:DRAFT )?CORRECTION|Return one JSON object matching this schema)/.test(system)) {
+            (current.unrecognized ||= []).push(system.slice(0,54));
+            return route.abort();
+        }
+        const [input,output] = prices[model];
+        const limit=Number(body.max_tokens||body.max_completion_tokens);
+        const reserve = (Buffer.byteLength(raw)*input+limit*output+1000*input)/1e6;
+        const entry = {at:Date.now(),model:body.model,max:limit,stream:!!body.stream,reasoning:body.reasoning,reserve};
+        current.calls.push(entry);
+        if (body.model!==model || !Number.isSafeInteger(limit) || limit<1 || limit>12000
+            || Buffer.byteLength(raw)>280000 || body.models || body.plugins || budget.calls>=250
+            || budget.charged+budget.reserved+reserve>1.5) {
+            entry.blocked = true;record();
+            return route.fulfill({status:429,json:{error:{message:'Live test guard'}}});
+        }
+        budget.reserved += reserve; budget.calls++;ledger();
+        calls.set(req,entry);
+        if (job.trace) entry.messages = body.messages;
+        record();
+        body.provider = {...body.provider, max_price:{prompt:input,completion:output}};
+        return route.continue({postData:JSON.stringify(body),headers:{...req.headers(),authorization:'Bearer '+key}});
+    });
+    const page = await context.newPage();
+    page.on('response',res=>{const entry=calls.get(res.request());if(entry)capture(res,entry,pending);});
+    page.on('pageerror',error=>run.errors.push(error.message.slice(0,220)));
+    page.on('console',msg=>{ if(current && ['warning','error'].includes(msg.type()) && !/resource|favicon|404/.test(msg.text()))
+        (current.warnings ||= []).push(msg.text().slice(0,300)); });
+    const boot=async initial=>{
+        await page.goto(origin);
+        await page.waitForFunction(()=>!!companionAgencyTimer && state.worlds.some(w=>w.id==='linnet_reach'));
+        await page.evaluate(({model, worldId, start, focus, initial})=>{
+            clearInterval(companionAgencyTimer); clearInterval(companionAlwaysOnTimer); hideGlobalSettings();
+            Object.assign(state.globalSettings,{apiProvider:'openrouter',defaultModel:model,structuredModel:model,rememberApiKey:false});
+            state.apiKey='isolated-live-test';
+            const w=state.worlds.find(w=>w.id===(worldId||'linnet_reach'));
+            if (!w) throw Error('Unknown world '+worldId);
+            Object.assign(w,{model,contextSize:worldId?65536:32768,maxTokens:4096});
+            if (worldId) {
+                state.activeWorldId=worldId;
+                if(initial) state.worldInstances[worldId]={sessions:[],activeSessionId:null};
+                const s=prepareCurrentWorldSession();
+                if(initial) {
+                    s.setupComplete=true;
+                    const room=start || (focus && s.entityStates[focus]?.location) || s.playerLocation;
+                    if (!getLocationRef(w,room)) throw Error('Unknown start '+room);
+                    s.playerLocation=room;
+                }
+                switchView('worldPlay');
+                renderWorldPlayState();
+            }
+        },{model, worldId, start, focus, initial});
+        if (worldId) {
+            await page.waitForFunction(()=>getCurrentWorldSession()?.setupComplete && !worldTurnInProgress && !worldMutationInProgress);
+            return;
+        }
+        await page.locator('#nav-worlds-btn').click();
+        await page.locator('#world-grid .char-card').filter({hasText:'Linnet Reach'}).getByRole('button',{name:/Enter World/}).click();
+        if (initial) await page.locator('#sz-begin-btn').click();
+        await page.waitForFunction(()=>getCurrentWorldSession()?.setupComplete && getCurrentWorldSession()?.history.some(m=>m.role==='dm') && !worldTurnInProgress && !worldMutationInProgress);
+    };
+    try {
+        await boot(true);
+        run.opening=await page.evaluate(()=>{
+            const w=state.worlds.find(w=>w.id===state.activeWorldId),s=getCurrentWorldSession();
+            return {location:s.playerLocation,kernel:w.kernel?.sceneDraftProtocol,unified:w.actionRules?.unified,
+                cast:HordeWorldPlayerView.scene(w,s).people.map(({id,name,knownName})=>({id,name,knownName}))};
+        });
+        record();
+        const label=run.opening.cast.find(n=>n.id===focus)?.name;
+        if(steps.some(step=>step.includes('@speaker'))&&!label) throw Error('No visible speaker '+focus);
+        for (const step of steps) {
+            const input=step.replaceAll('@speaker', label && !run.opening.cast.find(n=>n.id===focus)?.knownName
+                ? 'the '+label.replace(/^(?:a|an|the) /i,'').replace(/^./, c=>c.toLowerCase()) : String(label));
+            current={input,calls:[]};run.turns.push(current);
+            const start=Date.now();
+            const count=await page.evaluate(()=>getCurrentWorldSession().history.length);
+            if (input==='@reload') await boot(false);
+            else {
+                await page.locator('#world-user-input').fill(input);
+                await page.locator('#world-send-btn').click();
+                await page.waitForFunction(()=>!worldTurnInProgress && !worldMutationInProgress,null,{timeout:315000});
+            }
+            await Promise.allSettled([...pending]);
+            Object.assign(current,await page.evaluate(async count=>{
+                const s=getCurrentWorldSession(),w=state.worlds.find(w=>w.id===state.activeWorldId);
+                const get=id=>{const el=document.getElementById(id);return el?.getClientRects().length ? el.innerText : '';};
+                const view=HordeWorldPlayerView.project(w,s);
+                const last=s.history.at(-1);
+                const actorStates=Object.fromEntries(w.entities.filter(e=>e.type==='npc').map(e=>{
+                    const a=s.entityStates[e.id]||{};
+                    return [e.id,[a.location,a.goalActionIndex,a.goalStatus,a.goalBlockedReason]];
+                }));
+                const allowed=HordeWorldPlayerView.scene(w,s).people.map(e=>e.name);
+                const messages=[...document.querySelectorAll('#world-messages-container .msg-text')];
+                return {at:s.playerLocation,minute:getWorldTimeData(w,s).currentTotalMinutes,turn:s.turnCount,
+                    version:s.worldStateVersion,added:s.history.length-count,source:last?.roomAction||last?.stateSource||s.lastTurnStateSource,
+                    text:s.history.length>count?messages.at(-1)?.innerText||'':'',raw:last?.text,role:last?.role,speech:last?.speechAttributions,feedback:get('world-room-action-feedback'),
+                    error:get('world-turn-error-text'),cast:allowed,names:Object.fromEntries(view.names),actorStates,
+                    inventory:s.inventory.map(item=>item.id||item.name||item),ledger:s.entityStates.lr_flood_ledger,press:s.entityStates.lr_press?.interactableState || 'ready',
+                    door:s.unlockedExits?.lr_registry_door,quest:s.quests?.[0]?.status,exits:get('world-exits-list'),
+                    audit:last?.callAudit,rejected:s.lastTurnAudit?.rejected,receipt:s.worldTurnReceipts?.at(-1)?.receipt,
+                    lastEvents:s.turnEvents?.filter(e=>e.turn===s.turnCount).slice(-15)};
+            },count));
+            current.ms=Date.now()-start;
+            log(name,run.turns.length,current.at,current.minute,current.source,current.calls.map(c=>[c.status,c.finish,c.blocked?'guard':''].join('/')).join(','),current.error.slice(0,100),current.text.slice(0,105),budget.charged.toFixed(4));
+            record();
+            const fail = detail => run.errors.push('Turn ' + run.turns.length + ' failed. ' + detail);
+            if (current.error || current.source === 'frozen_no_receipt'
+                || current.added > 0 && current.audit?.resolvedIntentFallback) {
+                fail(current.error.slice(0, 200) || 'Invalid interpretation or frozen turn.');
+                break;
+            }
+            if (current.calls.some(c=>c.blocked||[401,402,403].includes(c.status))
+                || current.calls.length && !current.calls.some(c=>c.status===200) && !current.added) {
+                fail('Provider unavailable or live test limit reached.');
+                break;
+            }
+            if (input === '@reload' && run.turns.length > 1) {
+                const prior = run.turns.at(-2);
+                for (const field of ['at','minute','turn','press','quest','door','inventory','names','actorStates'])
+                    try { assert.deepEqual(current[field],prior[field]); }
+                    catch { fail('Reload changed ' + field); }
+            }
+            for (const [field,value] of Object.entries(expect[run.turns.length] || {}))
+                try { assert.deepEqual(current[field],value); }
+                catch { fail('Unexpected ' + field); }
+            if (run.errors.length) break;
+        }
+        if (!run.turns.some(turn => turn.calls.some(call => call.status === 200)))
+            run.errors.push('No successful live model response observed.');
+    } finally {await context.close();record();}
+}
+(async()=>{
+    const browser=await chromium.launch(launchOptions);
+    try {
+        const batchSize = job.concurrentPairs === 2 ? 2 : 1;
+        for (let i = 0; i < scenarios.length; i += batchSize) {
+            const batch = scenarios.slice(i, i + batchSize).flat();
+            await Promise.all(batch.map(run=>play(browser,run)));
+            if (runs.some(run => run.turns.some(t => t.calls.some(c => c.blocked || [401,402,403].includes(c.status))))) break;
+        }
+        if (runs.some(run => run.errors.length)) process.exitCode = 1;
+    }
+    finally {await browser.close();log('Usage',JSON.stringify(budget));}
+})().catch(e=>{log(e.message.slice(0,450));process.exitCode=1});

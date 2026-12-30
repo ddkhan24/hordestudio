@@ -1,6 +1,6 @@
 const fs = require('fs');
 const assert = require('assert');
-const app = fs.readFileSync('app.js', 'utf8');
+const { app } = require('./app_source');
 const html = fs.readFileSync('index.html', 'utf8');
 const bridge = fs.readFileSync('horde_mcp_bridge.py', 'utf8');
 

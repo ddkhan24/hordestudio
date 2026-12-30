@@ -26,7 +26,8 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
         });
         const page = await context.newPage();
         const errors = [];
-        page.on('pageerror', error => errors.push(error.message));
+        page.on('pageerror', error => { console.error(error); errors.push(error.message); });
+        if (process.env.HORDE_WORLD_MOBILE_DEBUG) page.on('console', msg => console.log(msg.text()));
         await page.goto('https://world-mobile-play.test/');
         await page.waitForFunction(() => typeof companionAgencyTimer !== 'undefined'
             && !!companionAgencyTimer, { timeout: 30000 });
@@ -63,6 +64,10 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
                 const context = document.querySelector('.world-mobile-context');
                 const mobileExits = [...document.querySelectorAll('#world-mobile-exits-list button')];
                 return {
+                    headerHeight: Math.ceil(document.querySelector('#world-play-view .chat-header').getBoundingClientRect().height),
+                    transcriptHeight: Math.floor(document.querySelector('#world-messages-container').getBoundingClientRect().height),
+                    directActions: [...document.querySelectorAll('#world-room-quick-actions button')]
+                        .filter(inViewport).map(b => b.textContent),
                     controlsVisible: controls.every(id => inViewport(document.getElementById(id))),
                     toolbarNoOverflow: toolbar.scrollWidth <= toolbar.clientWidth + 1,
                     headerNoOverflow: document.querySelector('#world-play-view .chat-header').scrollWidth
@@ -79,6 +84,11 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
         };
         for (const width of [390, 320]) {
             const layout = await measure(width);
+            await page.mouse.move(width - 1, 390);
+            if (process.env.HORDE_WORLD_MOBILE_DEBUG) console.log('LAYOUT', width, layout);
+            assert(layout.headerHeight <= 95, JSON.stringify(layout));
+            assert(layout.transcriptHeight >= 260, JSON.stringify(layout));
+            assert.deepEqual(layout.directActions.slice(0, 2), ['Look around', 'Wait 5 min']);
             if (process.env.HORDE_WORLD_MOBILE_SCREENSHOT_PREFIX) {
                 await page.screenshot({ path: `${process.env.HORDE_WORLD_MOBILE_SCREENSHOT_PREFIX}-${width}.png` });
             }
@@ -113,6 +123,10 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
                 assert.equal(await page.locator(`#world-more-actions #${id}`).isVisible(), true,
                     `${width}px ${id} was not moved into More`);
             }
+            await page.locator('#world-timeline-btn').click();
+            await page.locator('#world-del-session-btn').scrollIntoViewIfNeeded();
+            assert(await page.locator('#world-del-session-btn').isVisible());
+            await page.locator('#world-timeline-btn').click();
             await page.locator('#world-clear-btn').scrollIntoViewIfNeeded();
             const lastActionFits = await page.locator('#world-clear-btn').evaluate(button => {
                 const rect = button.getBoundingClientRect();

@@ -21,7 +21,8 @@ Photo direction: Natural window light, documentary framing, normal proportions. 
 
 
 Edit human → Appearance, photos & voice includes explicit chat media permissions. Allow generated photos and selfies in chat and Allow voice notes in chat control whether those capabilities appear among the human's tools. Disable a capability you do not want requested during conversation.
-Neural voice audio is generated when a note is played. Background image rendering has its own enable/allowance controls in Live human; manual generation and chat permission do not automatically define the same spending boundary.
+Neural voice audio is generated when a note is played. In Photos & Voice, set separate daily limits for spontaneous rendering and direct chat requests. They reset at 00:00 UTC. Use Request only to stop unsolicited chat photos while keeping direct requests available. Image Settings in Live Human also controls the background provider. Manual generation has its own confirmation.
+For a direct request, describe one image and include any changes to the scene, such as “Send me a wide photo in the garden wearing the red coat.” The photo arrives in a separate message after rendering. Check Image activity if the photo remains pending.
 Who holds the camera? offers Smart context, Self-captured only, Allow plausible photographers and Follow scene wording. Smart context chooses an appropriate front-camera, mirror, timer, group or third-person approach from the actual scene and present people. Choose self-captured only for a deliberately personal phone-photo style.
 Photo continuity minutes keeps follow-up context within the configured interval; 0 disables it. Use personal photo direction for consistent framing and appearance for stable physical traits. Do not force a photographer into an empty room through a caption.
 Review provider/model and references, test one manual image, then inspect Image activity. A request timeout should be checked before another submission. Fictional gift/money permissions remain separate from these real media-generation actions.
@@ -30,7 +31,8 @@ Review provider/model and references, test one manual image, then inspect Image 
 | --- | --- |
 | Chat photo permission | Photo/selfie tools during conversation |
 | Chat voice-note permission | Voice-note capability; playback generates neural audio |
-| Background photos | Separate autonomous rendering allowance |
+| Automatic and requested photos | Separate allowances for spontaneous rendering and direct chat requests |
+| Chat photo behavior | Natural, Request only, or Photo friendly |
 | Camera policy | How a plausible photo is captured |
 | Continuity interval | Reuse of recent photo context |
 

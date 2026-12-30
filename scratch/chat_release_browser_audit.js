@@ -168,6 +168,31 @@ const root = path.resolve(__dirname, '..');
             return { checks, passed: checks.length };
         });
         assert.equal(result.passed, 24); assert.deepEqual(pageErrors, []);
+        const savedSessions = await page.evaluate(async () => {
+            const owner = state.characters[0].id;
+            const first = state.chats[owner][0];
+            state.chats[owner].push({
+                id: 'reload-second', name: 'Second timeline', messages: [
+                    { id: 'reload-second-message', role: 'user', content: 'Keep this timeline.' }
+                ]
+            });
+            state.activeSessionId[owner] = 'reload-second';
+            ensureChatContinuity(state.chats[owner][1], owner);
+            await saveState();
+            return { owner, first: first.id, continuity: first.continuityId };
+        });
+        await page.reload();
+        await page.waitForFunction(() => !!window.__hordeStartup?.background?.companionAgency);
+        const loaded = await page.evaluate(owner => ({
+            ids: state.chats[owner].map(session => session.id),
+            continuity: state.chats[owner][0].continuityId,
+            selected: state.activeSessionId[owner],
+            secondText: state.chats[owner][1]?.messages[0]?.content
+        }), savedSessions.owner);
+        assert.deepEqual(loaded, { ids: [savedSessions.first, 'reload-second'], continuity: savedSessions.continuity,
+            selected: 'reload-second', secondText: 'Keep this timeline.' });
+        assert.deepEqual(pageErrors, []);
+        console.log('PASS independent chat timelines, continuity and selection survive reload.');
         console.log(JSON.stringify(result, null, 2));
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

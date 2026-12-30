@@ -13,6 +13,7 @@ function rollSecureDie(sides) {
 
 function normalizeWorldKernelConfig(world) {
     const raw = isPlainObject(world?.kernel) ? world.kernel : {};
+    const sceneDraftProtocol = raw.sceneDraftProtocol === 'scene_draft_v3' ? 'scene_draft_v3' : 'scene_draft_v2';
     const config = {
         enabled: raw.enabled !== false,
         sceneLocationLimit: Math.max(8, Math.min(80, parseInt(raw.sceneLocationLimit) || 24)),
@@ -22,10 +23,10 @@ function normalizeWorldKernelConfig(world) {
         // V3 player turns need the same canonical intent and effect contract
         // even when an older saved world still carries resolveFirst:false.
         // Keep the compatibility switch only for the older turn protocols.
-        resolveFirst: raw.sceneDrafts !== false && raw.sceneDraftProtocol !== 'scene_draft_v2'
+        resolveFirst: raw.sceneDrafts !== false && sceneDraftProtocol === 'scene_draft_v3'
             ? true : raw.resolveFirst !== false,
         sceneDrafts: raw.sceneDrafts !== false,
-        sceneDraftProtocol: raw.sceneDraftProtocol === "scene_draft_v2" ? "scene_draft_v2" : "scene_draft_v3",
+        sceneDraftProtocol,
         serverBindings: raw.serverBindings !== false,
         effectMode: raw.effectMode === 'effect_free' ? 'effect_free' : 'standard'
     };

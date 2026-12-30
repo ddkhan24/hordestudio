@@ -625,6 +625,7 @@ function normalizeCompanion(raw) {
         photoCapturePolicy: (0, __hordeExtractPorts_.normalizeCompanionPhotoCapturePolicy)(c.photoCapturePolicy),
         photoReferenceFallback: c.photoReferenceFallback !== false,
         allowPhotos: c.allowPhotos !== false,
+        photoBehaviorMode: ['natural', 'request_only', 'photo_friendly'].includes(c.photoBehaviorMode) ? c.photoBehaviorMode : 'natural',
         allowVoiceNotes: c.allowVoiceNotes !== false,
         allowVideoClips: c.allowVideoClips === true,
         videoProvider: (0, __hordeExtractPorts_.normalizedVideoProviderId)(c.videoProvider),

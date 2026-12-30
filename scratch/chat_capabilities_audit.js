@@ -7,7 +7,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+const { functionSource } = require('./app_source');
+const app = ['normalizeChatCreatorCapabilities', 'chatRuntimeCapabilities', 'handleChat', 'buildContext',
+    'persistChatAttachment', 'repairLoadedState'].map(name => functionSource(name)).join('\n');
+const backup = fs.readFileSync(path.join(root, 'infrastructure/transfer/full-backup.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
 
@@ -30,7 +33,7 @@ assert(/creator\.imageGeneration && providerHasCredentials/.test(app), 'image ge
 assert(/tools = \[COMPANION_WEB_SEARCH_TOOL\]/.test(app), 'enabled Chat web search never reaches the request');
 assert(/content: await chatProviderContent\(m, content\)/.test(app), 'attachments never reach model context');
 assert(/HordeDB\.set\(`chatAsset:\$\{id\}`/.test(app), 'attachments are not persisted locally');
-assert(/chatAssets/.test(app) && /Backup Chat asset/.test(app), 'attachment backup/restore validation is missing');
+assert(/chatAssets/.test(backup) && /Backup Chat asset/.test(backup), 'attachment backup/restore validation is missing');
 assert(/character\.chatCapabilities = normalizeChatCreatorCapabilities/.test(app), 'legacy characters do not migrate to explicit capability settings');
 assert(/\.chat-capability-bar/.test(css) && /\.chat-message-media/.test(css), 'capability composer/media styles are missing');
 

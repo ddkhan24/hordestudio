@@ -122,7 +122,7 @@ async function resolveWorldCheckFromModal() {
     if (!world || !sess) return;
     const linkedCheck = world.kernel?.enabled !== false
         && world.kernel?.sceneDrafts !== false
-        && world.kernel?.sceneDraftProtocol !== 'scene_draft_v2';
+        && world.kernel?.sceneDraftProtocol === 'scene_draft_v3';
     const heldRollKey = `${world.id}|${sess.id}`;
     const pending = (Array.isArray(sess.pendingChecks) ? sess.pendingChecks[0] : null) || sess.pendingCheck;
     const label = String(pending?.label || document.getElementById('world-check-label')?.value || 'Unspecified check').trim().slice(0, 120);

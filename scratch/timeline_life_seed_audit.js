@@ -83,7 +83,7 @@ assert(settledFantasyPlan.people.every(person => !/\b(?:Jamie|Morales|Chen|Sulli
 const createSession = functionSource('createNewWorldSession');
 assert(/personaId:\s*state\.activePersonaId/.test(createSession), 'new timelines do not capture the active Persona');
 assert(/lifeSeed:\s*null/.test(createSession), 'new timelines lack explicit life initialization state');
-assert(/s\.personaId\s*=\s*personaSelect\.value/.test(functionSource('openSessionZero')), 'Session Zero Persona choice is not persisted');
+assert(/const persona = selectedPersona\(\);[\s\S]*?s\.personaId\s*=\s*persona\.id/.test(functionSource('openSessionZero')), 'Session Zero Persona choice is not persisted');
 assert(/closeButton\.onclick\s*=\s*dismiss/.test(functionSource('openSessionZero')), 'the modal X still commits instead of dismissing');
 assert(/Object\.assign\(sess,[\s\S]*sessionSetupSnapshot/.test(functionSource('openSessionZero')), 'dismissing does not restore the uncommitted timeline preview');
 assert(/New Session Setup/.test(app), 'the old Session Zero name is still exposed');

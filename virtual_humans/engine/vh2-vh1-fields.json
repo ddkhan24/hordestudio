@@ -80,6 +80,7 @@
     "openingMode",
     "personaVisualMemory",
     "personality",
+    "photoBehaviorMode",
     "photoCapturePolicy",
     "photoContinuityMinutes",
     "photoDirection",

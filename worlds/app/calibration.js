@@ -592,7 +592,7 @@ function applyCalibrationFinding(world, finding) {
             if (!entity || String(entity.goal || '').trim()) return false;
             entity.goal = finding.patch.goal;
             if (finding.patch.beats?.length) entity.goalSteps = [...finding.patch.beats];
-            if (finding.patch.pool?.length) entity.goalPool = [...finding.patch.pool];
+            if (finding.patch.pool?.length && !entity.goalPool?.length) entity.goalPool = [...finding.patch.pool];
             if (finding.patch.autonomy) entity.goalAutonomy = finding.patch.autonomy;
             if (finding.patch.difficulty != null) entity.goalDifficulty = finding.patch.difficulty;
             return true;
@@ -881,8 +881,8 @@ function calibrationWorkUnits(world, pass) {
     if (pass === 'people') return (world?.entities || []).filter(entity => entity?.type === 'npc');
     if (pass === 'items') return (world?.entities || []).filter(entity => entity?.type === 'item');
     if (pass === 'society') {
-        // Three kinds of unit share the pass, batched together so each call
-        // carries a slice of each. Whoever has no faction is a unit too: they
+        // Pairs and unaffiliated people share the pass so each call carries
+        // a bounded slice of the work. Whoever has no faction is a unit too: they
         // were previously listed in full in EVERY batch, which asked the same
         // question six times over and paid for six sets of duplicate answers.
         const pairs = calibrationPairCandidates(world);
@@ -1463,11 +1463,14 @@ function calibrationFindingsFromItems(world, payload) {
     return findings;
 }
 
-function calibrationFindingsFromSociety(world, payload, carriedFactions) {
+function calibrationFindingsFromSociety(world, payload, carriedFactions, batch) {
     const findings = [];
     const npcs = new Map((world.entities || [])
         .filter(entity => entity?.type === 'npc').map(entity => [String(entity.id), entity]));
-    const locations = new Map((world.locations || []).map(location => [String(location.id), location]));
+    const allowedPairs = batch && new Set(batch.filter(unit => unit.kind === 'pair')
+        .map(({ pair }) => (0, ports.relationshipKey)(pair.a.id, pair.b.id)));
+    const allowedMembers = batch && new Set(batch.filter(unit => unit.kind === 'member')
+        .map(({ entity }) => entity.id));
     const stated = new Set((0, ports.readWorldRelationships)(world).map(relation => (0, ports.relationshipKey)(relation.a, relation.b)));
     const proposedPairs = new Set();
 
@@ -1476,7 +1479,7 @@ function calibrationFindingsFromSociety(world, payload, carriedFactions) {
         const b = npcs.get(String(entry?.b || ''));
         if (!a || !b || a.id === b.id) return;
         const key = (0, ports.relationshipKey)(a.id, b.id);
-        if (stated.has(key) || proposedPairs.has(key)) return;   // the author's word stands
+        if (stated.has(key) || proposedPairs.has(key) || allowedPairs && !allowedPairs.has(key)) return;
         const label = String(entry?.label || '').trim().slice(0, 80);
         if (!label) return;                 // a bare number says nothing an author can review
         proposedPairs.add(key);
@@ -1502,6 +1505,7 @@ function calibrationFindingsFromSociety(world, payload, carriedFactions) {
             && typeof carriedFactions.set === 'function' && typeof carriedFactions.has === 'function')
         ? carriedFactions : new Map();
     (Array.isArray(payload?.factions) ? payload.factions : []).forEach(entry => {
+        if (allowedMembers?.size === 0) return;
         const name = String(entry?.name || '').trim().slice(0, 120);
         if (!name || existingNames.has(name.toLowerCase())) return;
         if (proposedFactions.has(name.toLowerCase())) return;
@@ -1523,7 +1527,7 @@ function calibrationFindingsFromSociety(world, payload, carriedFactions) {
 
     (Array.isArray(payload?.memberships) ? payload.memberships : []).forEach(entry => {
         const entity = npcs.get(String(entry?.entity || ''));
-        if (!entity || entity.factionId) return;
+        if (!entity || entity.factionId || allowedMembers && !allowedMembers.has(entity.id)) return;
         const ref = String(entry?.faction || '').trim();
         if (!ref) return;
         // The model may name a faction that exists, or one it has just proposed.
@@ -1674,7 +1678,7 @@ async function runCalibrationBatch(world, pass, batch, carriedFactions) {
     delete payload.__truncated;
     const findings = pass === 'people' ? calibrationFindingsFromPeople(world, payload)
         : pass === 'items' ? calibrationFindingsFromItems(world, payload)
-        : pass === 'society' ? calibrationFindingsFromSociety(world, payload, carriedFactions)
+        : pass === 'society' ? calibrationFindingsFromSociety(world, payload, carriedFactions, batch)
         : calibrationFindingsFromStructure(world, payload);
     return { findings, truncated: wasCutShort };
 }

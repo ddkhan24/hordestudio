@@ -46,38 +46,45 @@ function worldMingEmotion(speaker, text) {
     return '中性';
 }
 
-function worldSpeechParts(world,text,speechAttributions = []) {
+function worldSpeechParts(world,text,speechAttributions = [], playerView = null) {
     const provider = (0, __hordeExtractPorts_____.state).globalSettings.ttsProvider;
     if (provider === 'none') return [];
-    if (provider === 'local') return (0, __hordeExtractPorts_____.worldNarrativeSegments)(world,text,speechAttributions)
+    const publicName = speaker => playerView
+        ? playerView.names.get(speaker.id) || speaker.playerLabel || 'An unfamiliar person' : speaker.name;
+    const audible = speechAttributions.filter(item => !Array.isArray(item?.listeners) || item.speaker === 'player' || item.listeners.includes('player'));
+    if (playerView) text = globalThis.HordeWorldPlayerView.audibleNarration(text, speechAttributions);
+    const segments = (0, __hordeExtractPorts_____.worldNarrativeSegments)(world,text,audible);
+    if (provider === 'local') return segments
         .filter(segment => segment.kind === 'dialogue' && segment.speaker && segment.confirmed)
         .flatMap(segment => {
             const profile = (0, __hordeExtractPorts_____.worldLocalTTS).getProfileFor(segment.speaker);
             return profile ? (0, __hordeExtractPorts_____.worldSpeechChunks)(segment.text).map(chunk => ({
-                text:chunk,profile,label:segment.speaker.name,kind:'dialogue',
+                text:chunk,profile,label:publicName(segment.speaker),kind:'dialogue',
                 speakerId:segment.speaker.id
             })) : [];
         });
-    if (provider === 'ming') return (0, __hordeExtractPorts_____.worldNarrativeSegments)(world,text,speechAttributions)
+    if (provider === 'ming') return segments
         .filter(segment => segment.kind === 'dialogue' && segment.speaker && segment.confirmed)
         .flatMap(segment => {
             const profile = window.HordeMing?.getProfileFor(segment.speaker)
                 || {engine:'ming',model:(0, __hordeExtractPorts_____.state).globalSettings.mingModel || '0.5b',
                     mode:'emotion',emotion:(0, __hordeExtractPorts_____.worldMingEmotion)(segment.speaker,segment.text)};
             return profile ? (0, __hordeExtractPorts_____.worldSpeechChunks)(segment.text).map(chunk => ({
-                text:chunk,profile,label:segment.speaker.name,kind:'dialogue',
+                text:chunk,profile,label:publicName(segment.speaker),kind:'dialogue',
                 speakerId:segment.speaker.id
             })) : [];
         });
     if (!window.HordeKokoro) return [];
-    return (0, __hordeExtractPorts_____.worldNarrativeSegments)(world,text,speechAttributions)
+    return segments
         .filter(segment => segment.kind !== 'dialogue' || segment.confirmed).flatMap(segment => {
         const profile = segment.kind === 'dialogue'
             ? window.HordeKokoro.getWorldTurnProfileFor(segment.speaker,world)
             : window.HordeKokoro.getNarratorProfile(world);
-        return profile ? (0, __hordeExtractPorts_____.worldSpeechChunks)(segment.text).map(chunk => ({
+        const spoken = playerView && segment.kind === 'narration'
+            ? globalThis.HordeWorldPlayerView.redactNarration(world, playerView, segment.text) : segment.text;
+        return profile ? (0, __hordeExtractPorts_____.worldSpeechChunks)(spoken).map(chunk => ({
             text:chunk, profile, label:segment.kind === 'dialogue'
-                ? segment.speaker.name : 'Narrator', kind:segment.kind, speakerId:segment.speaker?.id || ''
+                ? publicName(segment.speaker) : 'Narrator', kind:segment.kind, speakerId:segment.speaker?.id || ''
         })) : [];
     });
 }
@@ -119,8 +126,9 @@ function worldTurnSpeechParts(world,sess,message,replyIndex) {
     const playerAction = (0, __hordeExtractPorts_____.worldPlayerMessageForReply)(sess,index);
     const take = message.currentVersion ?? (message.versions?.length || 1) - 1;
     const reply = message.versions?.[take] || message.text;
+    const playerView = globalThis.HordeWorldPlayerView?.project(world,sess,{beforeMessage:message,includeMessage:true});
     return [...(0, __hordeExtractPorts_____.worldPlayerSpeechParts)(world,sess,playerAction),
-        ...(0, __hordeExtractPorts_____.worldSpeechParts)(world,reply,message.speechAttributions || [])];
+        ...(0, __hordeExtractPorts_____.worldSpeechParts)(world,reply,message.speechAttributions || [],playerView)];
 }
 
 async function playWorldSpeechParts(parts,worldId,sessionId,button = null) {

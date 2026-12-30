@@ -135,7 +135,7 @@ const WORLD_RULE_PROFILES = Object.freeze({
 
 const QUEST_STATUSES = new Set(['active', 'completed', 'failed', 'abandoned']);
 
-const QUEST_OBJECTIVE_TYPES = new Set(['manual', 'location', 'inventory', 'stat', 'secret', 'npc_status', 'thread']);
+const QUEST_OBJECTIVE_TYPES = new Set(['manual', 'location', 'inventory', 'stat', 'secret', 'npc_status', 'interactable_state', 'thread']);
 
 const WORLD_SPEECH_VERBS = 'says?|asks?|replies?|answers?|murmurs?|whispers?|shouts?|calls?|adds?|continues?|snaps?|laughs?|yells?|grunts?|mutters?|notes?|insists?|warns?|offers?|admits?|tells?|remarks?';
 

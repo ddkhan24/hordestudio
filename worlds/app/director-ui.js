@@ -70,19 +70,9 @@ function renderWorldPeopleDirectory(world, sess, presentNPCs) {
     const list = document.getElementById('world-people-list');
     if (!list) return;
     const query = String(document.getElementById('world-people-search')?.value || '').trim().toLocaleLowerCase();
-    const presentIds = new Set(presentNPCs.map(npc => npc.id));
-    const encounters = new Map();
-    (sess.history || []).forEach(message => {
-        if (message.role !== 'dm') return;
-        (Array.isArray(message.witnesses) ? message.witnesses : []).forEach(id => {
-            encounters.set(String(id), { messageId: message.id, locationId: message.location });
-        });
-    });
-    const people = (0, __hordeExtractPorts_.sessionNpcs)(world, sess)
-        .filter(npc => presentIds.has(npc.id) || encounters.has(npc.id))
-        .filter(npc => String(npc.name || '').toLocaleLowerCase().includes(query))
-        .sort((a, b) => Number(presentIds.has(b.id)) - Number(presentIds.has(a.id))
-            || String(a.name || '').localeCompare(String(b.name || '')));
+    const people = globalThis.HordeWorldPlayerView.project(world, sess).people
+        .filter(person => person.name.toLocaleLowerCase().includes(query))
+        .sort((a, b) => Number(b.present) - Number(a.present) || a.name.localeCompare(b.name));
     const count = document.getElementById('world-people-count');
     if (count) count.textContent = String(people.length);
     list.replaceChildren();
@@ -93,26 +83,20 @@ function renderWorldPeopleDirectory(world, sess, presentNPCs) {
         list.appendChild(empty);
         return;
     }
-    people.slice(0, 100).forEach(npc => {
-        const here = presentIds.has(npc.id);
-        const encounter = encounters.get(npc.id);
-        const lastLocation = world.locations.find(location => location.id === encounter?.locationId);
+    people.slice(0, 100).forEach(person => {
         const card = document.createElement('button');
         card.type = 'button';
         card.className = 'world-insight-card';
-        card.dataset.personId = npc.id;
+        card.dataset.personId = person.id;
         const name = document.createElement('strong');
-        name.textContent = npc.name || 'Unknown person';
+        name.textContent = person.name;
         const detail = document.createElement('span');
-        detail.textContent = here ? 'Here now · Open dossier' : `Last seen${lastLocation ? ` at ${lastLocation.name}` : ''} · Go to encounter`;
+        detail.textContent = person.present ? 'Here now' : person.locationName ? `Last seen at ${person.locationName}` : 'Current whereabouts unknown';
         const meta = document.createElement('span');
         meta.className = 'world-insight-meta';
-        meta.textContent = here ? (sess.entityStates?.[npc.id]?.relationshipToPlayer || npc.role || '') : 'Current whereabouts are not disclosed';
+        meta.textContent = person.activity || 'Open journal';
         card.append(name, detail, meta);
-        card.onclick = () => {
-            if (here) (0, __hordeExtractPorts_.openNpcDossier)(npc.id);
-            else if (encounter?.messageId) (0, __hordeExtractPorts_.jumpToWorldMessage)(encounter.messageId);
-        };
+        card.onclick = () => (0, __hordeExtractPorts_.openNpcDossier)(person.id);
         list.appendChild(card);
     });
     if (people.length > 100) {
@@ -138,18 +122,21 @@ function worldWitnessedRelationshipEventsForMessage(sess, message) {
         !Number.isFinite(Number(event.world_state_version)) && Number(event.turn) === turn) : [];
 }
 
-function worldRelationshipEvidenceLabels(world, events) {
+function worldRelationshipEvidenceLabels(world, events, playerView = null) {
+    const actorName = id => playerView
+        ? playerView.people.find(person => person.id === id)?.name || 'someone'
+        : world.entities?.find(entity => entity.id === id)?.name || 'someone';
     return (Array.isArray(events) ? events : []).map(event => {
         const evidence = String(event.evidence || event.cause || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         if (!evidence) return '';
-        const actor = world.entities?.find(entity => entity.id === event.actor_id)?.name || 'Someone';
-        const target = event.target_id === 'player' ? 'you'
-            : world.entities?.find(entity => entity.id === event.target_id)?.name || 'someone';
-        return `${actor} and ${target}: ${evidence.slice(0, 110)}`;
+        const actor = actorName(event.actor_id);
+        const target = event.target_id === 'player' ? 'you' : actorName(event.target_id);
+        const publicEvidence = playerView ? globalThis.HordeWorldPlayerView.redactNarration(world, playerView, evidence) : evidence;
+        return `${actor.charAt(0).toUpperCase() + actor.slice(1)} and ${target}: ${publicEvidence.slice(0, 110)}`;
     }).filter(Boolean).slice(0, 3);
 }
 
-function worldVisibleTurnChanges(world, message, witnessedRelationshipEvents = [], sess = null) {
+function worldVisibleTurnChanges(world, message, witnessedRelationshipEvents = [], sess = null, playerView = null) {
     let beforeSnapshot = message?.turnSnapshot;
     if (beforeSnapshot?.schema === 6 && sess) {
         try { beforeSnapshot = (0, __hordeExtractPorts_.materializeWorldTurnSnapshot)(sess, beforeSnapshot); }
@@ -178,8 +165,10 @@ function worldVisibleTurnChanges(world, message, witnessedRelationshipEvents = [
             }
         });
     }
+    playerView ||= sess && globalThis.HordeWorldPlayerView.project(world, sess,
+        { beforeMessage: message, includeMessage: true });
     const relationshipLabels = witnessedRelationshipEvents.length
-        ? (0, __hordeExtractPorts_.worldRelationshipEvidenceLabels)(world, witnessedRelationshipEvents)
+        ? (0, __hordeExtractPorts_.worldRelationshipEvidenceLabels)(world, witnessedRelationshipEvents, playerView)
         : (Array.isArray(message?.visibleRelationshipChanges) ? message.visibleRelationshipChanges : []);
     relationshipLabels.forEach(label => {
         if (changes.length >= 3) return;
@@ -256,11 +245,15 @@ function renderWorldHistoryDirectory(world, sess) {
             const title = document.createElement('strong');
             title.textContent = `Scene ${scenes.length - (0, __hordeExtractPorts_.worldHistoryPage) * (0, __hordeExtractPorts_.WORLD_HISTORY_PAGE_SIZE) - pageIndex}${location ? ` · ${location.name}` : ''}`;
             const detail = document.createElement('span');
-            const visibleText = String((0, __hordeExtractPorts_.scrubNarrativeArtifacts)(message.ledgerEntry || message.text || '')).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+            const pov = globalThis.HordeWorldPlayerView;
+            const playerView = pov.project(world, sess, { beforeMessage: message, includeMessage: true });
+            const visibleText = pov.redactNarration(world, playerView, pov.audibleNarration(
+                String((0, __hordeExtractPorts_.scrubNarrativeArtifacts)(message.ledgerEntry || message.text || '')), message.speechAttributions))
+                .replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
             detail.textContent = visibleText.slice(0, 140) + (visibleText.length > 140 ? '…' : '');
             const visibleChanges = (0, __hordeExtractPorts_.worldVisibleTurnChanges)(world, message,
                 witnessedRelationshipsByVersion.get(Number(message.worldAudit?.version))
-                || witnessedRelationships.get(Number(message.worldAudit?.turn)) || [], sess);
+                || witnessedRelationships.get(Number(message.worldAudit?.turn)) || [], sess, playerView);
             const meta = document.createElement('span');
             meta.className = 'world-insight-meta';
             const status = message.stateSource === 'frozen_no_receipt' ? 'State not verified'
@@ -948,7 +941,7 @@ function renderWorldDirectorPanel(world, sess) {
             const open = text('button', 'Open dossier');
             open.type = 'button';
             open.className = 'tool-btn';
-            open.onclick = () => (0, __hordeExtractPorts_.openNpcDossier)(npc.id);
+            open.onclick = () => (0, __hordeExtractPorts_.openNpcDossier)(npc.id, { director: true });
             card.appendChild(open);
         }
         mindsList.appendChild(card);

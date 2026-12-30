@@ -147,7 +147,13 @@ function normalizeProposal(proposal, context = {}) {
         quoteCursor = span.end;
         const source_quote = String(context.input || '').slice(span.start, span.end);
         const utteranceSpan = sourceSpan(source_quote, step.utterance);
-        return { ...step, source_quote, ...(utteranceSpan ? {
+        // Some compatible endpoints use bare, zero-based predecessor indices.
+        // Convert before remapping. Every dependency still has to refer to a
+        // surviving earlier step and can only require success.
+        const depends_on = Array.isArray(step.depends_on)
+            ? step.depends_on.map(entry => Number.isInteger(entry)
+                ? { step_index: entry, outcome: 'succeeded' } : entry) : step.depends_on;
+        return { ...step, source_quote, ...(depends_on !== undefined ? { depends_on } : {}), ...(utteranceSpan ? {
             utterance: source_quote.slice(utteranceSpan.start, utteranceSpan.end) } : {}) };
     }) };
     const travelQuotes = new Set(proposal.steps.filter(step => object(step)
@@ -180,7 +186,7 @@ function normalizeProposal(proposal, context = {}) {
         // addressed speech. The saved receipt supplies only the addressee ID;
         // no previous message text is sent to a model for this decision.
         const selfDirected = /^(?:ich\b|i\b|je\b|yo\b)|\b(?:mich|mir|myself|me\s+myself|moi-même)\b/iu
-            .test(source);
+            .test(source) || /^\w+ing\b.*\bmy\b/iu.test(source);
         const addressedImperative = /^(?:sit|stand|kneel|wait|come|go|turn|put\s+on|setz\w*|steh\w*|knie\w*|warte\w*|komm\w*|geh\w*|dreh\w*)\b|^(?:sofort|auf\s+den|nein\s*[,!]|now\b|on\s+the\b|no\s*[,!])/iu
             .test(source);
         const namedAddress = (context.references || []).some(person => person?.type === 'npc'
@@ -190,7 +196,8 @@ function normalizeProposal(proposal, context = {}) {
                 const escaped = label.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 return new RegExp(`^${escaped}\\s*[,：:]`, 'iu').test(source);
             }));
-        if (activeAddressee && source.length <= 100 && !selfDirected && !namedAddress
+        const followsMovement = proposal.steps.slice(0, originalIndex).some(entry => entry?.kind === 'travel');
+        if (activeAddressee && !followsMovement && source.length <= 100 && !selfDirected && !namedAddress
             && ((!step.actor_id && ['appearance', 'activity', 'gesture', 'other'].includes(step.kind))
                 || step.actor_id === 'player' && addressedImperative
                     && ['appearance', 'activity'].includes(step.kind)))
@@ -198,7 +205,7 @@ function normalizeProposal(proposal, context = {}) {
                 target_ids: [activeAddressee], utterance: step.source_quote,
                 social_purpose: 'action_request',
                 ...(step.depends_on ? { depends_on: step.depends_on } : {}) };
-        else if (activeAddressee && ['speech', 'question'].includes(step.kind)
+        else if (activeAddressee && !followsMovement && ['speech', 'question'].includes(step.kind)
             && !step.target_ids?.length && !step.recipient_id && !namedAddress)
             step = { ...step, target_ids: [activeAddressee] };
         // A vocative is an address to a person, not a physical action by the
@@ -239,8 +246,22 @@ function normalizeProposal(proposal, context = {}) {
         originalIndexes.set(next, originalIndex);
         if (next.kind === 'travel' && !next.destination_id && id(step.target_id))
             next.destination_id = step.target_id;
+        // Some providers use the NPC list field for one observed object.
+        // Only a registered non-person is eligible for this conversion.
+        if (next.kind === 'observation' && !next.target_id && Array.isArray(next.target_ids)
+            && next.target_ids.length === 1 && (context.references || []).some(ref =>
+                ref?.id === next.target_ids[0] && ['interactable', 'object', 'item'].includes(ref.type))) {
+            next.target_id = next.target_ids[0];
+            delete next.target_ids;
+        }
         if (next.kind === 'transfer' && !next.item_id && id(step.target_id))
             next.item_id = step.target_id;
+        if (next.kind === 'interaction' && !next.operation && next.target_id) {
+            const verb = /^(?:i\s+)?(open|close|unlock|lock)\s+/iu.exec(source)?.[1].toLowerCase();
+            if (verb && (next.to_state === ({ open: 'open', unlock: 'open', close: 'closed', lock: 'locked' })[verb]
+                || verb === 'unlock' && next.to_state === 'unlocked'))
+                next.operation = verb;
+        }
         if (next.kind === 'transfer' && !next.operation) {
             const text = ` ${String(next.source_quote || '').toLocaleLowerCase()} `;
             const operationCues = [
@@ -284,7 +305,7 @@ function normalizeProposal(proposal, context = {}) {
         // dependencies must fail validation, never become unconditional actions.
         const quote = String(step.source_quote || '');
         if (['speech', 'question'].includes(step.kind) && typeof step.utterance === 'string') {
-            const quoted = [...quote.matchAll(/"([^"\r\n]{1,1200})"|“([^”\r\n]{1,1200})”|„([^“\r\n]{1,1200})“|«([^»\r\n]{1,1200})»|'([^'\r\n]{1,1200})'/gu)]
+            const quoted = [...quote.matchAll(/"([^"\r\n]{1,1200})"|“([^”\r\n]{1,1200})”|„([^“\r\n]{1,1200})“|«([^»\r\n]{1,1200})»|(?<![\p{L}\p{N}])'((?:[^'\r\n]|'(?=[\p{L}\p{N}])){1,1200})'(?![\p{L}\p{N}])/gu)]
                 .map(match => match.slice(1).find(Boolean)).filter(Boolean);
             if (quoted.length === 1 && (step.utterance === quoted[0]
                 || step.utterance === quote.match(/(["“„«'])([^"”»'\r\n]{1,1200})["”»']/u)?.[0]))
@@ -401,7 +422,7 @@ function normalizeProposal(proposal, context = {}) {
     for (const step of steps) {
         if (!['speech', 'question'].includes(step?.kind)) continue;
         const quote = String(step.source_quote || '');
-        const quoted = [...quote.matchAll(/"([^"\r\n]{1,1200})"|“([^”\r\n]{1,1200})”|„([^“\r\n]{1,1200})“|«([^»\r\n]{1,1200})»|'([^'\r\n]{1,1200})'/gu)]
+        const quoted = [...quote.matchAll(/"([^"\r\n]{1,1200})"|“([^”\r\n]{1,1200})”|„([^“\r\n]{1,1200})“|«([^»\r\n]{1,1200})»|(?<![\p{L}\p{N}])'((?:[^'\r\n]|'(?=[\p{L}\p{N}])){1,1200})'(?![\p{L}\p{N}])/gu)]
             .map(match => match.slice(1).find(Boolean)).filter(Boolean);
         if (quoted.length === 1) step.utterance = quoted[0];
         else if (typeof step.utterance === 'string' && !quote.includes(step.utterance)

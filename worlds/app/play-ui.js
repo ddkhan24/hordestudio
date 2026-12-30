@@ -174,18 +174,36 @@ function setupWorldPlayLogic() {
         }
     };
     syncWorldAudioToggle();
+    document.getElementById('world-action-dismiss').onclick = () => {
+        document.getElementById('world-room-action-feedback').textContent = '';
+        document.getElementById('world-user-input').focus();
+    };
     const compactWorldTools = window.matchMedia('(max-width: 600px)');
     const syncCompactWorldTools = () => {
         const row = document.querySelector('#world-play-view .world-toolbar-secondary');
         const actions = document.getElementById('world-more-actions');
         const map = document.getElementById('world-map-btn');
         const ids = ['world-roll-btn', 'world-continue-btn', 'world-session-zero-btn'];
+        const primary = document.querySelector('#world-play-view .world-toolbar-primary');
+        const selector = document.getElementById('world-session-select').closest('.session-selector-wrap');
+        const studio = document.getElementById('world-studio-btn');
+        const audio = document.getElementById('world-audio-toggle');
+        const info = document.getElementById('world-hud-toggle');
+        const exit = document.getElementById('world-exit-btn');
+        const badge = document.getElementById('world-model-name');
+        closeTimelineActions();
         if (compactWorldTools.matches) {
+            actions.prepend(selector, studio, audio, badge);
+            row.prepend(info);
+            row.insertBefore(exit, actions);
             for (const id of [...ids].reverse()) {
                 const button = document.getElementById(id);
                 actions.insertBefore(button, actions.firstChild);
             }
         } else {
+            primary.prepend(selector);
+            primary.append(studio, audio, info, exit);
+            document.getElementById('world-active-name').after(badge);
             for (const id of ids) row.insertBefore(document.getElementById(id), map);
         }
     };
@@ -249,7 +267,11 @@ function setupWorldPlayLogic() {
         button.textContent = collapsed ? '◧ World info' : '◫ Hide world info';
         button.setAttribute('aria-expanded', String(!collapsed));
     };
-    document.getElementById('close-map-modal').onclick = () => document.getElementById('map-modal').classList.add('hidden');
+    document.getElementById('close-map-modal').onclick = () => {
+        const map = document.getElementById('map-modal');
+        map.classList.add('hidden');
+        map._previousFocus?.focus?.();
+    };
     
     document.getElementById('w-hud-adjust-time-btn').onclick = () => {
         const sess = (0, __hordeExtractPorts.getCurrentWorldSession)();
@@ -575,39 +597,70 @@ function setupWorldPlayLogic() {
     
     document.getElementById('world-del-session-btn').onclick = () => {
         if ((0, __hordeExtractPorts.worldTurnInProgress) || (0, __hordeExtractPorts.worldMutationInProgress)) return (0, __hordeExtractPorts.showToast)('Finish the current World action before changing timelines.', 'info');
-        const inst = (0, __hordeExtractPorts.state).worldInstances[(0, __hordeExtractPorts.state).activeWorldId];
-        if (!inst || inst.sessions.length <= 1) return (0, __hordeExtractPorts.showToast)('Cannot delete the last session', 'info');
-        
-        (0, __hordeExtractPorts.showConfirmModal)('Delete Session', 'Permanently delete this timeline? This cannot be undone.', async () => {
-                if ((0, __hordeExtractPorts.worldTurnInProgress) || (0, __hordeExtractPorts.worldMutationInProgress)) return (0, __hordeExtractPorts.showToast)('Finish the current World action before changing its history.', 'info');
-            const currentIdx = inst.sessions.findIndex(s => s.id === inst.activeSessionId);
-            if (currentIdx !== -1) {
-                const removedSession = inst.sessions[currentIdx];
-                const world = (0, __hordeExtractPorts.state).worlds.find(item => item.id === (0, __hordeExtractPorts.state).activeWorldId);
+        const state = (0, __hordeExtractPorts.state);
+        const worldId = state.activeWorldId;
+        const inst = state.worldInstances[worldId];
+        const world = state.worlds.find(item => item.id === worldId);
+        const removedSession = (0, __hordeExtractPorts.getCurrentWorldSession)();
+        if (!world || !removedSession) return;
+        if (inst.sessions.length <= 1) return (0, __hordeExtractPorts.showToast)('Cannot delete the last session', 'info');
+
+        const name = removedSession.name || 'this timeline';
+        (0, __hordeExtractPorts.showConfirmModal)('Delete Timeline', `Permanently delete ${name}? This cannot be undone.`, async () => {
+            if ((0, __hordeExtractPorts.worldTurnInProgress) || (0, __hordeExtractPorts.worldMutationInProgress)) return (0, __hordeExtractPorts.showToast)('Finish the current World action before changing its history.', 'info');
+            if (state.worldInstances[worldId] !== inst || !state.worlds.includes(world)) return;
+            const index = inst.sessions.indexOf(removedSession);
+            if (index < 0) return;
+            if (inst.sessions.length <= 1) return (0, __hordeExtractPorts.showToast)('Cannot delete the last session', 'info');
+
+            const previousSelection = inst.activeSessionId;
+            const previousLocations = world.locations;
+            const previousEntities = world.entities;
+            const previousExits = (world.locations || []).map(location => ({ location,
+                exits: location.exits, hadExits: Object.hasOwn(location, 'exits') }));
+            __hordeExtractPorts.worldMutationInProgress = true;
+            try {
                 (0, __hordeExtractPorts.bumpMemoryEpoch)(removedSession);
                 (0, __hordeExtractPorts.bumpWorldEpoch)(removedSession);
-                if (world) (0, __hordeExtractPorts.removeWorldTimelineOwnedContent)(world, removedSession.id);
-                inst.sessions.splice(currentIdx, 1);
-                inst.activeSessionId = inst.sessions[0].id;
+                (0, __hordeExtractPorts.removeWorldTimelineOwnedContent)(world, removedSession.id);
+                inst.sessions.splice(index, 1);
+                if (previousSelection === removedSession.id) inst.activeSessionId = inst.sessions[0].id;
+                await (0, __hordeExtractPorts.saveWorldsState)({ worldId });
+            } catch (error) {
+                if (!inst.sessions.includes(removedSession)) inst.sessions.splice(index, 0, removedSession);
+                inst.activeSessionId = previousSelection;
+                world.locations = previousLocations;
+                world.entities = previousEntities;
+                previousExits.forEach(({ location, exits, hadExits }) => {
+                    if (hadExits) location.exits = exits;
+                    else delete location.exits;
+                });
+                if (state.activeWorldId === worldId) (0, __hordeExtractPorts.renderWorldPlayState)();
+                (0, __hordeExtractPorts.showToast)('Timeline deletion could not be saved. The timeline was kept.', 'error');
+                return;
+            } finally {
+                __hordeExtractPorts.worldMutationInProgress = false;
+            }
+
+            if (state.activeWorldId === worldId) {
                 (0, __hordeExtractPorts.prepareCurrentWorldSession)();
                 (0, __hordeExtractPorts.resetWorldInsightFilters)();
-                await (0, __hordeExtractPorts.saveWorldsState)();
-                if (await (0, __hordeExtractPorts.livingWorldFileServiceAvailable)()) {
-                    try {
-                        await (0, __hordeExtractPorts.livingWorldFileRequest)('delete', { method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ worldId: world?.id, timelineId: removedSession.id }) });
-                    } catch (error) {
-                        (0, __hordeExtractPorts.showToast)(`Timeline removed in browser, but its .liv_world file remains: ${error.message}`, 'error');
-                    }
-                }
-                const backupKey = `worldSnapshotBackup:${(0, __hordeExtractPorts.state).activeWorldId}:${removedSession.id}`;
-                (0, __hordeExtractPorts.pendingWorldSnapshotBackups).delete(backupKey);
-                try { await (0, __hordeExtractPorts.HordeDB).delete(backupKey); }
-                catch (error) { console.warn('Could not clear a deleted timeline backup:', error); }
                 (0, __hordeExtractPorts.renderWorldPlayState)();
-                (0, __hordeExtractPorts.showToast)('Session Deleted');
             }
+            if (await (0, __hordeExtractPorts.livingWorldFileServiceAvailable)()) {
+                try {
+                    await (0, __hordeExtractPorts.livingWorldFileRequest)('delete', { method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ worldId, timelineId: removedSession.id }) });
+                } catch (error) {
+                    (0, __hordeExtractPorts.showToast)(`Timeline removed in browser, but its .liv_world file remains: ${error.message}`, 'error');
+                }
+            }
+            const backupKey = `worldSnapshotBackup:${worldId}:${removedSession.id}`;
+            (0, __hordeExtractPorts.pendingWorldSnapshotBackups).delete(backupKey);
+            try { await (0, __hordeExtractPorts.HordeDB).delete(backupKey); }
+            catch (error) { console.warn('Could not clear a deleted timeline backup:', error); }
+            (0, __hordeExtractPorts.showToast)('Timeline deleted');
         });
     };
 
@@ -729,6 +782,7 @@ function setupWorldPlayLogic() {
     };
 
     document.getElementById('world-studio-btn').onclick = () => {
+        if (__hordeExtractPorts.state.worldPlaytest) return __hordeExtractPorts.switchView('worldStudio');
         if ((0, __hordeExtractPorts.state).activeWorldId) (0, __hordeExtractPorts.openWorldStudio)((0, __hordeExtractPorts.state).activeWorldId);
     };
 }
@@ -765,7 +819,11 @@ function renderWorldPlayState() {
     }
 
     // 1. Core Header
-    document.getElementById('world-dm-name').textContent = world.name || 'Untitled World';
+    const playView = document.getElementById('world-play-view');
+    const preview = __hordeExtractPorts.state.worldPlaytest?.id === sourceWorld.id;
+    playView.classList.toggle('is-draft-playtest', preview);
+    document.getElementById('world-dm-name').textContent = (preview ? 'Playtest · ' : '') + (world.name || 'Untitled World');
+    document.getElementById('world-exit-btn').title = preview ? 'Discard playtest and return to your draft' : 'Exit World';
     document.getElementById('world-active-name').textContent = 'Living world';
     const worldAvatar = document.getElementById('world-dm-avatar');
     if (worldAvatar) {
@@ -778,7 +836,6 @@ function renderWorldPlayState() {
 
     // Apply the optional presentation layer. Canonical location/session state
     // chooses the visual; the visual can never choose or mutate game state.
-    const playView = document.getElementById('world-play-view');
     const presentation = (0, __hordeExtractPorts.worldPresentationForDisplay)(world);
     const requestedPresentation = ['classic', 'cinematic'].includes(sess.presentationMode)
         ? sess.presentationMode : (presentation.enabled ? presentation.mode : 'classic');
@@ -874,23 +931,25 @@ function renderWorldPlayState() {
     const playWorldView = (0, __hordeExtractPorts.worldForSession)(world, sess);
     const loc = playWorldView.locations.find(l => l.id === sess.playerLocation); // session-scoped geography
     document.getElementById('world-loc-name').textContent = loc ? loc.name : 'Unknown Realm';
-    document.getElementById('world-loc-desc').textContent = loc ? loc.description : 'The surroundings are indistinct.';
+    document.getElementById('world-loc-desc').textContent = loc ? (loc.playerDescription || loc.description) : 'The surroundings are indistinct.';
     document.getElementById('world-mobile-loc-name').textContent = loc ? loc.name : 'Unknown Realm';
 
     const exitList = document.getElementById('world-exits-list');
     exitList.innerHTML = '';
     const mobileExits = document.getElementById('world-mobile-exits-list');
     mobileExits.replaceChildren();
-    const exitCount = Array.isArray(loc?.exits) ? loc.exits.length : 0;
+    const knownExits = globalThis.HordeWorldPlayerView.allowedExits(playWorldView, sess, loc,
+        (0, __hordeExtractPorts.resolveWorldExitTarget));
+    const exitCount = knownExits.length;
     document.getElementById('world-mobile-exit-count').textContent = `${exitCount} exit${exitCount === 1 ? '' : 's'}${exitCount > 4 ? ' · scroll for more' : ''}`;
-    if (loc && loc.exits) {
-        loc.exits.forEach((exit, exitIndex) => {
+    if (loc) {
+        knownExits.forEach(({ exit, index: exitIndex, target: destination }) => {
             const isObj = typeof exit === 'object';
             const exitText = isObj ? (exit.text || "") : exit;
             const oneWay = isObj ? exit.isOneWay : false;
             const requirement = (0, __hordeExtractPorts.worldExitRequirement)(sess, exit, loc.id, '', playWorldView);
-            const destination = (0, __hordeExtractPorts.resolveWorldExitTarget)(playWorldView, exit);
             const travelBlock = destination && (0, __hordeExtractPorts.worldLocationTravelBlock)(sess, destination.id);
+            const access = destination && __hordeExtractPorts.worldActorEntryPermission?.(playWorldView, sess, 'player', destination.id);
             const unresolvedFare = typeof exit === 'object' && String(exit.cost || '').trim();
 
             const btn = document.createElement('button');
@@ -904,13 +963,16 @@ function renderWorldPlayState() {
                 : `Requires ${requirement.requiredItem}${requirement.allowCheckUnlock ? ' or a successful check' : ''}`);
             else if (requirement.allowCheckUnlock || exit?.lockState === 'locked') exitDetails.push('Door locked');
             if (travelBlock) exitDetails.push(`Route closed: ${travelBlock.label}`);
+            if (access?.allowed === false) exitDetails.push('Access restricted');
             if (unresolvedFare) exitDetails.push(`Fare: ${unresolvedFare}`);
             else if (exit?.fare) exitDetails.push(`Fare: ${exit.fare.amount} ${exit.fare.resourceId}`);
             if (exitDetails.length) {
-                btn.classList.add('world-exit-lock-indicator');
-                if (requirement.unlocked) btn.classList.add('is-unlocked');
+                if (requirement.unlocked || requirement.requiredItem || requirement.allowCheckUnlock || exit?.lockState === 'locked') {
+                    btn.classList.add('world-exit-lock-indicator');
+                    if (requirement.unlocked) btn.classList.add('is-unlocked');
+                }
                 btn.title = exitDetails.join(' · ');
-                btn.setAttribute('aria-label', `${btn.textContent}. ${requirement.unlocked ? '🔓' : '🔒'}${travelBlock ? `. Route closed: ${travelBlock.label}` : ''}`);
+                btn.setAttribute('aria-label', `${btn.textContent}. ${exitDetails.join('. ')}`);
             }
             
             btn.onclick = async () => {
@@ -925,7 +987,13 @@ function renderWorldPlayState() {
                 btn.title = 'Broken exit reference — repair it in World Studio';
             } else if (travelBlock) {
                 btn.disabled = true;
-                btn.title = `${exitDetails.join(' · ')}. Wait for the route to reopen or find another way.`;
+                const closure = document.createElement('small');
+                closure.className = 'world-exit-closure';
+                closure.textContent = `Route closed: ${travelBlock.label}`;
+                btn.appendChild(closure);
+            } else if (access?.allowed === false) {
+                btn.disabled = true;
+                btn.title = `You do not have access to ${destination.name}.`;
             } else if (!requirement.ok) {
                 btn.disabled = true;
                 btn.title = requirement.requiredItem
@@ -938,6 +1006,12 @@ function renderWorldPlayState() {
                 btn.disabled = true;
                 btn.title = currentPlayerState.status === 'dead' ? 'Timeline ended' : 'Recover before travelling';
             }
+            if (!travelBlock && (btn.disabled || exit?.fare)) {
+                const hint = document.createElement('small');
+                hint.className = 'world-exit-closure';
+                hint.textContent = btn.disabled ? btn.title : exitDetails.join(' · ');
+                btn.append(hint);
+            }
             exitList.appendChild(btn);
             const mobileExit = btn.cloneNode(true);
             mobileExit.onclick = () => btn.click();
@@ -949,6 +1023,14 @@ function renderWorldPlayState() {
         emptyExits.className = 'world-mobile-exits-empty';
         emptyExits.textContent = 'No connected exits';
         mobileExits.appendChild(emptyExits);
+    }
+    if (loc && !playView.classList.contains('multiplayer-guest-view')) {
+        globalThis.HordeWorldSceneControls.render(__hordeExtractPorts, sourceWorld, sourceSess,
+            playWorldView, sess, ruleModules);
+    } else {
+        document.getElementById('world-room-objects').hidden = true;
+        document.getElementById('world-room-quick-actions').replaceChildren();
+        document.getElementById('world-room-action-feedback').textContent = '';
     }
 
     // 4. Inventory & Outfit
@@ -963,7 +1045,7 @@ function renderWorldPlayState() {
     invList.style.display = (ruleModules.inventory && world.hudConfig?.showInventory !== false) ? 'flex' : 'none';
     invList.innerHTML = '';
     if (!sess.inventory.length) {
-        invList.innerHTML = '<div style="color:var(--text-3); font-size:0.8rem;">Empty</div>';
+        invList.innerHTML = '<div style="color:var(--text-3); font-size:0.8rem;">Inventory empty</div>';
     } else {
         sess.inventory.forEach((item, idx) => {
             const itemName = globalThis.HordeRpgMechanics?.itemName(item) || String(item || 'Item');
@@ -1019,25 +1101,29 @@ function renderWorldPlayState() {
     const activeSess = (0, __hordeExtractPorts.getCurrentWorldSession)();
     const presentNPCs = (0, __hordeExtractPorts.sessionNpcs)(world, activeSess).filter(ent =>
         activeSess.entityStates[ent.id]?.location === activeSess.playerLocation && (0, __hordeExtractPorts.isNpcActive)(activeSess.entityStates[ent.id]));
+    const visiblePeople = globalThis.HordeWorldPlayerView.scene(playWorldView, activeSess).people;
 
-    if (presentNPCs.length) {
-        presentNPCs.forEach(npc => {
-            const div = document.createElement('div');
+    if (visiblePeople.length) {
+        visiblePeople.forEach(person => {
+            const npc = presentNPCs.find(entry => entry.id === person.id);
+            const div = document.createElement('button');
+            div.type = 'button';
             div.className = 'world-present-npc';
             div.style.padding = '8px'; div.style.background = 'var(--surface2)'; div.style.borderRadius = '6px';
             div.style.marginBottom = '4px';
             div.style.fontSize = '0.85rem';
+            div.style.border = '1px solid var(--border)';
             div.style.borderLeft = '3px solid var(--accent)';
             div.style.cursor = 'pointer';
-            div.title = 'Open dossier';
-            const portrait = activePresentation ? (0, __hordeExtractPorts.worldMediaSource)(world, npc.visuals?.portraitAssetId) : '';
+            div.title = 'Open journal';
+            const portrait = activePresentation ? (0, __hordeExtractPorts.worldMediaSource)(world, npc?.visuals?.portraitAssetId) : '';
             if (activePresentation) {
-                const initials = String(npc.name || '?').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
-                div.innerHTML = `<span class="world-present-npc-avatar" style="${portrait ? `background-image:url('${(0, __hordeExtractPorts.cssUrl)(portrait)}')` : ''}">${portrait ? '' : (0, __hordeExtractPorts.escapeHTML)(initials)}</span><span>${(0, __hordeExtractPorts.escapeHTML)(npc.name)}</span>`;
+                const initials = person.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
+                div.innerHTML = `<span class="world-present-npc-avatar" style="${portrait ? `background-image:url('${(0, __hordeExtractPorts.cssUrl)(portrait)}')` : ''}">${portrait ? '' : (0, __hordeExtractPorts.escapeHTML)(initials)}</span><span>${(0, __hordeExtractPorts.escapeHTML)(person.name)}</span>`;
             } else {
-                div.textContent = npc.name;
+                div.textContent = person.name;
             }
-            div.onclick = () => (0, __hordeExtractPorts.openNpcDossier)(npc.id);
+            div.onclick = () => (0, __hordeExtractPorts.openNpcDossier)(person.id);
             div.onmouseenter = () => { div.style.background = 'var(--surface3)'; };
             div.onmouseleave = () => { div.style.background = 'var(--surface2)'; };
             presList.appendChild(div);
@@ -1049,6 +1135,8 @@ function renderWorldPlayState() {
     // Render World Time (Clock Engine)
     if (!sess.turnCount) sess.turnCount = 1;
     const clockDisplay = document.getElementById('world-clock-display');
+    const smallClock = document.getElementById('world-mobile-clock');
+    if (smallClock) smallClock.hidden = !world.hudConfig?.showClock;
     const periodDisplay = document.getElementById('world-time-period');
     const clockSection = document.getElementById('hud-section-clock');
     if (clockSection) clockSection.style.display = world.hudConfig?.showClock ? 'block' : 'none';
@@ -1059,6 +1147,10 @@ function renderWorldPlayState() {
         const hours12 = hours24 % 12 || 12;
         
         let timeStr = `${hours12}:${mins.toString().padStart(2, '0')} ${ampm}`;
+        if (smallClock) {
+            smallClock.textContent = timeStr;
+            smallClock.dateTime = String(hours24).padStart(2, '0') + ':' + String(mins).padStart(2, '0');
+        }
         if (world.hudConfig?.showDays) {
             timeStr = `${(0, __hordeExtractPorts.getWorldWeekday)(world, days)} • Day ${days} • ` + timeStr;
         }
@@ -1389,21 +1481,14 @@ function renderWorldPlayState() {
     const totalChars = historyChars + worldText.length;
     const estTokens = Math.ceil(totalChars / 3.5);
     
-    // Conflation Fix: Prioritize world.contextSize (Studio Config)
-    let maxTokens = parseInt(world.contextSize) || 8192;
-    if (!world.contextSize && world.maxTokens > 4096) {
-        maxTokens = parseInt(world.maxTokens);
-    }
-    
+    const contextBudget = Number(world.contextSize) || 32768;
     const label = document.getElementById('world-context-label');
     if (label) {
         label.textContent = `~${estTokens.toLocaleString()} tokens`;
         const modelId = world.model || (0, __hordeExtractPorts.state).globalSettings.defaultModel;
-        const physicalLimit = typeof (0, __hordeExtractPorts.openRouterModels) !== 'undefined'
-            ? Number((0, __hordeExtractPorts.openRouterModels).find(model => model.id === modelId)?.context_length) || Infinity
-            : Infinity;
-        const effectiveLimit = Math.min(maxTokens, physicalLimit);
-        label.title = `Approximate saved story/world text. Configured context: ${maxTokens.toLocaleString()} tokens; effective turn limit: ${effectiveLimit.toLocaleString()} tokens. The outgoing request also includes instructions, current scene, tool contract, and output reserve. This is not billed usage.`;
+        const modelWindow = Number((0, __hordeExtractPorts.getTextModelCatalogEntry)?.(modelId)?.context_length);
+        const effectiveLimit = Math.min(contextBudget, modelWindow || Infinity);
+        label.title = `Approximate saved story size. Context budget ${contextBudget.toLocaleString()} tokens. ${modelWindow ? `Model window ${modelWindow.toLocaleString()} tokens` : 'Model window unknown'}. Effective turn limit ${effectiveLimit.toLocaleString()} tokens, including instructions, tools, and the reply allowance.`;
     }
 }
 
@@ -1413,12 +1498,58 @@ async function renderWorldMap() {
 
     const modal = document.getElementById('map-modal');
     const container = document.getElementById('map-container');
+    const routePreview = document.getElementById('world-map-route-preview');
+    if (modal.classList.contains('hidden')) modal._previousFocus = document.activeElement;
     modal.classList.remove('hidden');
+    document.getElementById('close-map-modal').focus();
 
     try {
         const sess = (0, __hordeExtractPorts.getCurrentWorldSession)();
-        (0, __hordeExtractPorts.renderSemanticWorldMap)(container, (0, __hordeExtractPorts.worldForSession)(world, sess), {
-            currentLocationId: sess?.playerLocation || ''
+        const view = (0, __hordeExtractPorts.worldForSession)(world, sess);
+        const resolveExit = (0, __hordeExtractPorts.resolveWorldExitTarget);
+        const known = globalThis.HordeWorldPlayerView.map(view, sess, resolveExit);
+        routePreview.textContent = 'Choose a place to preview travel.';
+        (0, __hordeExtractPorts.renderSemanticWorldMap)(container, known, {
+            currentLocationId: sess?.playerLocation || '',
+            onNodeSelect: node => {
+                routePreview.replaceChildren();
+                if (node.id === sess.playerLocation) {
+                    routePreview.textContent = 'You are here.';
+                    return;
+                }
+                const path = (0, __hordeExtractPorts.findWorldTravelPath)(known, sess.playerLocation, node.id,
+                    { session: sess, explicitOnly: true });
+                if (!path || path.length < 2) {
+                    routePreview.textContent = `No open route to ${node.location.name} through known places. Check the exits for any locked paths.`;
+                    return;
+                }
+                const places = path.map(id => known.locations.find(place => place.id === id));
+                const preview = document.createElement('span');
+                const minutes = (0, __hordeExtractPorts.getWorldPathTravelTime)(known, path, sess);
+                preview.textContent = `${places.map(place => place.name).join(' → ')}${minutes ? ` · ${minutes} min` : ''}`;
+                routePreview.append(preview);
+                const original = view.locations.find(place => place.id === sess.playerLocation);
+                const options = globalThis.HordeWorldPlayerView.allowedExits(view, sess, original, resolveExit);
+                const exit = options.find(option => option.target.id === path[1]
+                    && (0, __hordeExtractPorts.worldExitRequirement)(sess, option.exit, original.id, '', view).ok);
+                if (!exit || document.getElementById('world-play-view').classList.contains('multiplayer-guest-view')) return;
+                const travel = document.createElement('button');
+                travel.type = 'button';
+                travel.className = 'tool-btn';
+                travel.textContent = `Travel to ${places[1].name}`;
+                travel.onclick = async () => {
+                    if ((0, __hordeExtractPorts.getCurrentWorldSession)() !== sess
+                        || sess.playerLocation !== path[0]) return;
+                    travel.disabled = true;
+                    const result = world.actionRules?.unified && globalThis.HordeWorldSceneControls?.execute
+                        ? await globalThis.HordeWorldSceneControls.execute(__hordeExtractPorts, world, sess, {
+                            kind: 'travel', locationId: path[1], source: path[0], exitIndex: exit.index })
+                        : await (0, __hordeExtractPorts.travelThroughWorldExit)(world, sess, exit.exit, exit.index);
+                    if (result?.moved) document.getElementById('close-map-modal').click();
+                    else travel.disabled = false;
+                };
+                routePreview.append(travel);
+            }
         });
     } catch (err) {
         container.replaceChildren();
@@ -1492,20 +1623,27 @@ function openWorldQuestManager(questId = '') {
     if (!world || !sess || !modal) return;
     (0, __hordeExtractPorts.normalizeQuestState)(world, sess);
     const quest = questId ? (0, __hordeExtractPorts.findSessionQuest)(sess, questId) : null;
+    const engineTracked = !!quest?.objectives.some(objective => objective.type === 'interactable_state');
+    const canUpdateManualProgress = !!quest?.objectives.some(objective => objective.type === 'manual');
     document.getElementById('m-quest-id').value = quest?.id || '';
     document.getElementById('m-quest-title').value = quest?.title || '';
     document.getElementById('m-quest-description').value = quest?.description || '';
     document.getElementById('m-quest-giver').value = quest?.giver || '';
     document.getElementById('m-quest-status').value = quest?.status || 'active';
     document.getElementById('m-quest-objective').value = '';
-    document.getElementById('delete-world-quest-btn').style.visibility = quest ? 'visible' : 'hidden';
+    ['m-quest-title', 'm-quest-description', 'm-quest-giver', 'm-quest-status', 'm-quest-objective'].forEach(id => {
+        document.getElementById(id).disabled = engineTracked;
+    });
+    document.getElementById('delete-world-quest-btn').style.visibility = quest && !engineTracked ? 'visible' : 'hidden';
+    document.getElementById('save-world-quest-btn').classList.toggle('hidden', engineTracked && !canUpdateManualProgress);
+    document.getElementById('cancel-world-quest-btn').textContent = engineTracked && !canUpdateManualProgress ? 'Close' : 'Cancel';
     const rewardItemsInput = document.getElementById('m-quest-reward-items');
     const rewardStatsInput = document.getElementById('m-quest-reward-stats');
     rewardItemsInput.value = quest?.rewards?.items?.join(', ') || '';
     rewardStatsInput.value = Object.entries(quest?.rewards?.stats || {})
         .map(([key, value]) => `${key}: ${value}`).join(', ');
-    rewardItemsInput.disabled = !!quest?.rewardsGranted;
-    rewardStatsInput.disabled = !!quest?.rewardsGranted;
+    rewardItemsInput.disabled = engineTracked || !!quest?.rewardsGranted;
+    rewardStatsInput.disabled = engineTracked || !!quest?.rewardsGranted;
 
     const objectives = document.getElementById('m-quest-objectives');
     objectives.innerHTML = '';
@@ -1534,7 +1672,9 @@ function openWorldQuestManager(questId = '') {
             } else {
                 const stateLabel = document.createElement('div');
                 stateLabel.className = 'quest-manager-objective-state';
-                stateLabel.textContent = `${objective.current}/${objective.required} · ${objective.type} · automatic`;
+                stateLabel.textContent = objective.type === 'interactable_state'
+                    ? `${objective.current}/${objective.required} · Tracked from the object’s state`
+                    : `${objective.current}/${objective.required} · ${objective.type} · automatic`;
                 row.appendChild(stateLabel);
             }
             objectives.appendChild(row);
@@ -1545,9 +1685,10 @@ function openWorldQuestManager(questId = '') {
         ? `${rewardSummary}${quest.rewardReceipt ? `\n${quest.rewardsGranted ? 'Granted' : 'Pending'}: ${quest.rewardReceipt}` : ''}`
         : 'No material reward declared.';
     modal.classList.remove('hidden');
-    document.getElementById('m-quest-title').focus();
+    document.getElementById(engineTracked ? 'cancel-world-quest-btn' : 'm-quest-title').focus();
 }
-return { setupWorldPlayLogic, renderWorldPlayState, renderWorldMap, worldPlayReadProjection, playWorldLocationBgm, openWorldQuestManager };
+return { setupWorldPlayLogic, submitSceneAction: () => globalThis.HordeWorldSceneControls.submit(__hordeExtractPorts),
+    executeSceneAction: (world, session, action) => globalThis.HordeWorldSceneControls.execute(__hordeExtractPorts, world, session, action), renderWorldPlayState, renderWorldMap, worldPlayReadProjection, playWorldLocationBgm, openWorldQuestManager };
 }
 __hordeExtractRoot.HordeWorldPlayUi = { create };
 })(globalThis);

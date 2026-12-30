@@ -227,9 +227,6 @@ function renderCompanionModelConfiguration(companion) {
     const maximumVisible = model?.maxOutput
         ? Math.max(128, Number(model.maxOutput) - Math.min(receiptReserve, Math.floor(Number(model.maxOutput) * 0.65)))
         : 32768;
-    if (companion.maxTokens > maximumVisible) {
-        companion.maxTokens = maximumVisible;
-    }
     let visibleCount = 0;
     Object.entries((0, __hordeExtractPorts_____________.COMPANION_PARAMETER_FIELDS)).forEach(([apiName, [inputId, field]]) => {
         const input = document.getElementById(inputId);
@@ -251,20 +248,15 @@ function renderCompanionModelConfiguration(companion) {
     document.getElementById('cs-reasoning-effort-row')?.classList.toggle('hidden', !companion.reasoning);
 
     const context = document.getElementById('cs-model-context-size');
-    if (context) {
-        const physicalLimit = model?.contextLength || Math.max(131072, companion.contextSize);
-        context.max = String(Math.max(2048, physicalLimit));
-        // Keep 1k increments even on huge-context models. Coarse dynamic steps
-        // made an authored 8k window snap down to the 2k minimum.
-        context.step = '1024';
-        context.value = String(Math.min(companion.contextSize, physicalLimit));
-    }
-    (0, __hordeExtractPorts_____________.updateCompanionContextControl)(companion);
+    if (context) globalThis.HordeContextControls.setContextBudget(context, companion.contextSize || 8192,
+        model?.contextLength, 131072);
+    (0, __hordeExtractPorts_____________.updateCompanionContextControl)(companion, false);
 
     const maxTokens = document.getElementById('cs-model-max-tokens');
     if (maxTokens) {
-        maxTokens.max = String(maximumVisible);
+        maxTokens.max = String(Math.max(maximumVisible, Number(companion.maxTokens) || 0));
         maxTokens.value = String(companion.maxTokens);
+        maxTokens.title = model?.maxOutput ? `Model output window ${Number(model.maxOutput).toLocaleString()} tokens, including private engine output.` : 'Model output window unknown.';
     }
     const summary = document.getElementById('cs-param-support-summary');
     if (summary) {
@@ -276,19 +268,23 @@ function renderCompanionModelConfiguration(companion) {
     }
 }
 
-function updateCompanionContextControl(companion) {
+function updateCompanionContextControl(companion, savePreference = true) {
     const input = document.getElementById('cs-model-context-size');
     const value = document.getElementById('cs-model-context-size-value');
     const note = document.getElementById('cs-model-context-note');
     if (!input) return;
     const contextSize = livingClamp(parseInt(input.value) || 8192, 2048, parseInt(input.max) || 2000000);
-    companion.contextSize = contextSize;
+    if (savePreference) companion.contextSize = contextSize;
     if (value) value.textContent = contextSize.toLocaleString();
-    if (note) note.textContent = contextSize < 8192
+    const physicalLimit = Number(input.dataset.modelContextLimit);
+    const capacity = physicalLimit ? ` Model window ${physicalLimit.toLocaleString()} tokens${contextSize > physicalLimit ? ' caps requests at that size' : ''}.`
+        : ' Model window unknown.';
+    const advice = contextSize < 8192
         ? 'Short window — older conversation falls out sooner.'
         : contextSize < 32768
             ? 'Balanced for long-running personal conversations.'
             : 'Large window — more history, latency, and input-token cost.';
+    if (note) note.textContent = advice + capacity;
 }
 
 function applyCompanionModelPreset(companion, presetId) {
@@ -489,9 +485,6 @@ function renderCompanionTextModelResults(companion) {
                 liveCompanion.model = selectedModel?.id || button.dataset.companionTextModel || '';
                 liveCompanion.supportedParams = selectedModel?.supportedParams || [];
                 liveCompanion.inputModalities = selectedModel?.inputModalities || ['text'];
-                if (selectedModel?.contextLength) {
-                    liveCompanion.contextSize = Math.min(liveCompanion.contextSize, selectedModel.contextLength);
-                }
                 const custom = document.getElementById('cs-text-model-custom');
                 if (custom) custom.value = '';
                 (0, __hordeExtractPorts_____________.renderCompanionTextModelResults)(liveCompanion);
@@ -522,6 +515,7 @@ async function populateCompanionTextModelPicker(companion, force = false) {
     catch (error) { console.warn('Could not load Virtual Human text models:', error); }
     if ((0, __hordeExtractPorts_____________.state).editingCompanionId !== companion.id || (0, __hordeExtractPorts_____________.companionTextProviderId)(companion) !== textProvider) return;
     __hordeExtractPorts_____________.companionTextModelCatalog = ranked;
+    __hordeExtractPorts_____________.companionTextModelCatalogProvider = textProvider;
 
     let chosen = String(companion.model || '').trim();
     if (!chosen && companion.textProvider !== 'provider' && ranked[0]) {
@@ -729,7 +723,7 @@ function updateCompanionImageSourceUI(companion) {
         google.innerHTML='<label>Google image model<input class="form-input" data-model placeholder="gemini-2.5-flash-image"></label><label>Google AI Studio API key<input class="form-input" data-key type="password" autocomplete="off" placeholder="Blank keeps the saved key"></label><button type="button" class="tool-btn">Save Google image connection</button><p role="status"></p>';
         const model=google.querySelector('[data-model]'),key=google.querySelector('[data-key]'),button=google.querySelector('button'),status=google.querySelector('[role=status]');
         model.value=companion.imageModel||'gemini-2.5-flash-image';model.oninput=()=>{companion.imageModel=model.value.trim();};
-        button.onclick=async()=>{button.disabled=true;status.textContent='Saving…';try{const timeline=(0, __hordeExtractPorts_____________.getActiveCompanionTimeline)(companion.id),call=(path,options)=>timeline?.vh2&&typeof vh2Request==='function'?vh2Request(timeline,path,options):(0, __hordeExtractPorts_____________.mcpBridgeRequest)(path,options);const saved=await call('/vh2/image-provider?scope='+encodeURIComponent('horde:'+companion.id));await call('/vh2/image-provider',{method:'POST',body:{scope:'horde:'+companion.id,provider:'gemini',model:model.value.trim(),apiKey:key.value,enabled:saved.provider==='gemini'&&saved.enabled===true,dailyLimit:saved.dailyLimit||4,maxReferences:/gemini-2\.5/.test(model.value)?3:14}});companion.imageModel=model.value.trim();key.value='';await (0, __hordeExtractPorts_____________.saveState)();status.textContent=timeline?.vh2?.hostId?'Google image connection saved on the private host.':'Google image connection saved.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
+        button.onclick=async()=>{button.disabled=true;status.textContent='Saving…';try{const timeline=(0, __hordeExtractPorts_____________.getActiveCompanionTimeline)(companion.id),call=(path,options)=>timeline?.vh2&&typeof vh2Request==='function'?vh2Request(timeline,path,options):(0, __hordeExtractPorts_____________.mcpBridgeRequest)(path,options);const saved=await call('/vh2/image-provider?scope='+encodeURIComponent('horde:'+companion.id));await call('/vh2/image-provider',{method:'POST',body:{scope:'horde:'+companion.id,provider:'gemini',model:model.value.trim(),apiKey:key.value,enabled:saved.provider==='gemini'&&saved.enabled===true,dailyLimit:saved.dailyLimit??100,explicitDailyLimit:saved.explicitDailyLimit??100,maxReferences:/gemini-2\.5/.test(model.value)?3:14}});companion.imageModel=model.value.trim();key.value='';await (0, __hordeExtractPorts_____________.saveState)();status.textContent=timeline?.vh2?.hostId?'Google image connection saved on the private host.':'Google image connection saved.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
     }
     mcpControls?.classList.toggle('hidden', !isMcp);
     const textProvider = (0, __hordeExtractPorts_____________.providerDisplayName)((0, __hordeExtractPorts_____________.companionTextProviderId)(companion));

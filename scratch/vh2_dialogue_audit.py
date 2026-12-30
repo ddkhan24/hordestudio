@@ -208,9 +208,8 @@ class Dialogue(unittest.TestCase):
         self.assertEqual(classify('Photos are nice.'),'ambiguous')
         self.assertEqual(classify('Can I see another angle?',True),'explicit')
         request=('Sammie, send me a natural, photorealistic picture of yourself sitting on the edge '
-                 'of your bed, topless, with your chest completely bare. No shirt, no bra, no clothing '
-                 'covering your upper body. Frame the photo from your head to your waist, with soft '
-                 'natural bedroom lighting.')
+                 'of your bed wearing the red jumper. No hat, no scarf, and no coat. '
+                 'Frame the photo from your head to your waist, with soft natural bedroom lighting.')
         self.assertEqual(classify(request),'explicit')
 
     def test_photo_allowances_default_to_100_and_explicit_budget_is_separate(self):
@@ -252,19 +251,22 @@ class Dialogue(unittest.TestCase):
         self.assertNotIn('arm length',frozen['request']['prompt'])
 
     def test_quota_exhaustion_keeps_explicit_chat_reply_and_resets_at_midnight(self):
-        self.enable_dialogue_photos();self.cmd('receive_message',text='Send me a selfie.');self.cmd('advance',steps=1);self.queue();job=self.s.dialogue.claim()
+        self.enable_dialogue_photos();self.cmd('receive_message',text='Send me a selfie.');self.cmd('advance',steps=1)
         with self.s.connect() as db:
-            db.execute('BEGIN IMMEDIATE');revision,state=self.s.read(db,self.w);before=json.loads(encode(state));photo=state.setdefault('photos',[])
+            db.execute('BEGIN IMMEDIATE')
             # Reserve the configured allowance using already-attempted isolated jobs.
             cfg=json.loads(vh2_workers.current(db,'horde:alex')['config']);day=self.now//86400000*86400000
             for i in range(cfg['explicitDailyLimit']):
                 db.execute('INSERT INTO vh2_provider_jobs VALUES (?,?,?,?,?,?,?,?,?,?)',(f'quota:{i}',self.w,'image','failed',encode({'scope':'horde:alex','explicitRequest':True,'automatic':False}),None,'mock failure',day+i,None,day+i))
-            self.s.commit_event(db,self.w,revision,before,state,'TEST_QUOTA_EXHAUSTED')
-        # Rebuild the snapshot after the isolated quota reservations.
-        self.s.dialogue.finish(job['id'],job['token'],'{"reply":"I can’t send one right now, but we can keep talking."}')
+        self.queue();job=self.s.dialogue.claim()
+        self.assertFalse(job['snapshot']['context']['mediaActions']['photo']['explicitAvailable'])
+        self.assertTrue(self.s.dialogue.finish(job['id'],job['token'],'{"reply":"I can’t send one right now, but we can keep talking."}'))
         self.assertTrue(any(m.get('role')=='assistant' and 'keep talking' in m.get('text','') for m in self.state()['communication']['messages']))
         with self.s.connect() as db:
-            cfg=json.loads(vh2_workers.current(db,'horde:alex')['config']);self.now=(self.now//86400000+1)*86400000
+            cfg=json.loads(vh2_workers.current(db,'horde:alex')['config'])
+            self.assertEqual(vh2_workers.explicit_budget(db,'horde:alex',cfg,self.now)['remaining'],0)
+            self.assertEqual(vh2_workers.autonomous_budget(db,'horde:alex',cfg,self.now)['remaining'],cfg['dailyLimit'])
+            self.now=(self.now//86400000+1)*86400000
             self.assertEqual(vh2_workers.explicit_budget(db,'horde:alex',cfg,self.now)['remaining'],cfg['explicitDailyLimit'])
 
     def test_five_and_ten_repeated_explicit_requests_stay_queueable(self):
@@ -275,7 +277,7 @@ class Dialogue(unittest.TestCase):
                 self.assertTrue(job['snapshot']['context']['mediaActions']['photo']['explicitAvailable'])
                 self.assertTrue(self.s.dialogue.finish(job['id'],job['token'],json.dumps({'reply':'Sure.'})))
                 with self.s.connect() as db:
-                    row=db.execute("SELECT snapshot FROM vh2_provider_jobs WHERE kind='image' AND json_extract(snapshot,'$.explicitRequest')=1 ORDER BY created_at DESC LIMIT 1").fetchone()
+                    row=db.execute("SELECT snapshot FROM vh2_provider_jobs WHERE kind='image' AND status='queued' AND json_extract(snapshot,'$.explicitRequest')=1 ORDER BY created_at DESC,rowid DESC LIMIT 1").fetchone()
                     if row:
                         sid=json.loads(row['snapshot'])['photoId'];db.execute("UPDATE vh2_provider_jobs SET status='failed',error='fixture result' WHERE id=?",('image:'+sid,))
                 # Close terminal test captures so the next chat request can proceed.

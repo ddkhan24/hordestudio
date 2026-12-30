@@ -104,6 +104,7 @@ function getWorldEditorController() {
         get updatePresetCompatibilityHint() { return updatePresetCompatibilityHint; },
         get updateReasoningVisibility() { return updateReasoningVisibility; },
         get updateWorldTokenCount() { return updateWorldTokenCount; },
+        get upgradeWorldSchemaData() { return upgradeWorldSchemaData; },
         get validatePresetData() { return validatePresetData; },
         get validateWorldData() { return validateWorldData; },
         get validateWorldStartingQuestDrafts() { return validateWorldStartingQuestDrafts; },

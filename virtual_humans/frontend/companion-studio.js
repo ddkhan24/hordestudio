@@ -219,6 +219,7 @@ function renderActiveCompanionStudioTab(tabName, companion) {
         void (0, __hordeExtractPorts____________.populateCompanionTextModelPicker)(companion);
     }
     if (tabName === 'cs-voice') {
+        void loadCompanionVh2PhotoSettings(companion);
         (0, __hordeExtractPorts____________.updateCompanionImageSourceUI)(companion);
         if (!['higgsfield', 'magnific', 'comfyui', 'gemini'].includes(companion.imageSource)) void (0, __hordeExtractPorts____________.populateCompanionImageModelPicker)(companion);
         else void (0, __hordeExtractPorts____________.populateCompanionMcpTools)(companion);

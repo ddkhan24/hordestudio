@@ -1,6 +1,35 @@
 /* Existing implementation relocated; live application ports. */
 (function (__hordeExtractRoot___) {
 function create(__hordeExtractPorts___) {
+const drafts = new WeakMap();
+let draftSession;
+
+function swapChatDraft(session) {
+    if (session === draftSession) return;
+    const input = document.getElementById('user-input');
+    if (draftSession) {
+        drafts.set(draftSession, input.value);
+        input.value = (session && drafts.get(session)) || '';
+    }
+    draftSession = session;
+    input.dispatchEvent(new Event('input'));
+}
+
+function fillChatDraft(session, draft, previous) {
+    if (!session) return false;
+    if (__hordeExtractPorts___.state.view !== 'chat'
+        || __hordeExtractPorts___.getCurrentSession() !== session || draftSession !== session) {
+        if ((drafts.get(session) || '') !== previous) return false;
+        drafts.set(session, draft);
+        return true;
+    }
+    const input = document.getElementById('user-input');
+    if (input.value !== previous) return false;
+    input.value = draft;
+    input.dispatchEvent(new Event('input'));
+    return true;
+}
+
 function setupChatLogic() {
     (0, __hordeExtractPorts___.setupChatCapabilityControls)();
     const sendBtn = document.getElementById('send-btn');
@@ -41,7 +70,7 @@ function setupChatLogic() {
         const stash = userInput.value;
         userInput.value = '';
         await (0, __hordeExtractPorts___.handleChat)(false, contCharId);
-        if (stash && !userInput.value) userInput.value = stash;
+        if (stash) fillChatDraft(session, stash, '');
     };
 
     // ✍️ Impersonate: AI drafts the USER's next message into the input box.
@@ -56,25 +85,29 @@ function setupChatLogic() {
     };
 
     document.getElementById('clear-history-btn').onclick = () => {
-        (0, __hordeExtractPorts___.showConfirmModal)('Clear History', 'Are you sure you want to clear the chat history for this session?', async () => {
+        const state = __hordeExtractPorts___.state;
+        const ownerId = state.activeRoomId || state.activeCharId;
+        const session = __hordeExtractPorts___.getCurrentSession();
+        if (!session) return;
+        (0, __hordeExtractPorts___.showConfirmModal)('Delete Chat', 'Delete this chat, its messages and the memories it contributed?', async () => {
             if ((0, __hordeExtractPorts___.chatTurnInProgress) || (0, __hordeExtractPorts___.generationController)) return (0, __hordeExtractPorts___.showToast)('Wait for the current reply or stop it before changing chat history.', 'info');
-            const sessionId = (0, __hordeExtractPorts___.state).activeRoomId || (0, __hordeExtractPorts___.state).activeCharId;
-            const currentSessId = (0, __hordeExtractPorts___.state).activeSessionId[sessionId];
-            const removedSession = (0, __hordeExtractPorts___.state).chats[sessionId].find(session => session.id === currentSessId);
-            for (const message of removedSession?.messages || []) await (0, __hordeExtractPorts___.deleteChatMessageAssets)(message);
-
-            // Delete the current session
-            (0, __hordeExtractPorts___.state).chats[sessionId] = (0, __hordeExtractPorts___.state).chats[sessionId].filter(s => s.id !== currentSessId);
-
-            // Re-create a fresh session (this handles intro automatically)
-            if ((0, __hordeExtractPorts___.state).chats[sessionId].length === 0) {
-                await (0, __hordeExtractPorts___.createNewSession)('fresh');
-            } else {
-                (0, __hordeExtractPorts___.state).activeSessionId[sessionId] = (0, __hordeExtractPorts___.state).chats[sessionId][0].id;
-                await (0, __hordeExtractPorts___.saveState)();
-                (0, __hordeExtractPorts___.renderChat)();
+            if (!await __hordeExtractPorts___.deleteChatSession(ownerId, session)) return;
+            const retainedAssets = new Set();
+            for (const sessions of Object.values(state.chats)) {
+                if (!Array.isArray(sessions)) continue;
+                for (const chat of sessions) {
+                    for (const message of chat?.messages || []) {
+                        for (const attachment of message?.attachments || []) {
+                            if (attachment?.id) retainedAssets.add(attachment.id);
+                        }
+                    }
+                }
             }
-            (0, __hordeExtractPorts___.showToast)('History Cleared', 'info');
+            for (const message of session.messages || []) {
+                const attachments = (message?.attachments || []).filter(attachment => !retainedAssets.has(attachment?.id));
+                if (attachments.length) await __hordeExtractPorts___.deleteChatMessageAssets({ attachments });
+            }
+            __hordeExtractPorts___.showToast('Chat deleted', 'info');
         });
     };
 
@@ -98,8 +131,10 @@ function setupChatLogic() {
     document.getElementById('session-select').onchange = async (e) => {
         const id = (0, __hordeExtractPorts___.state).activeRoomId || (0, __hordeExtractPorts___.state).activeCharId;
         (0, __hordeExtractPorts___.state).activeSessionId[id] = e.target.value;
-        await (0, __hordeExtractPorts___.saveState)();
-        (0, __hordeExtractPorts___.renderChat)();
+        const modeSelect = document.getElementById('new-session-continuity-mode');
+        if (modeSelect) modeSelect.value = 'fresh';
+        __hordeExtractPorts___.renderChat();
+        await __hordeExtractPorts___.saveState();
     };
 
     const toggleBtn = document.getElementById('toggle-headers-btn');
@@ -180,6 +215,7 @@ function renderChat() {
     msgContainer.innerHTML = '';
     
     const session = (0, __hordeExtractPorts___.getCurrentSession)();
+    swapChatDraft(session);
     const messages = session ? session.messages : [];
     (0, __hordeExtractPorts___.renderChatHud)((0, __hordeExtractPorts___.state).activeRoomId ? null : (0, __hordeExtractPorts___.state).characters.find(c => c.id === (0, __hordeExtractPorts___.state).activeCharId), session);
     
@@ -189,7 +225,8 @@ function renderChat() {
     ((0, __hordeExtractPorts___.state).chats[sessionId] || []).forEach(s => {
         const opt = document.createElement('option');
         opt.value = s.id;
-        opt.textContent = s.name;
+        const persona = __hordeExtractPorts___.state.personas.length > 1 ? __hordeExtractPorts___.chatPersona(s) : null;
+        opt.textContent = persona ? s.name + ' · as ' + persona.name : s.name;
         opt.selected = s.id === (session ? session.id : null);
         sessSelect.appendChild(opt);
     });
@@ -265,7 +302,7 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
     let avatarUrl = '';
     let avatarName = role === 'user' ? 'You' : 'AI';
     if (role === 'user') {
-        const persona = (0, __hordeExtractPorts___.state).personas.find(p => p.id === (0, __hordeExtractPorts___.state).activePersonaId);
+        const persona = __hordeExtractPorts___.chatPersona();
         if (persona?.name) avatarName = persona.name;
         if (persona && persona.avatar) avatarUrl = persona.avatar;
     } else {
@@ -449,7 +486,7 @@ function updateContextMeter() {
         else meter.style.background = '#00CC66';
     }
 }
-return { setupChatLogic, renderChat, hydrateChatMessageMedia, renderChatCitationLinks, appendMessageUI, updateContextMeter };
+return { setupChatLogic, renderChat, hydrateChatMessageMedia, renderChatCitationLinks, appendMessageUI, updateContextMeter, fillChatDraft };
 }
 (function (root, api) {
     root.HordeChatThreadUi = api;

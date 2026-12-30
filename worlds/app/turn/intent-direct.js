@@ -219,11 +219,12 @@ function worldDraggedCompanionIntent(userInput) {
     if (direct) return { index: direct.index, person: direct[1].trim(), target: direct[2].trim() };
     const german = /(?:^|[.!?]\s+)(?:(?:und\s+)?dann\s+)?(?:ich|wir|du|ihr)\s+(?:zieh\w*|schieb\w*|trag\w*|schlepp\w*|zerr\w*|führ\w*)\s+([^,.;!?]{1,80}?)\s+(?:mit\s+(?:mir|dir|uns|euch)\s+)?(?:in|ins|durch|nach|zum|zur)\s+([^,.;!?]+)/iu.exec(actionText);
     if (german) return { index: german.index, person: german[1].trim(), target: german[2].trim() };
-    // "You take Linda to the Round Room" commits the same accompanied trip.
-    // An article-led object such as "the key" belongs to carrying, not escort.
-    const taking = /(?:^|[.!?]\s+)(?:i|we|you|youyou)\s+(?:take|took|bring|brought)\s+([^,.;!?]{1,80}?)\s+(?:to|into|through)\s+([^,.;!?]+)/i.exec(actionText);
-    if (!taking || /^(?:the|a|an|my|our|your|this|that)\s+/i.test(taking[1])) return null;
-    return { index: taking.index, person: taking[1].trim(), target: taking[2].trim() };
+    // Only physical attempts need a resistance outcome. Plain "take Linda
+    // to the cellar" is accompanied travel, like "go with Linda".
+    const forced = /(?:^|[.!?]\s+)(?:i|we|you)\s+(?:take|took|bring|brought)\s+([^,.;!?]{1,80}?)\s+(?:to|into|through)\s+([^,.;!?]+)/i.exec(actionText);
+    if (forced && /\b(?:by the (?:arm|wrist|shoulder)|against (?:her|his|their) will|forcibly|by force|resisting|struggling)\b/i.test(forced[0]))
+        return { index: forced.index, person: forced[1].trim(), target: forced[2].trim() };
+    return null;
 }
 
 function worldPhysicalTransportCandidates(world, sess, userInput) {
@@ -259,7 +260,11 @@ function worldPlayerWithCompanionIntent(userInput) {
         const target = String(targetFirst ? match[1] : match[2]).trim();
         if (person && target) return { index: match.index, person, target };
     }
-    return null;
+    // "You take Linda to the Round Room" commits the same accompanied trip.
+    // An article-led object such as "the key" belongs to carrying, not escort.
+    const taking = /(?:^|[.!?]\s+)(?:i|we|you|youyou)\s+(?:take|took|bring|brought)\s+([^,.;!?]{1,80}?)\s+(?:to|into|through)\s+([^,.;!?]+)/i.exec(actionText);
+    if (!taking || /^(?:the|a|an|my|our|your|this|that)\s+/i.test(taking[1])) return null;
+    return { index: taking.index, person: taking[1].replace(/\s+with\s+(?:me|us|you)$/i, '').trim(), target: taking[2].trim() };
 }
 
 function requestedWorldTravelCompanionIds(world, sess, userInput) {
@@ -380,6 +385,9 @@ function applyPlayerKeyDoorOpening(world, sess, userInput, keyPhrase = userInput
     if (namedKey && requiredKey && (0, __hordeExtractPorts_.questTextKey)(namedKey) !== (0, __hordeExtractPorts_.questTextKey)(requiredKey))
         return { matched: true, committed: false, reason: 'wrong_key',
             targetName: to.name, requiredItem: requiredKey, providedItem: namedKey };
+    const blockedRoute = (0, __hordeExtractPorts_.worldLocationTravelBlock)(sess, to.id);
+    if (blockedRoute) return { matched: true, committed: false, reason: 'sealed_route',
+        targetName: to.name, detail: blockedRoute.label };
     const requirement = (0, __hordeExtractPorts_.worldExitRequirement)(sess, exit, from.id, '', view);
     if (!requirement.ok && !requirement.canUnlock) return { matched: true, committed: false,
         reason: requirement.reason, targetName: to.name, requiredItem: requirement.requiredItem,

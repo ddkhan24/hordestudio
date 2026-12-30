@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compile the reviewed manuscript and real screenshots into offline runtime assets."""
-import importlib.util, json, re
+import importlib.util, json, re, shutil
 from pathlib import Path
 from PIL import Image
 root=Path(__file__).resolve().parent.parent
@@ -34,10 +34,61 @@ pip['terms']+=['Pip provider','Pip model','DeepSeek','Assistant settings']
 pages.append(dict(id='nanogpt-model-troubleshooting',ch='Maintenance and troubleshooting',title='NanoGPT model discovery and exact IDs',body='''NanoGPT’s authenticated catalog follows the account’s model visibility and subscription settings. If you only see one family, inspect NanoGPT Settings > Models and the “Also show paid models” preference, then refresh Horde’s catalog. Showing paid models can make additional models available for selection and does not make their use free.
 Horde requests the detailed text catalog so capabilities and pricing are available. Search by family, provider or exact ID. A model missing from the catalog is not automatically invalid: type its exact ID, save, and test one small request. Use the NanoGPT model ID, which may differ from the OpenRouter ID for the same model.
 A provider response such as “model not found” means the service rejected that ID or route. Verify it in NanoGPT’s own model browser and confirm account access. A successful catalog request does not validate a key or prove generation access. For authentication errors, reconnect the NanoGPT key in Settings > Connections. Never paste your key into Pip.''',terms=['NanoGPT','No models found','Model not found','Model visibility','Custom model ID'],shot=None,table=None,example=None,diagram=None))
+# Compile the current play instructions from the same tested steps used in
+# the source guide. Keep existing topic IDs so bookmarks stay valid.
+def world_section(filename, heading, end=None):
+    markdown=(root/'docs/user'/filename).read_text()
+    body=markdown.split(heading+'\n',1)[1]
+    if end:
+        body=body.split(end,1)[0]
+    body=re.sub(r'^#+ .*?$|^!\[.*?$|^\|.*?$', '', body, flags=re.M)
+    body=re.sub(r'\[([^\]]+)\]\([^)]+\)',r'\1',body)
+    return body.replace('**','').replace('`','').strip()
+
+gameplay='09-world-gameplay.md'
+topics={p['id']:p for p in pages}
+def replace_line(topic, prefix, line):
+    current=topics[topic]
+    current['body']='\n'.join(line if row.startswith(prefix) else row for row in current['body'].splitlines())
+
+replace_line('understand-a-world-template-and-campaign','The included worlds',
+    'Explore Vaelora, Bellwether, The Shattered Crown of Aldenmere or Policy Panic. For a shorter introduction, try Cedar Station for room controls or Linnet Reach for a district mystery.')
+replace_line('basics-narrator-rules-and-opening','Save the World before entering.',
+    'Use Playtest draft to try your unsaved opening on a temporary timeline. Exit returns to the editor and discards test progress. Save the World and use Enter World to begin a lasting campaign.')
+replace_line('map-ledger-memory-and-state-inspection','Map shows',
+    'The play map reveals visited places and nearby exits. The journal and People tab reflect introductions and observations from this timeline. Director and Debug can reveal secrets.')
+topics['people-knowledge-and-npc-schedules']['body'] += '\n' + world_section(
+    '07-world-editor.md','## People, knowledge and NPC schedules','World Studio > People')
+where=pages.index(topics['play-movement-actions-and-the-status-panel'])+1
+
+def play_topic(topic_id, title, terms, body, shot=None, example=None):
+    page=dict(id=topic_id,ch='Worlds',title=title,terms=terms,body=body,shot=shot,
+              diagram=None,table=None,example=example)
+    if shot:
+        shutil.copyfile(root/'docs/user/screens'/(shot+'.png'),asset/(shot+'.png'))
+        page['image']='assets/manual/'+shot+'.png'
+    return page
+
+pages[where:where]=[
+    play_topic('cedar-station-room-actions','Cedar Station and room actions',
+        ['Cedar Station','Room actions','Studio Key','Blue Mug','Look around','Wait','Resolve exact commands locally','Playtest draft'],
+        world_section(gameplay,'## Take a turn','| Moving through the Lobby'),
+        'world-cedar-mobile',
+        'go to Lobby\nopen Cabinet\ntake Studio Key\ntake Blue Mug\nput Blue Mug on Worktable\nwalk up the stairs\nlock the door'),
+    play_topic('linnet-reach','Linnet Reach and the night dispatch',
+        ['Linnet Reach','Flood Ledger','Witness Slip','Registry Key','Dispatch Press','High water','Protected review','Public hearing'],
+        world_section('world-linnet-reach.md','[← World gameplay and simulation](09-world-gameplay.md)'),
+        'world-linnet-reach'),
+    play_topic('world-practice-bouts','Practice bouts and initiative',
+        ['Sparring','Practice bouts','Action points','Initiative','Guard','Withdraw','Linnet Reach'],
+        world_section(gameplay,'### Practice bouts','![The authored Aldenmere'),
+        None,
+        'wait five minutes\nspar with a ferryman checking a wet rope\nGuard\nEnd turn')
+]
 for page in pages:
     page['body']=page['body'].replace('v18.3.5', 'v18.3.6')
 used={Path(p['image']).name for p in pages if p.get('image')}
 for stale in asset.glob('*.webp'):
     if stale.name not in used: stale.unlink()
 (root/'horde-handbook.js').write_text('// Generated by scripts/build-html-handbook.py; no runtime Python dependency.\nwindow.HordeHandbook = Object.freeze('+json.dumps(dict(version='18.3.6',pages=pages),ensure_ascii=False)+');\n')
-print(f'Built {len(pages)} topics and {len(list(asset.glob("*.webp")))} screenshots.')
+print(f'Built {len(pages)} topics and {len(used)} screenshots.')

@@ -2,10 +2,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
-const { buildContext } = require('./app_source.js');
+const { buildContext, functionSource } = require('./app_source.js');
 
 const ctx = buildContext(vm, ['classifyWorldArrivalPacing']);
 const world = {};
@@ -45,7 +43,7 @@ assert.equal(pacing({ ...session(), scheduledEvents: [{ status: 'scheduled', due
 assert.equal(pacing({ ...session(), scheduledEvents: [{ status: 'scheduled', dueTurn: 5 }] }), 'eventful');
 assert.equal(pacing({ ...session(), scheduledEvents: [{ status: 'scheduled', dueMinute: 561, dueTurn: 6 }] }), 'familiar');
 
-const appSource = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const appSource = functionSource('executeWorldTurn');
 assert.match(appSource, /const hadEngineEvents = \(sess\.engineEvents \|\| \[\]\)\.length > 0;[\s\S]*?sess\.engineEvents = \[\];/,
     'capture queued events before draining them');
 assert.match(appSource, /classifyWorldArrivalPacing\(world, sess, loc, turnSnapshot, presentNPCs, currentTotalMinutes, hadEngineEvents\)/,

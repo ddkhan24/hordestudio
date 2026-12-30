@@ -29,6 +29,7 @@ def main():
     # The offline suites spawn new processes; pass through the same runtime
     # selected from this checkout's .env rather than relying on their PATH.
     os.environ['HORDE_NODE_EXECUTABLE'] = node
+    os.environ['HORDE_TEST_ARTIFACT_DIR'] = str(args.output.resolve())
     commands=[('runtime_discovery',[sys.executable,'scratch/test_runtime_audit.py']),('engine',[node,'scripts/check-engine.js'])]
     commands.append(('multiweek',[node,'scratch/vh2_multiweek_acceptance.js',str(args.output/'multiweek-results.json')]))
     commands.append(('network_multiweek',[node,'scratch/vh2_network_multiweek_audit.js',str(args.output/'network-multiweek-results.json')]))
