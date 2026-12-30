@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Extract a portable ZIP and verify its layout, references, and launch routing."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -45,7 +46,11 @@ def main():
             'Start Horde Studio.bat', 'start-horde-studio.sh'}
         for name in ('horde-handbook.js', 'horde-manual.js', 'pip-assistant.js', 'pip-knowledge.js', 'horde-support.css'):
             assert (app / name).is_file(), f'Missing support resource: {name}'
-        for folder in ('worlds/tests', 'worlds/media', 'scratch'):
+        brain = app / 'infrastructure/labs/tinybrain'
+        digest = hashlib.sha256((brain/'model.bin').read_bytes()).hexdigest()
+        assert digest in (brain/'worker.js').read_text(), 'Mismatched TinyBrain checkpoint'
+        assert (brain/'LICENSE.txt').is_file() and (brain/'engine.js').is_file(), 'Missing TinyBrain assets'
+        for folder in ('worlds/tests', 'worlds/media', 'scratch', 'scripts/tinybrain'):
             assert not (app / folder).exists(), f'Non-runtime directory in portable package: {folder}'
         assert not any(app.rglob('*.liv_world')), 'The package contains a saved timeline'
         manual = app / 'docs/user'
@@ -110,6 +115,10 @@ opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 try:
     for path, expected in [('/', b'<!DOCTYPE html>'), ('/app.js', b''),
                            ('/large-archive.js', b'HordeLargeArchive'),
+                           ('/worlds/action-binding.js', b'HordeWorldActionBinding'),
+                           ('/infrastructure/labs/tinybrain/service.js', b'HordeTinyBrain3'),
+                           ('/infrastructure/labs/tinybrain/worker.js', b'TinyBrainEngine'),
+                           ('/infrastructure/labs/tinybrain/engine.js', b'TinyBrainEngine'),
                            ('/worlds/model-client.js', b'HordeWorldModelClient'),
                            ('/worlds/scene-draft.js', b'HordeWorldSceneDraft'),
                            ('/worlds/bundled/writing.js', b'HordeBundledWriting'),

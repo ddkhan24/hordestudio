@@ -8701,7 +8701,7 @@ button.vh-status:hover { color: var(--text-2); border-color: var(--border2); }
 .labs-section-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
 .labs-section-title h3 { margin: 0 0 4px; font-size: 1.05rem; }
 .labs-tier-badge { padding: 6px 10px; border-radius: 99px; background: rgba(85,230,189,.08); border: 1px solid rgba(85,230,189,.22); color: #55e6bd; font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
-.labs-runtime-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.labs-runtime-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .labs-policy-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .labs-runtime-card { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; padding: 16px; border-radius: 14px; border: 1px solid rgba(85,230,189,.28); background: rgba(85,230,189,.045); cursor: pointer; }
 .labs-runtime-card input { grid-row: 1 / 3; accent-color: #55e6bd; }
@@ -9886,3 +9886,10 @@ label[data-help] > span:first-child::after,
     #world-room-objects { scroll-margin-top: 54px; }
     #world-room-objects .tool-btn { min-height: 38px; }
 }
+
+#world-brain-review[hidden] { display: none; }
+#world-brain-review { flex-wrap: wrap; margin-bottom: 6px; }
+#world-brain-review button:first-child { color: var(--accent); white-space: normal; overflow-wrap: anywhere; }
+.tb3-scopes, .tb3-log-head { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+.tb3-log-head { justify-content:space-between; }
+#tb3-log { max-height:145px; overflow:auto; color:var(--text-2); font-size:.84rem; line-height:1.7; font-variant-numeric:tabular-nums; }

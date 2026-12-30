@@ -4,6 +4,7 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const suites = [
+    'tinybrain_browser_audit',
     'world_npc_activity_persistence_browser_audit',
     'world_npc_debugger_browser_audit',
     'world_npc_free_goal_browser_audit',

@@ -55,6 +55,8 @@ await page.mouse.move(1400,980); await page.keyboard.press('Escape');await page.
 const imageStatus=await page.evaluate(async()=>Promise.all(HordeHandbook.pages.filter(p=>p.image).map(async p=>({id:p.id,status:(await fetch(p.image)).status}))));
 assert(imageStatus.every(p=>p.status===200));
 await page.evaluate(()=>{window.print=()=>window.__supportPrinted=true;});await page.click('#manual-print-btn');
-await page.waitForFunction(()=>window.__supportPrinted===true);assert.equal(await page.locator('#manual-print section').count(),75);
+await page.waitForFunction(()=>window.__supportPrinted===true);const publishedTopics = await page.evaluate(()=>HordeHandbook.pages.map(p=>p.title));
+assert(publishedTopics.length>=75);
+assert.deepEqual(await page.locator('#manual-print section h1').allTextContents(),publishedTopics);
 await page.evaluate(()=>{state.globalSettings.pip={provider:'builtin',models:{}};HordePip.renderStatus();switchView('pip');});await page.click('#pip-clear-chat-btn');await page.click('#pip-configure-btn');await page.mouse.move(1400,980);await page.keyboard.press('Escape');await page.screenshot({path:'/tmp/horde-pip-settings.png'});
 assert.deepEqual(errors,[]);console.log('PASS: manual search/index/screenshots/mobile; independent provider/exact ID/persistence; grounded requests/follow-ups; error fallback; cancellation; safe text rendering; NanoGPT metadata.');await browser.close();})().catch(e=>{console.error(e);process.exit(1);});

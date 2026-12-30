@@ -751,6 +751,7 @@ async function handleChat(isReroll = false, specificCharId = null) {
         if (p && p.name) prefix = `[${p.name}]: `;
         
         session.messages.push({ id: newChatMemoryId('message'), role: 'user', content: prefix + text });
+        globalThis.HordeTinyBrain3?.observe('chat', text);
         try { await saveState(); }
         catch (error) { showToast('Your message is still in this chat, but it could not be saved: ' + error.message, 'error'); }
         renderOriginChat();
@@ -819,6 +820,7 @@ async function handleChat(isReroll = false, specificCharId = null) {
             submittedMessage = { id: newChatMemoryId('message'), role: 'user', content: pushText,
                 attachments: persistedUserAttachments, webSearch };
             session.messages.push(submittedMessage);
+            globalThis.HordeTinyBrain3?.observe('chat', text);
             chatPendingAttachments.set(interactionKey, (chatPendingAttachments.get(interactionKey) || [])
                 .filter(item => !draftAttachments.includes(item)));
             draftAttachments.forEach(item => item.previewUrl && URL.revokeObjectURL(item.previewUrl));

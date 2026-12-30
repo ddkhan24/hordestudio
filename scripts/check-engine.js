@@ -6,6 +6,7 @@ for (const file of ['worlds/rpg-simulation.js','worlds/npc-social.js','worlds/bu
     if (spawnSync(process.execPath,['--check',file],{cwd:root,stdio:'inherit'}).status !== 0) process.exit(1);
 }
 const suites = [
+    'tinybrain_audit', 'labs_cognition_audit',
     'world_npc_arrival_regression',
     'world_npc_goal_actions_audit',
     'world_npc_goal_decision_audit',

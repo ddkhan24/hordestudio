@@ -94,6 +94,7 @@
         const followup = !knowledge.selfQuestion(question) && (/\b(?:it|that|them|those|next|also)\b/i.test(question) || question.split(/\s+/).length < 5);
         const query = followup ? prior.filter(m => m.role === 'user').slice(-2).map(m => m.content).concat(question).join('\n') : question;
         row('user', question); history.push({ role: 'user', content: question });
+        globalThis.HordeTinyBrain3?.observe('help', question);
         const message = row('assistant', 'Retrieving Horde Studio knowledge…');
         if (c.provider === 'builtin' || !model) {
             const entries = knowledge.search(query); sources(message, entries);

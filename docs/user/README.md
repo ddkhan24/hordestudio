@@ -6,6 +6,8 @@ Start with [Installation and first run](01-installation.md), then [Navigation an
 
 ## Chapters
 
+- [TinyBrain 3 and World actions](tinybrain-3.md)
+
 - [Installation and first run](01-installation.md)
 - [Navigation and interface](02-navigation.md)
 - [Chat and conversations](03-chat.md)

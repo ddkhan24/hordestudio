@@ -171,6 +171,7 @@ async function vh2EnqueueOwned(timeline,type,extra={}){
         ...(type==='receive_message'?{conversationGeneration:timeline.vh2.conversationGeneration||0}:{})});
     if(type==='receive_message'){
         timeline.messages.push(normalizeCompanionMessage({id:'vh2-pending:'+key,role:'user',type:'text',text:extra.text,timestamp:Date.now(),deliveryState:'sent',awaitingReply:true}));
+        globalThis.HordeTinyBrain3?.observe('human', extra.text);
         // Paint the local receipt before IndexedDB clones a large life and
         // transcript. Durability still finishes before the outbox can flush.
         if(getActiveCompanionTimeline()===timeline&&state.view==='companionChat')renderCompanionThread();

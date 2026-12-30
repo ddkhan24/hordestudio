@@ -428,7 +428,7 @@ function worldCheckStateProjection(sess, world) {
     const keys = ['inventory','equipment','playerStats','playerState','playerLocation',
         'locationStates','unlockedExits','quests','entityStates','factions','economy',
         'playerIdentity','npcRelationships','npcScheduleOverrides','scheduledEvents','bonusTimeMinutes',
-        'outfit','legalStanding','playstyle','playerActivity','playerSceneConditions','dynamicExits',
+        'outfit','removedGarments','legalStanding','playstyle','playerActivity','playerSceneConditions','dynamicExits',
         'worldNews','consequences','threads','revealedSecrets'];
     const projection = Object.fromEntries(keys.map(key => [key, (0, __hordeExtractPorts___.safeJsonClone)(sess[key] ?? null)]));
     projection.locations = Object.fromEntries((world?.locations || []).map(location =>

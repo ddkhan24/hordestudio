@@ -224,7 +224,8 @@ function openSessionZero(onDone) {
     const prefs = sess.storyPrefs || {};
     const narrateActions = document.getElementById('sz-narrate-actions');
     const narrationOption = document.getElementById('sz-narration-option');
-    if (narrationOption) narrationOption.hidden = !world?.actionRules?.unified;
+    if (narrationOption) narrationOption.hidden = !world?.actionRules?.unified
+        && !globalThis.HordeTinyBrain3?.enabled('world');
     if (narrateActions) narrateActions.checked = prefs.narrateActions === true;
     toneInput.value = prefs.tone || '';
     focusInput.value = prefs.focus || '';

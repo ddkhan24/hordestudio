@@ -38,15 +38,15 @@ context.HordeLabsNeedle = {
 };
 
 async function run() {
-    const appSource = fs.readFileSync('app.js', 'utf8');
+    const appSource = require('./app_source').app;
     const htmlSource = fs.readFileSync('index.html', 'utf8');
     const cssSource = fs.readFileSync('style.css', 'utf8');
     assert.ok(htmlSource.indexOf('labs-core.js') < htmlSource.indexOf('app.js?v='), 'Labs runtime loads before the application');
     assert.match(appSource, /setupHordeLabs\(\)/, 'Labs is mounted during application startup');
     assert.match(appSource, /labsProposal\('social_signal'[\s\S]+?'chat'/, 'Chat has an opt-in social-signal hook');
-    assert.match(appSource, /labsProposal\('social_signal'[\s\S]+?'humans'/, 'Virtual Humans have an opt-in social-signal hook');
+    assert.match(fs.readFileSync('virtual_humans/engine/companion-conversation.js','utf8'), /labsProposal\)\('social_signal'[\s\S]+?'humans'/, 'Virtual Humans have an opt-in social-signal hook');
     assert.match(appSource, /requestWorldMicroFrame[\s\S]+?world_micro_frame/, 'Worlds has a Micro-capable semantic preflight');
-    assert.match(appSource, /explicitly named place[\s\S]+?addLocation\(resolveWorldContainmentParent/,
+    assert.match(require('./app_source').functionSource('buildWorldMicroFrameEnvelope'), /explicitly named place[\s\S]+?addLocation\(resolveWorldContainmentParent/,
         'the World Sensor prioritizes an explicitly named destination before dense child expansion');
     const taskSource = fs.readFileSync('labs-tasks.js', 'utf8');
     assert.match(taskSource, /world_micro_frame[\s\S]+?needleInput\(envelope\)[\s\S]+?rawText\.slice\(-380\)/,

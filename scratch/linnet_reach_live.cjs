@@ -165,6 +165,10 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
     const boot=async initial=>{
         await page.goto(origin);
         await page.waitForFunction(()=>!!companionAgencyTimer && state.worlds.some(w=>w.id==='linnet_reach'));
+        if (job.fixtureOutfit) await page.evaluate(outfit=>{window.fixtureOutfit=outfit;},job.fixtureOutfit);
+        if (job.tinyBrain) await page.evaluate(policy => HordeLabs.configure({
+            runtime:'tinybrain3', enabled:true, tinyBrain3:{ world:true, policy }
+        }),job.tinyBrain);
         await page.evaluate(({model, worldId, start, focus, initial, narrateActions})=>{
             clearInterval(companionAgencyTimer); clearInterval(companionAlwaysOnTimer); hideGlobalSettings();
             state.globalSettings.companionAgencyPaused = true;
@@ -179,6 +183,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                 const s=prepareCurrentWorldSession();
                 if(initial) {
                     s.setupComplete=true;
+                    if (window.fixtureOutfit) s.outfit=window.fixtureOutfit;
                     if (narrateActions) s.storyPrefs = { ...s.storyPrefs, narrateActions: true };
                     const room=start || (focus && s.entityStates[focus]?.location) || s.playerLocation;
                     if (!getLocationRef(w,room)) throw Error('Unknown start '+room);
@@ -217,6 +222,12 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             else {
                 await page.locator('#world-user-input').fill(input);
                 await page.locator('#world-send-btn').click();
+                if (job.tinyBrain) await page.waitForFunction(()=>!HordeTinyBrain3.snapshot().pending);
+                if (job.acceptSuggestions && await page.locator('#world-brain-review').isVisible()) {
+                    const suggested = page.locator('#world-brain-review > button:first-child');
+                    assert(await suggested.isVisible(), 'Unexpected clarification. Refusing automatic Send as story.');
+                    await suggested.click();
+                }
                 await page.waitForFunction(()=>!worldTurnInProgress && !worldMutationInProgress
                     && !document.querySelector('.world-room-impression[aria-busy="true"]'),null,{timeout:315000});
             }
@@ -245,7 +256,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                 const messages=[...document.querySelectorAll('#world-messages-container .msg-text')];
                 const handlers=(s.turnEvents||[]).filter(e=>e.committed&&e.actor_id==='player'&&e.type==='inventory'&&e.item_id);
                 const witnesses=Object.fromEntries(handlers.map(e=>[e.item_id,e.witnessed_by||[]]));
-                return {at:s.playerLocation,minute:getWorldTimeData(w,s).currentTotalMinutes,turn:s.turnCount,
+                return {at:s.playerLocation,place:get('world-loc-name'),outfit:s.outfit,removed:s.removedGarments || [],minute:getWorldTimeData(w,s).currentTotalMinutes,turn:s.turnCount,
                     social:Object.fromEntries(Object.entries(s.entityStates).filter(([,state])=>state.socialLife)
                         .map(([id,state])=>[id,state.socialLife])),bonds:s.npcRelationships,
                     version:s.worldStateVersion,added:s.history.length-count,source:last?.roomAction||last?.stateSource||s.lastTurnStateSource,
@@ -260,6 +271,10 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                     audit:last?.callAudit,rejected:s.lastTurnAudit?.rejected,receipt:s.worldTurnReceipts?.at(-1)?.receipt,
                     lastEvents:s.turnEvents?.filter(e=>e.turn===s.turnCount).slice(-15)};
             },count));
+            if (job.tinyBrain && input !== '@reload') {
+                current.brain = await page.evaluate(()=>HordeTinyBrain3.snapshot().records[0]);
+                if (!current.brain || current.brain.mode !== 'world') run.errors.push('Missing local classification');
+            }
             current.ms=Date.now()-start;
             log(name,run.turns.length,current.at,current.minute,current.source,current.calls.map(c=>[c.status,c.finish,c.blocked?'guard':''].join('/')).join(','),current.error.slice(0,100),current.text.slice(0,105),budget.charged.toFixed(4));
             record();
@@ -277,7 +292,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             }
             if (input === '@reload' && run.turns.length > 1) {
                 const prior = run.turns.at(-2);
-                for (const field of ['at','minute','turn','press','quest','door','inventory','names','actorStates','placements','witnesses','lives','social','bonds','custody','stock','issues'])
+                for (const field of ['at','outfit','removed','minute','turn','press','quest','door','inventory','names','actorStates','placements','witnesses','lives','social','bonds','custody','stock','issues'])
                     try { assert.deepEqual(current[field],prior[field]); }
                     catch { fail('Reload changed ' + field); }
             }

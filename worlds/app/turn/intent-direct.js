@@ -508,7 +508,9 @@ function buildWorldMicroFrameEnvelope(world, sess, userInput) {
     return {
         text: String(userInput || '').slice(0, 1400),
         currentLocationId: String(sess.playerLocation || ''),
-        currentOutfit: String(sess.outfit || '').slice(0, 220),
+        currentOutfit: String(sess.outfit || '').slice(0, 240),
+        ...(globalThis.HordeWorldActionBinding?.setAside(sess).length
+            ? { removedClothing: globalThis.HordeWorldActionBinding.setAside(sess).slice(-12) } : {}),
         locations: locationList, actors: actorList,
         allowedActorIds: actorList.map(actor => actor.id),
         allowedTargetIds: actorList.map(actor => actor.id),

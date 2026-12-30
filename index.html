@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link id="horde-fonts" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800&display=swap" rel="preload" as="style">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="style.css?v=20261211-living-worlds">
+    <link rel="stylesheet" href="style.css?v=20261230-tinybrain3">
     <link rel="stylesheet" href="virtual_humans/frontend/vh-workspace.css?v=20261009-chat-diagnostics">
 <link rel="stylesheet" href="horde-support.css?v=20261010-pip-rag">
 </head>
@@ -637,6 +637,7 @@
                         <span style="font-size:0.8rem; color:var(--text-3); font-style:italic;" id="world-dm-typing-label">DM is writing...</span>
                     </div>
                     <div class="input-wrap">
+                        <div id="world-brain-review" class="world-room-quick-actions" role="group" aria-label="Review World action" hidden></div>
                         <div id="world-room-quick-actions" class="world-room-quick-actions"></div>
                         <div class="world-action-notice">
                             <p id="world-room-action-feedback" role="status" aria-live="polite"></p>
@@ -5459,9 +5460,37 @@
             <section class="labs-section">
                 <div class="labs-section-title"><div><h3>1. Connect a tiny brain</h3><p>Runs only against this device. Your main text, image and voice providers remain separate.</p></div><span id="labs-tier-badge" class="labs-tier-badge">No model</span></div>
                 <div class="labs-runtime-grid">
+                    <label class="labs-runtime-card"><input type="radio" name="labs-runtime" value="tinybrain3"><strong>TinyBrain 3 · Preview</strong><span>Local action interpreter for Worlds. Optional background tests across Studio.</span></label>
                     <label class="labs-runtime-card selected"><input type="radio" name="labs-runtime" value="connected" checked><strong>Connected local server</strong><span>Ollama, LM Studio, llama.cpp, KoboldCpp or OpenAI-compatible localhost.</span></label>
                     <label class="labs-runtime-card labs-runtime-recommended"><input type="radio" name="labs-runtime" value="needle"><strong>TinyBrain 2 · Needle <em>Recommended</em></strong><span>45M structured router. Grammar-safe tool calls, confidence gating and about a 14 MB model download.</span></label>
                     <label class="labs-runtime-card"><input type="radio" name="labs-runtime" value="embedded"><strong>TinyBrain 1 · Legacy</strong><span>SmolLM2 free-form compatibility runtime. Larger download and less reliable structured output.</span></label>
+                </div>
+                <div id="labs-tb3" class="labs-embedded-setup hidden">
+                    <div class="labs-section-title">
+                        <div><h3>Understand player actions</h3>
+                            <p>Short English messages only. The bundled 23 MB model runs locally. Your usual DM writes the story.</p>
+                        </div>
+                        <span id="tb3-status" class="labs-tier-badge" role="status">Off</span>
+                    </div>
+                    <label class="labs-model-field"><span>Worlds</span>
+                        <select class="form-select" id="tb3-policy">
+                            <option value="shadow">Observe only</option>
+                            <option value="review">Review each suggestion</option>
+                            <option value="assist">Assist with clear actions</option>
+                        </select>
+                    </label>
+                    <p class="form-hint" id="tb3-explain"></p>
+                    <div class="tb3-scopes">
+                        <label><input type="checkbox" id="tb3-world"> Worlds</label>
+                        <label><input type="checkbox" id="tb3-chat"> Chat</label>
+                        <label><input type="checkbox" id="tb3-human"> Virtual Humans</label>
+                        <label><input type="checkbox" id="tb3-help"> Pip</label>
+                        <label><input type="checkbox" id="tb3-editor"> Builders</label>
+                    </div>
+                    <p class="form-hint">Outside Worlds, TinyBrain only observes. It cannot edit memories, send photos, or change settings. It reads the submitted line without the conversation history.</p>
+                    <div class="tb3-log-head"><strong>Recent interpretations</strong><button type="button" class="btn btn-ghost" id="tb3-clear">Clear</button></div>
+                    <div id="tb3-log"></div>
+                    <p class="form-hint">Last 20 labels in this window. No message text or names are saved here. Scores measure model confidence, not accuracy.</p>
                 </div>
                 <div id="labs-connected-setup" class="labs-connection-grid">
                     <label><span>Local server URL</span><input id="labs-base-url" class="form-input" value="http://127.0.0.1:11434/v1" spellcheck="false"></label>
@@ -5529,15 +5558,16 @@
 <script src="policy-panic-world.js"></script>
     <script src="labs-needle.js?v=20260822-v161" data-horde-needle-adapter="true"></script>
 <script src="labs-embedded.js?v=20260810-pip-conversation-v2"></script>
-<script src="labs-core.js?v=20260822-v161"></script>
+<script src="labs-core.js?v=tb3-1"></script>
 <script src="labs-tasks.js?v=20260822-v161"></script>
-<script src="horde-handbook.js?v=worlds-linnet-1"></script>
+<script src="horde-handbook.js?v=tb3-1"></script>
 <script src="horde-manual.js?v=20261010"></script>
 <script src="pip-knowledge.js?v=20261010-rag"></script>
-<script src="pip-assistant.js?v=20261010-rag"></script>
+<script src="pip-assistant.js?v=tb3-1"></script>
 <script src="labs-guide.js?v=20261010-rag"></script>
-    <script src="help-system.js?v=20261211-living-worlds"></script>
-<script src="labs-ui.js?v=20261010-pip"></script>
+    <script src="help-system.js?v=20261230-tinybrain3"></script>
+<script src="infrastructure/labs/tinybrain/service.js?v=tb3-1"></script>
+<script src="labs-ui.js?v=tb3-1"></script>
 <script src="rpg-mechanics.js?v=20260823-v166-rpg-release"></script>
 <script src="multiplayer-engine.js?v=20261010-world-lore-ai-4"></script>
 <script src="multiplayer.js?v=20261010-world-lore-ai-4"></script>
@@ -5646,6 +5676,7 @@
     <script src="worlds/app/turn/resolved-intent-drafts.js"></script>
     <script src="worlds/app/turn/perception-adapter.js"></script>
     <script src="worlds/app/play-ui.js"></script>
+    <script src="worlds/action-binding.js"></script>
     <script src="worlds/app/scene-controls.js"></script>
     <script src="worlds/app/director-ui.js"></script>
     <script src="worlds/app/session-controller.js"></script>
@@ -5726,7 +5757,7 @@
     <script src="worlds/composition/turn.js"></script>
     <script src="virtual_humans/composition/engine.js"></script>
     <script src="worlds/composition/editor.js"></script>
-    <script src="app.js?v=20261211-living-worlds"></script>
+    <script src="app.js?v=20261230-tinybrain3"></script>
 <dialog id="manual-image-dialog" class="manual-dialog"><button class="btn btn-ghost" data-close-manual-dialog type="button">Close</button><div><img id="manual-large-image" alt=""></div></dialog>
 <dialog id="manual-index-dialog" class="manual-dialog"><button class="btn btn-ghost" data-close-manual-dialog type="button">Close</button><h2>Alphabetical index</h2><div id="manual-index-list" class="manual-index-list"></div></dialog>
 <div id="manual-print" class="manual-print"></div>

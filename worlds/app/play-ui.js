@@ -551,11 +551,15 @@ function setupWorldPlayLogic() {
     };
     document.getElementById('close-world-outfit-btn').onclick = () => outfitModal.classList.add('hidden');
     document.getElementById('cancel-world-outfit-btn').onclick = () => outfitModal.classList.add('hidden');
-    document.getElementById('save-world-outfit-btn').onclick = () => {
+    document.getElementById('save-world-outfit-btn').onclick = async () => {
         const sess = (0, __hordeExtractPorts.getCurrentWorldSession)();
-        sess.outfit = document.getElementById('m-outfit-content').value;
-        (0, __hordeExtractPorts.saveWorldsState)().catch(() => {});
-        (0, __hordeExtractPorts.renderWorldPlayState)();
+        const world = __hordeExtractPorts.state.worlds.find(w => w.id === __hordeExtractPorts.state.activeWorldId);
+        const value = document.getElementById('m-outfit-content').value;
+        if (!await __hordeExtractPorts.commitWorldPlayerStateChange(world,sess,() => {
+            sess.outfit = value;
+            sess.removedGarments = globalThis.HordeWorldActionBinding.setAside(sess);
+            return true;
+        })) return;
         outfitModal.classList.add('hidden');
         (0, __hordeExtractPorts.showToast)('Outfit Updated', 'success');
     };
@@ -1036,7 +1040,10 @@ function renderWorldPlayState() {
 
     // 4. Inventory & Outfit
     const outfitContent = document.getElementById('world-outfit-content');
-    if (outfitContent) outfitContent.textContent = sess.outfit || 'Standard attire.';
+    if (outfitContent) {
+        const removed = globalThis.HordeWorldActionBinding?.setAside(sess) || [];
+        outfitContent.textContent = (sess.outfit || 'Standard attire.') + (removed.length ? ' · Removed and carried: ' + removed.join(', ') : '');
+    }
 
     // Apply studio HUD toggles that previously saved but never took effect
     const ledgerSection = document.getElementById('hud-section-ledger');
@@ -1069,25 +1076,23 @@ function renderWorldPlayState() {
             chip.querySelector('.inv-chip-name').onclick = () => sendIntent(`I examine the ${itemName}.`);
             chip.querySelectorAll('.inv-chip-btn:not(.inv-chip-drop):not(.inv-chip-equip)').forEach(button => button.onclick = () => sendIntent(`I use the ${itemName}.`));
             chip.querySelector('.inv-chip-equip')?.addEventListener('click', async () => {
-                await (0, __hordeExtractPorts.commitWorldPlayerStateChange)(sourceWorld, sourceSess, () => {
-                    const sourceItem = sourceSess.inventory?.[idx];
-                    if (!sourceItem || sourceItem.id !== item.id) {
-                        (0, __hordeExtractPorts.showToast)('Inventory changed. Reopen this World view.', 'info');
-                        return false;
-                    }
-                    const slot = sourceItem.slot;
-                    if (sourceSess.equipment?.[slot] === sourceItem.id) {
-                        sourceSess.equipment[slot] = null;
-                        sourceItem.equipped = false;
-                    } else {
-                        const priorId = sourceSess.equipment?.[slot];
-                        const prior = sourceSess.inventory.find(entry => entry?.id === priorId);
-                        if (prior) prior.equipped = false;
-                        sourceSess.equipment[slot] = sourceItem.id;
-                        sourceItem.equipped = true;
-                    }
-                    return true;
-                });
+                const sourceItem = sourceSess.inventory?.[idx];
+                if (!sourceItem || sourceItem.id !== item.id) {
+                    (0, __hordeExtractPorts.showToast)('Inventory changed. Reopen this World view.', 'info');
+                    return;
+                }
+                const binding = globalThis.HordeWorldActionBinding;
+                const kind = equipped ? 'remove' : 'wear';
+                if (binding.garment(itemName)) {
+                    const action = binding.clothing(sourceSess, ruleModules, kind, itemName, sourceItem.id);
+                    if (!action || action.id !== sourceItem.id)
+                        return (0, __hordeExtractPorts.showToast)('Check this item and your current outfit first.', 'info');
+                    await globalThis.HordeWorldSceneControls.execute(__hordeExtractPorts, sourceWorld, sourceSess,
+                        { ...action, source:sourceSess.playerLocation });
+                    return;
+                }
+                await (0, __hordeExtractPorts.commitWorldPlayerStateChange)(sourceWorld, sourceSess,
+                    () => binding.changeEquipment(sourceSess,sourceItem,!equipped));
             });
             chip.querySelector('.inv-chip-drop').onclick = () =>
                 sendIntent(`I put down the ${itemName}.`);

@@ -456,6 +456,18 @@ function roomRequest(model, language, input, world, session, view, facts, action
             ({ name: describe(name), state, description: describe(description), visibleContents: visibleContents?.map(describe) })),
         avoidRepeating: facts.previous.map(text => text.split(/\s+/u).slice(0, 5).join(' '))
     };
+    if (session.outfit) evidence.currentOutfit = describe(session.outfit);
+    if (['wear', 'remove'].includes(action)) {
+        // The engine log can include NPC actions on the same tick. Keep
+        // those events in the log and focus this close-up on the garment.
+        const change = { request: input.split('\n')[0], currentOutfit: evidence.currentOutfit,
+            clothingResult: action === 'remove' ? 'Removed and retained, no longer worn.' : 'Now worn.' };
+        return { request: { model, stream: false, temperature: 0.55, max_tokens: 120, messages: [
+            { role: 'system', content: 'The World already resolved this clothing change. ' + language
+                + ' Write one brief sentence about how the garment feels as it moves. Use present tense and only what the player can sense. End at the reported change. No surrounding scene, other people, invented materials, extra gestures or subsequent actions. Reply with that sentence alone.' },
+            { role: 'user', content: JSON.stringify(change) }
+        ] } };
+    }
     if (action) {
         // A portrait is not a recurring action. In particular it cannot
         // spawn a prop in a new room when someone has walked there.

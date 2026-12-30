@@ -66,7 +66,9 @@ Keep the application launcher running; it owns the loopback bridge. If an MCP ca
 ## Labs and TinyBrain local cognition
 
 
-Open Labs in the sidebar. Choose Connected local server, TinyBrain 2 - Needle, or the legacy embedded runtime. The connected route needs a running localhost server, optional key and a compatible selected model. Use Discover local servers and Test connection before saving.
+For the bundled action interpreter, open Labs and select [TinyBrain 3 · Preview](tinybrain-3.md). Enable Worlds and choose Review each suggestion to try it. Other areas are observation only.
+
+For the older runtimes, choose Connected local server, TinyBrain 2 - Needle, or the legacy embedded runtime. The connected route needs a running localhost server, optional key and a compatible selected model. Use Discover local servers and Test connection before saving.
 TinyBrain 2 is a structured router, not a roleplay writer. Its model downloads only after Download & install. The confidence gate rejects low-confidence proposals and keeps the deterministic fallback; valid JSON does not bypass world-state validation.
 Choose Off, Shadow or Assist separately for Chat, Worlds and Virtual Humans. Start in Shadow so you can inspect proposals before allowing assistance. Review the Trust dashboard for speed and validity, then enable Assist only for the workspace you tested.
 Select a compute budget: Eco allows up to 6 calls/hour, Balanced up to 18, Responsive up to 40. Private diagnostics can be retained without prompt text. Save Labs setup and compare a short repeatable scene with the baseline.

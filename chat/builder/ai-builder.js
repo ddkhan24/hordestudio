@@ -146,6 +146,7 @@ async function setupAIBuilderLogic() {
             if (!modelId) return (0, __hordeExtractPorts__.showToast)('Select a generator model or set a default text model in Settings.', 'error');
 
             btnGenChar.disabled = true;
+            globalThis.HordeTinyBrain3?.observe('editor', promptText);
             btnGenChar.textContent = "⚡ Building Persona...";
             document.getElementById('builder-preview-box').classList.add('hidden');
             document.getElementById('builder-recovery-box').classList.add('hidden');

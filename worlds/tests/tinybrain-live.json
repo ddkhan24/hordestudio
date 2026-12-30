@@ -1,0 +1,36 @@
+{
+  "trace": true,
+  "tinyBrain": "assist",
+  "acceptSuggestions": true,
+  "fixtureOutfit": "white shirt, jeans and boots",
+  "models": ["deepseek/deepseek-v4.1-flash", "google/gemma-4-31b-it"],
+  "runs": [
+    {
+      "name": "clothing",
+      "worldId": "cedar_station",
+      "start": "cs_platform",
+      "narrateActions": true,
+      "steps": ["I take off my shirt.", "I wander into the Lobby.", "@reload", "I put my shirt back on.", "I take the stairs up.", "I step into the Studio.", "@reload"],
+      "expect": {
+        "1": {"at":"cs_platform", "outfit":"jeans, boots", "removed":["white shirt"], "brain.outcome":"applied"},
+        "2": {"at":"cs_lobby","place":"Lobby","brain.outcome":"applied"},
+        "4": {"at":"cs_lobby","outfit":"jeans, boots, white shirt","removed":[], "brain.outcome":"applied"},
+        "5": {"at":"cs_landing","brain.outcome":"applied"},
+        "6": {"at":"cs_studio","brain.outcome":"applied"}
+      }
+    },
+    {
+      "name":"registry",
+      "worldId":"linnet_reach",
+      "start":"lr_square",
+      "narrateActions": true,
+      "steps":["I make my way to Dispatch House.", "I pull my shirt off.", "@reload", "I make my way to Council Landing.", "I step into the Registry Room."],
+      "expect":{
+        "1":{"at":"lr_dispatch","brain.outcome":"applied"},
+        "2":{"at":"lr_dispatch","outfit":"jeans, boots","brain.outcome":"applied"},
+        "4":{"at":"lr_council_stairs","brain.outcome":"applied"},
+        "5":{"at":"lr_council_stairs","brain.outcome":"blocked", "added":0}
+      }
+    }
+  ]
+}

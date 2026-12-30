@@ -74,7 +74,15 @@
         const policy = value => ['off', 'shadow', 'assist', 'audit'].includes(value) ? value : 'off';
         return {
             enabled: source.enabled === true,
-            runtime: ['needle', 'embedded', 'connected'].includes(source.runtime) ? source.runtime : 'needle',
+            runtime: ['needle', 'embedded', 'connected', 'tinybrain3'].includes(source.runtime) ? source.runtime : 'needle',
+            tinyBrain3: {
+                policy: ['review','assist'].includes(source.tinyBrain3?.policy) ? source.tinyBrain3.policy : 'shadow',
+                world: source.tinyBrain3?.world !== false,
+                chat: source.tinyBrain3?.chat === true,
+                human: source.tinyBrain3?.human === true,
+                help: source.tinyBrain3?.help === true,
+                editor: source.tinyBrain3?.editor === true
+            },
             baseUrl: normalizeLoopbackBase(source.baseUrl),
             apiKey: String(source.apiKey || '').slice(0, 500),
             model: String(source.model || '').trim().slice(0, 300),
@@ -97,6 +105,7 @@
 
     function configure(raw, options) {
         config = normalizeConfig(raw);
+        window.HordeTinyBrain3?.configure(config);
         diagnosticSink = typeof options?.onDiagnostic === 'function' ? options.onDiagnostic : diagnosticSink;
         return config;
     }
@@ -106,6 +115,7 @@
     }
 
     function policyFor(mode, override) {
+        if (currentConfig().runtime === 'tinybrain3') return 'off';
         if (['off', 'shadow', 'assist', 'audit'].includes(override)) return override;
         return currentConfig().policies[mode] || 'off';
     }
@@ -226,6 +236,7 @@
     }
 
     async function requestStructured(task, envelope, signal) {
+        if (currentConfig().runtime === 'tinybrain3') throw Error('This runtime only classifies input.');
         const settings = currentConfig();
         const budget = BUDGETS[settings.budget] || BUDGETS.balanced;
         // Preserve envelope insertion order for inference. Stable sorting is
@@ -420,6 +431,7 @@
 
     async function health(rawConfig) {
         const settings = normalizeConfig(rawConfig || currentConfig());
+        if (settings.runtime === 'tinybrain3') return { ok: window.HordeTinyBrain3?.snapshot().status === 'ready' };
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 4000);
         const startedAt = Date.now();
@@ -443,7 +455,7 @@
         }
     }
 
-    async function discover() {
+    async function discover(rawConfig = currentConfig()) {
         const candidates = [
             'http://127.0.0.1:11434/v1',
             'http://127.0.0.1:1234/v1',
@@ -457,12 +469,13 @@
             'http://10.0.0.100:11434/v1',
             'http://10.0.0.100:4000/v1'
         ];
-        const results = await Promise.all(candidates.map(baseUrl => health({ ...currentConfig(), baseUrl })));
+        const results = await Promise.all(candidates.map(baseUrl => health({ ...rawConfig, baseUrl, apiKey:baseUrl === rawConfig.baseUrl ? rawConfig.apiKey : '' })));
         return results.filter(result => result.ok);
     }
 
     async function completeText(options = {}) {
         const settings = normalizeConfig(options.config || currentConfig());
+        if (settings.runtime === 'tinybrain3') throw Error('TinyBrain 3 cannot generate text.');
         if (settings.runtime === 'needle') {
             throw new Error('TinyBrain 2 is a structured router, not a conversational model. Pip uses it for help routing and diagnostics only.');
         }
@@ -526,6 +539,7 @@
 
     function taskCapabilities(rawConfig) {
         const settings = normalizeConfig(rawConfig || currentConfig());
+        if (settings.runtime === 'tinybrain3') return [];
         const model = settings.runtime === 'needle' ? 'needle2-45m-small'
             : settings.runtime === 'embedded' ? 'smollm2-135m' : settings.model;
         const tier = capabilityTier(model);

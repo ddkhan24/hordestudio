@@ -55,6 +55,7 @@ function resetWorldTimeline(world, sess) {
         history: [],
         inventory: [],
         outfit: '',
+        removedGarments: [],
         ledger: '',
         ledgerArchive: [],
         ledgerRevision: 0,

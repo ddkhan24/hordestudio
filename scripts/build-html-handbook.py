@@ -69,7 +69,11 @@ def play_topic(topic_id, title, terms, body, shot=None, example=None):
         page['image']='assets/manual/'+shot+'.png'
     return page
 
+topics['labs-and-tinybrain-local-cognition']['body']=world_section('17-settings.md','## Labs and TinyBrain local cognition','## Pip, customization')
 pages[where:where]=[
+    play_topic('tinybrain-3','TinyBrain 3 and World actions',
+        ['TinyBrain 3','Wear','Remove','Review','Assist','Player actions','World movement','Outfit','Local interpreter'],
+        world_section('tinybrain-3.md','# TinyBrain 3 and World actions')),
     play_topic('cedar-station-room-actions','Cedar Station and room actions',
         ['Cedar Station','Room actions','Studio Key','Blue Mug','Look around','Wait','Resolve exact commands locally','Playtest draft'],
         world_section(gameplay,'## Take a turn','| Moving through the Lobby'),

@@ -373,6 +373,8 @@ function buildContext(vm, seeds, context = {}, options = {}) {
     vm.createContext(context);
     if (!context.HordeCompanionToolData && resolved.some(entry => entry.source.includes('HordeCompanionToolData.create'))) {
         vm.runInContext(fs.readFileSync(path.join(root, 'virtual_humans/engine/companion-tool-data.js'), 'utf8'), context);
+        // Some tests provide a separate globalThis stub. Mirror its boot export.
+        context.HordeCompanionToolData ||= context.globalThis?.HordeCompanionToolData;
     }
     const program = resolved.map(entry => entry.source).join('\n') + '\n' +
         resolved.map(entry => `try { this.${entry.name} = ${entry.name}; } catch (e) {}`).join('\n');

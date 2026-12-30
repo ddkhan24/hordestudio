@@ -7,6 +7,12 @@ Portable Horde Studio packages include unmodified Node.js v24.21.0 executables f
 - Official release: https://nodejs.org/download/release/v24.21.0/
 - Upstream license: https://github.com/nodejs/node/blob/v24.21.0/LICENSE
 
+## TinyBrain 3
+
+The bundled checkpoint and vocabulary in `infrastructure/labs/tinybrain/model.bin` are derived from [sentence-transformers/all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41) by the Sentence Transformers project and its contributors, based on Microsoft MiniLM. The upstream model card specifies Apache License 2.0. The [license text](infrastructure/labs/tinybrain/LICENSE.txt) is included in this distribution.
+
+Horde Studio modified the model by fine-tuning the encoder, adding intent and token classification heads, shortening the position table, quantizing matrix rows and packaging the result with its vocabulary. The upstream authors do not endorse this derivative.
+
 ## Cactus Needle 2 / TinyBrain 2
 
 Horde Studio can optionally download the official Cactus Needle 2 browser runtime and model from `Cactus-Compute/needle2` after the user explicitly chooses **Download & install**. The assets are stored in that browser profile's cache and are not included in Horde Studio backups.

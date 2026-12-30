@@ -39,7 +39,7 @@ async function narrateRoomAction(world, session, action, result, signal, lastDes
     if (lastDescription) facts.previous.push(lastDescription);
     const { request, focus } = HordeWorldNarration.roomRequest(model, ports.worldOutputLanguageInstruction(world),
         action.kind === 'look' ? 'Look around.' : text.slice(0, 450), view, session, scene, facts, action.kind);
-    request.max_tokens = Math.min(320, outputLimit);
+    request.max_tokens = Math.min(320, outputLimit, request.max_tokens || 320);
     const body = HordeWorldModelClient.worldRequestSettings(request, { provider, kind: 'resolvedIntentNarration',
         contextLimit: limit, outputLimit, worldLimit: outputLimit });
     if (Math.ceil(JSON.stringify(body).length / 3.2) + body.max_tokens + 512 > limit) return '';
@@ -65,8 +65,15 @@ async function narrateRoomAction(world, session, action, result, signal, lastDes
     const choice = data?.choices?.[0];
     if (!response.ok || signal.aborted || !choice || choice.finish_reason === 'length' || choice.message?.tool_calls) return '';
     const raw = ports.scrubNarrativeArtifacts(HordeWorldModelClient.contentText(choice.message?.content));
-    const prose = HordeWorldNarration.observation(raw.replace(/\*([^*\n]+)\*/gu, '$1'), view, scene, '');
+    const closeUp = ['wear','remove'].includes(action.kind);
+    const passage = closeUp ? raw.trim().split(/(?<=[.!?…。！？])\s+|\n/u, 1)[0] : raw;
+    const prose = HordeWorldNarration.observation(passage.replace(/\*([^*\n]+)\*/gu, '$1'), view, scene, '');
     if (ports.worldOutputLanguage(world) === 'en') {
+        // A provider can add a second, unearned move. Drop only that optional
+        // impression and keep the committed result, including on closed routes.
+        const claimed = ports.detectNarratedLocation?.(view,session,prose);
+        if ((claimed && claimed.id !== session.playerLocation)
+            || globalThis.HordeWorldActionBinding?.contradiction(view,session,action,prose)) return '';
         if (facts.handling && !HordeWorldNarration.matchesHandling(prose, facts.handling)) return '';
         if (focus && ['look', 'travel', 'place'].includes(action.kind)
             && !HordeWorldNarration.matchesPosition(prose, focus)) return '';
@@ -110,7 +117,13 @@ async function executeWorldTurn(commandOrReroll = null) {
     // Keep the normal DM re-entry guard synchronous when no direct action matches.
     if (commandOrReroll == null && globalThis.HordeWorldSceneControls) {
         const direct = __hordeExtractPorts_____.submitSceneAction();
-        if (direct) return direct;
+        if (direct) {
+            // Only an unresolved assisted submission may continue to the DM.
+            // Nothing has been mutated on this path.
+            const handled = await direct;
+            if (!handled?.continueTurn) return handled;
+            if (__hordeExtractPorts_____.worldTurnInProgress || __hordeExtractPorts_____.worldMutationInProgress) return;
+        }
     }
     if (globalThis.HordeWorldSceneControls?.activeBout?.(__hordeExtractPorts_____.getCurrentWorldSession())) {
         __hordeExtractPorts_____.showToast(globalThis.HordeWorldSceneControls.boutHint, 'info');
@@ -481,6 +494,8 @@ async function executeWorldTurn(commandOrReroll = null) {
         };
         const references = {
             activeAddresseeIds,
+            currentOutfit: String(canonicalSess.outfit || '').slice(0,240),
+            removedClothing: globalThis.HordeWorldActionBinding?.setAside(canonicalSess) || [],
             currentLocation: { id: current.id, name: current.name,
                 description: String(current.description || '').slice(0, 1800),
                 items: [...sceneItems, ...authoredReferences.map(item => ({
@@ -499,7 +514,8 @@ async function executeWorldTurn(commandOrReroll = null) {
                     .map(exit => ({ doorId: exit.doorId, from: place.id,
                         to: (0, __hordeExtractPorts_____.resolveWorldExitTarget)(view, exit)?.name }))).slice(0, 100),
             playerInventory: (canonicalSess.inventory || []).map(item => typeof item === 'string'
-                ? item : { id: item.id || '', name: item.name || item.id || '', quantity: item.quantity ?? 1 }).slice(0, 60),
+                ? item : { id: item.id || '', name: item.name || item.id || '', quantity: item.quantity ?? 1,
+                    equipped: !!item.equipped || !!item.id && Object.values(canonicalSess.equipment || {}).includes(item.id) }).slice(0, 60),
             locations: (view.locations || []).map(location => ({ id: location.id,
                 name: location.name })).slice(0, 160),
             npcs: (0, __hordeExtractPorts_____.sessionNpcs)(view, canonicalSess).map(npc => ({ id: npc.id,
@@ -1514,7 +1530,8 @@ async function executeWorldTurn(commandOrReroll = null) {
             playerInventory: (afterSession.inventory || []).slice(0, 60).map(item =>
                 typeof item === 'string' ? { name: item, quantity: 1 }
                     : { id: item.id || '', name: item.name || '',
-                        quantity: item.quantity ?? 1 }),
+                        quantity: item.quantity ?? 1,
+                        equipped: !!item.equipped || !!item.id && Object.values(afterSession.equipment || {}).includes(item.id) }),
             itemPositions: itemPositions.filter(item => !item.owner_id || item.owner_id === 'player').slice(0, 60),
             currentInteractables: sceneFacts.currentInteractables,
             doors: sceneFacts.doors,
@@ -1522,6 +1539,8 @@ async function executeWorldTurn(commandOrReroll = null) {
                 && !witnessedMovement.length ? sceneFacts.previous : [],
             currentLocation: arrival.locationId,
             currentLocationName: arrival.locationName,
+            currentOutfit: String(afterSession.outfit || '').slice(0,240),
+            removedClothing: globalThis.HordeWorldActionBinding?.setAside(afterSession) || [],
             playerActivity: String(afterSession.playerActivity || '').slice(0, 180),
             recentPlayerEvents: (afterSession.turnEvents || []).filter(event =>
                 event?.committed === true && event.actor_id === 'player'
@@ -2664,7 +2683,7 @@ Rules Profile: ${gameRules.profileId}. Enabled modules: ${(0, __hordeExtractPort
 Special rules: vital stat "${ruleModules.health ? (gameRules.vitalStatId || 'none') : 'disabled'}"; zero-health mode "${ruleModules.health ? gameRules.zeroHpMode : 'disabled'}"; currency stat "${ruleModules.commerce ? (gameRules.currencyStatId || 'none') : 'disabled'}" (${gameRules.currencyName}).
 Check Engine: ${ruleModules.checks ? `d${diceConfig.sides}, ${diceConfig.resolution} resolution, ${diceConfig.visibility} visibility, default difficulty ${diceConfig.defaultDifficulty}, stat modifier ${diceConfig.modifierMode}. Submit at most ONE check and put every result-dependent persistent mutation inside its on_success/on_failure object; completed top-level consequences beside a check are rejected. ${diceConfig.resolution === 'player' ? 'End at the moment of uncertainty. The player must resolve the queued check before any other action; the next response receives the canonical result.' : 'The engine resolves it immediately; never invent a roll.'}${diceConfig.visibility === 'hidden' ? ' Keep the die, target and modifier out of narration; reveal only fictional consequences.' : ''}` : 'Disabled — resolve through fiction without dice.'}
 Locked or sealed mapped exits require their key. A carried key opens the door during passage without a separate action; after confirmed passage the engine closes and relocks it unless the player expressly leaves it open or unlocked. A player may also explicitly open an adjacent door without moving. Narrate only confirmed door and travel results. Only exits marked "can unlock with check" may be picked or forced. For a successful local lock check, put exit_unlocks:[{from_location_id:"${loc?.id || ''}",to_location_id:"<exact adjacent location ID>"}] inside checks[0].on_success, never at the top level or on_failure. Do not narrate travel through the gate until the successful check has opened it. Never supply a roll or force_resolve; the engine owns dice.
-Player Outfit: ${sess.outfit || 'Standard attire'}
+Player Outfit: ${sess.outfit || 'Standard attire'}${globalThis.HordeWorldActionBinding?.setAside(sess).length ? ' · Removed, still carried: ' + globalThis.HordeWorldActionBinding.setAside(sess).join(', ') : ''}
 ${questPrompt}${npcContext}${engineEventsPrompt}${threadsPrompt}${livingWorldPrompt}${societyPrompt}`;
     
     if (command === "look") {

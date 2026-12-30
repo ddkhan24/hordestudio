@@ -21,6 +21,8 @@ The examples use exact English commands. Conversations beyond the listed topics,
 
 For your own World, open **Studio → Systems, Stats & Quests → Resolve exact commands locally**. Set **Minutes per item or dialogue action** from 0 to 60. Cedar Station uses zero for practice. The other starters use one minute. Travel uses the duration of the exit. Waiting uses the requested number of minutes from 1 to 1,440.
 
+For free-form movement and clothing actions, see [TinyBrain 3 and World actions](tinybrain-3.md).
+
 ### Try the room controls in Cedar Station
 
 1. From Rain Platform, enter the Lobby. Type `take Studio Key` to see why it is out of reach. The closed Cabinet keeps it out of reach.

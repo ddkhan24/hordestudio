@@ -27,6 +27,7 @@ function setupWorldBuilderActions() {
             if (!modelId) return (0, ports.showToast)('Select a generator model or set a default text model in Settings.', 'error');
 
             btnGenWorld.disabled = true;
+            globalThis.HordeTinyBrain3?.observe('editor', promptText);
             btnGenWorld.textContent = "⚡ Constructing Universe...";
             document.getElementById('w-builder-preview-box').classList.add('hidden');
             document.getElementById('w-builder-recovery-box').classList.add('hidden');

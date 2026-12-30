@@ -85,9 +85,32 @@
         return needleAdapterPromise;
     }
 
+    function renderBrain() {
+        const live = window.HordeTinyBrain3?.snapshot();
+        if (!live || !byId('tb3-log')) return;
+        byId('tb3-status').textContent = ({ off:'Off', idle:'Ready on first use', loading:'Loading…',
+            ready:'Running locally', unavailable:'Unavailable · normal play continues' })[live.status];
+        byId('tb3-explain').textContent = ({
+            shadow:'Compare predictions in the background. Play stays unchanged.',
+            review:'Review new actions beside the composer. Choose the suggestion or send the original line to the DM. Existing commands still work immediately.',
+            assist:'Clear single moves, pickups, inspections and clothing changes can run immediately. Review other suggestions. Ordinary dialogue stays with your DM.'
+        })[byId('tb3-policy').value];
+        const log = byId('tb3-log');
+        log.replaceChildren();
+        if (!live.records.length) log.textContent = 'Enable Labs, save, then try “I take off my shirt” while wearing one.';
+        for (const row of live.records) {
+            const el = document.createElement('div');
+            el.textContent = [row.mode, row.label, row.outcome, row.score ? row.score + '%' : '', row.ms + ' ms'].filter(Boolean).join(' · ');
+            log.append(el);
+        }
+    }
+
+
     function configFromForm() {
         return window.HordeLabs.normalizeConfig({
             enabled: byId('labs-enabled').checked,
+            tinyBrain3: { policy: byId('tb3-policy').value,
+                ...Object.fromEntries(window.HordeTinyBrain3.modes.map(mode => [mode,byId('tb3-' + mode).checked])) },
             runtime: document.querySelector('input[name="labs-runtime"]:checked')?.value || 'connected',
             baseUrl: byId('labs-base-url').value,
             apiKey: byId('labs-api-key').value,
@@ -111,6 +134,8 @@
     function fillForm(config) {
         draft = window.HordeLabs.normalizeConfig(config);
         byId('labs-enabled').checked = draft.enabled;
+        byId('tb3-policy').value = draft.tinyBrain3.policy;
+        for (const mode of window.HordeTinyBrain3.modes) byId('tb3-' + mode).checked = draft.tinyBrain3[mode];
         byId('labs-base-url').value = draft.baseUrl;
         byId('labs-api-key').value = draft.apiKey;
         byId('labs-model-search').value = draft.model;
@@ -131,7 +156,13 @@
         const runtime = document.querySelector('input[name="labs-runtime"]:checked')?.value || 'needle';
         const embedded = runtime === 'embedded';
         const needle = runtime === 'needle';
-        ['labs-connected-setup', 'labs-connected-actions', 'labs-connected-model'].forEach(id => byId(id).classList.toggle('hidden', embedded || needle));
+        const brain = runtime === 'tinybrain3';
+        byId('labs-tb3').classList.toggle('hidden', !brain);
+        byId('labs-policy-worlds').closest('.labs-section').classList.toggle('hidden', brain);
+        byId('labs-diagnostic-list').closest('.labs-section').classList.toggle('hidden', brain);
+        byId('labs-capability-summary').classList.toggle('hidden', brain);
+        renderBrain();
+        ['labs-connected-setup', 'labs-connected-actions', 'labs-connected-model'].forEach(id => byId(id).classList.toggle('hidden', embedded || needle || brain));
         byId('labs-embedded-setup').classList.toggle('hidden', !embedded);
         byId('labs-needle-setup').classList.toggle('hidden', !needle);
         document.querySelectorAll('.labs-runtime-card').forEach(card => card.classList.toggle('selected', card.querySelector('input')?.checked));
@@ -142,6 +173,17 @@
 
     function renderStatus(config = configFromForm(), connection) {
         const enabled = config.enabled;
+        if (config.runtime === 'tinybrain3') {
+            byId('labs-status-dot').className = 'labs-status-dot' + (enabled ? ' ready' : '');
+            byId('labs-status-label').textContent = enabled ? 'TinyBrain 3 · Preview' : 'Local cognition is off';
+            byId('labs-status-copy').textContent = 'The World engine checks each proposed action before saving changes.';
+            byId('labs-tier-badge').textContent = 'Bundled';
+            byId('labs-sidebar-state').textContent = enabled ? 'On' : 'Off';
+            byId('labs-sidebar-state').classList.toggle('active', enabled);
+            if (byId('pip-labs-summary')) byId('pip-labs-summary').textContent = enabled && config.tinyBrain3.help ? 'TinyBrain 3 · observing' : 'Off';
+            renderBrain();
+            return;
+        }
         const embedded = config.runtime === 'embedded';
         const needle = config.runtime === 'needle';
         const configured = needle ? needleInstalled : embedded ? embeddedInstalled : !!config.model;
@@ -603,7 +645,7 @@
                 : `Verified Horde Studio core answer · ${CORE_GUIDE.length} emergency topics · full handbook unavailable.`;
             return;
         }
-        if (config.runtime === 'needle') return;
+        if (['needle','tinybrain3'].includes(config.runtime)) return;
         const embeddedReady = embeddedInstalled || embeddedMarker();
         const connectedReady = Boolean(config.model);
         if ((config.runtime === 'embedded' && !embeddedReady) || (config.runtime === 'connected' && !connectedReady)) {
@@ -677,8 +719,7 @@
         const button = byId('labs-discover-btn');
         busy(button, true, 'Searching…');
         try {
-            window.HordeLabs.configure(configFromForm());
-            const results = await window.HordeLabs.discover();
+            const results = await window.HordeLabs.discover(configFromForm());
             if (!results.length) throw new Error('No compatible server answered on the common local ports.');
             const best = results[0];
             byId('labs-base-url').value = best.baseUrl;
@@ -718,6 +759,15 @@
         if (savedConfig.enabled && savedConfig.runtime === 'embedded') setEmbeddedMarker(true);
         fillForm(savedConfig);
         initializeGuide();
+        byId('tb3-clear').onclick = () => window.HordeTinyBrain3.clear();
+        byId('tb3-policy').onchange = renderBrain;
+        let brainGeneration = window.HordeTinyBrain3.snapshot().generation;
+        window.addEventListener('tinybrain-status', () => {
+            renderBrain();
+            const epoch = window.HordeTinyBrain3.snapshot().generation;
+            if (brainGeneration !== epoch) globalThis.HordeWorldSceneControls?.clearReview?.();
+            brainGeneration = epoch;
+        });
         byId('labs-close-btn').onclick = close;
         byId('labs-cancel-btn').onclick = close;
         byId('labs-test-btn').onclick = testConnection;
@@ -755,6 +805,8 @@
             if (next.enabled && next.runtime === 'connected' && !next.model) return host.toast?.('Choose a local cognition model before enabling Labs.', 'error');
             if (next.enabled && next.runtime === 'embedded' && !embeddedInstalled) return host.toast?.('Install the Embedded Tiny Brain before enabling it.', 'error');
             if (next.enabled && next.runtime === 'needle' && !needleInstalled) return host.toast?.('Install TinyBrain 2 before enabling Labs.', 'error');
+            if (next.enabled && next.runtime === 'tinybrain3' && !window.HordeTinyBrain3.modes.some(mode => next.tinyBrain3[mode]))
+                return host.toast?.('Choose at least one area for TinyBrain 3.', 'error');
             await host.setConfig(next);
             draft = next;
             renderStatus(next);

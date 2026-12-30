@@ -373,8 +373,8 @@ function stopNarrating() {
 // Optional, transient writing. Keep it outside the transcript data used by
 // saves, memories, rollback and future model calls, even on a provider error.
 async function describeRoomResult(ports, world, session, action, text) {
-    if (!world.actionRules?.unified || !session.storyPrefs?.narrateActions || !ports.narrateRoomAction
-        || !['look', 'inspect', 'take', 'place', 'transition', 'travel', 'wait'].includes(action.kind)
+    if ((!world.actionRules?.unified && !action.description) || !session.storyPrefs?.narrateActions || !ports.narrateRoomAction
+        || !['look', 'inspect', 'take', 'place', 'transition', 'travel', 'wait', 'wear', 'remove'].includes(action.kind)
         || ports.getCurrentWorldSession() !== session || ports.state.activeWorldId !== world.id) return;
     const inspection = action.kind === 'look' || action.kind === 'inspect';
     const message = session.history?.at(-1);
@@ -497,6 +497,14 @@ async function execute(ports, world, session, action) {
             minutes = movement.travelMinutes;
             ports.rollForScenePopulation(target.id, false);
             message = 'You move to ' + target.name + '.';
+        } else if (action.kind === 'wear' || action.kind === 'remove') {
+            if (!root.HordeWorldActionBinding.applyClothing(session, o.modules, action))
+                return stop('Your outfit or equipment changed. Check it before trying again.');
+            message = 'You ' + (action.kind === 'wear' ? 'put on ' : 'take off ')
+                + (/^(the|a|an|your|my) /i.test(action.name) ? '' : 'your ') + action.name + '.';
+            source = 'engine_outfit';
+            Object.assign(event, { type:'outfit', outfit:session.outfit, action:action.kind,
+                item:action.name, ...(action.id ? { item_id:action.id } : {}) });
         } else if (action.kind === 'wait') {
             minutes = action.minutes;
             if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
@@ -623,6 +631,7 @@ async function execute(ports, world, session, action) {
 }
 
 function render(ports, sourceWorld, sourceSession, world, session) {
+    clearReview();
     const section = document.getElementById('world-room-objects');
     const list = document.getElementById('world-room-object-list');
     const quick = document.getElementById('world-room-quick-actions');
@@ -791,14 +800,110 @@ function render(ports, sourceWorld, sourceSession, world, session) {
     }
 }
 
+let reading = null;
+function ground(ports, world, session, result, text, clarify) {
+    const view = ports.worldForSession(world,session);
+    const o = optionsFor(ports,view,session);
+    o.routes = o.routes.map(route => ({ ...route, direction: ports.getExitDirection(route.exit) }));
+    return root.HordeWorldActionBinding.bind(o, session, result, text, clarify);
+}
+function sameAction(a,b) {
+    return !!a && !!b && ['kind','id','locationId','exitIndex','to','destination','relation','name','minutes']
+        .every(key => a[key] === b[key]);
+}
+function clearReview() {
+    const box = document.getElementById('world-brain-review');
+    if (box) { box.hidden = true; box.replaceChildren(); }
+}
+async function interpret(ports,world,session,input,text,brain) {
+    const start = { epoch:session._worldEpoch, version:session.worldStateVersion, source:session.playerLocation };
+    const current = () => ports.getCurrentWorldSession() === session && ports.state.activeWorldId === world.id
+        && ports.state.worlds.find(entry => entry.id === world.id) === world && input.value === text
+        && session._worldEpoch === start.epoch && session.worldStateVersion === start.version
+        && session.playerLocation === start.source && !ports.worldTurnInProgress && !ports.worldMutationInProgress
+        && !document.getElementById('world-play-view')?.classList.contains('multiplayer-guest-view')
+        && !document.getElementById('world-play-view')?.classList.contains('hidden');
+    const next = { continueTurn:true };
+    const stale = { ok:false, reason:'stale_timeline' };
+    const generation = brain.snapshot().generation;
+    const result = await brain.read('world',text);
+    if (generation !== brain.snapshot().generation && brain.snapshot().status !== 'unavailable') return stale;
+    if (!current()) { result?.mark('stale'); return stale; }
+    if (!result || result.label === 'none') return next;
+    if (!brain.current(result)) return stale;
+    let action, clarification;
+    try { action = ground(ports,world,session,result,text, reason => { clarification = reason; }); } catch { return next; }
+    if (!action) {
+        result.mark('unbound');
+        if (!clarification || result.score < .99 || !/^\s*I\s/i.test(text) || text.trim().split(/\s+/).length > 10) return next;
+    }
+    const apply = async () => {
+        clearReview();
+        if (!current() || !brain.current(result) || !sameAction(action,ground(ports,world,session,result,text))) {
+            result.mark('stale');
+            return stale;
+        }
+        const outcome = await execute(ports,world,session,action);
+        result.mark(outcome.ok ? 'applied' : 'blocked');
+        if (outcome.ok && ports.getCurrentWorldSession() === session && input.value === text) {
+            input.value = '';
+            input.style.height = '';
+        }
+        return outcome;
+    };
+    // Wrong turns are costlier than asking. Only short first-person actions with
+    // high scores and an unambiguous reference are eligible for automatic play.
+    const direct = action && result.policy === 'assist' && result.score >= .99
+        && /^\s*\*?I\s/i.test(text) && text.trim().split(/\s+/).length <= 10
+        && !/[,*'’]/.test(text) && !/\b(?:as|while|from|past|overheard|imagine|about|hope|begin|start|stop|decide|was|am|used|will|toward|towards|into my hands)\b/i.test(text)
+        && ['travel','remove','wear','take','inspect'].includes(action.kind);
+    if (direct) return apply();
+    const box = document.getElementById('world-brain-review');
+    if (!box) return next;
+    const button = (label, run) => {
+        const control = document.createElement('button');
+        control.type = 'button';
+        control.className = 'tool-btn';
+        control.textContent = label;
+        control.onclick = run;
+        return control;
+    };
+    const proposal = action ? button(action.description, apply) : document.createElement('span');
+    if (!action) proposal.textContent = clarification;
+    box.replaceChildren(proposal, button('Send as story', () => {
+        clearReview();
+        if (current()) return ports.executeWorldTurn({ type:'unassisted_story' });
+    }), button('Edit', () => { clearReview(); input.focus(); }));
+    box.hidden = false;
+    input.addEventListener('input', clearReview, { once:true });
+    if (action) result.mark('review');
+    return { ok:false, reason:'review' };
+}
 function submit(ports) {
     const world = ports.state.worlds.find(entry => entry.id === ports.state.activeWorldId);
     const session = ports.getCurrentWorldSession();
-    if ((!world?.actionRules?.unified && !activeBout(session)) || !session?.setupComplete
+    if (!world || !session?.setupComplete
         || document.getElementById('world-play-view')?.classList.contains('multiplayer-guest-view')) return false;
     const input = document.getElementById('world-user-input');
     const text = input?.value;
+    if (!text?.trim()) return false;
+    const brain = root.HordeTinyBrain3;
+    const active = brain?.enabled('world') && root.HordeWorldActionBinding && !activeBout(session);
+    if (!active && !world.actionRules?.unified && !activeBout(session)) return false;
+    if (reading?.session === session && reading.text === text) return Promise.resolve({ ok:false, reason:'busy' });
+    clearReview();
     const action = parse(ports, world, session, text) || (activeBout(session) ? blocked(boutHint) : null);
+    if (active && !action && brain.snapshot().policy !== 'shadow') {
+        const request = reading = { session,text };
+        input.setAttribute('aria-busy','true');
+        return interpret(ports,world,session,input,text,brain).finally(() => {
+            if (reading === request) {
+                reading = null;
+                input.removeAttribute('aria-busy');
+            }
+        });
+    }
+    if (active) observeAction(ports,world,session,action,brain,text);
     if (!action) return false;
     return execute(ports, world, session, action).then(result => {
         if (result.ok && input.value === text && ports.getCurrentWorldSession() === session) {
@@ -809,5 +914,22 @@ function submit(ports) {
     });
 }
 
-root.HordeWorldSceneControls = { render, roomContents, placement, visibleContents, visibleObjects, speakerObjects, physicalDoors, groundDoors, parse, execute, submit, stopNarrating, activeBout, boutHint };
+function observeAction(ports,world,session,action,brain,text) {
+    try {
+        // Snapshot only publicly selectable choices before the original action
+        // can mutate the live session. Nothing is applied in the callback.
+        const o = optionsFor(ports,ports.worldForSession(world,session),session);
+        o.routes = o.routes.map(route => ({ ...route, direction:ports.getExitDirection(route.exit) }));
+        const before = { playerLocation:session.playerLocation, outfit:session.outfit,
+            removedGarments:session.removedGarments, equipment:{...session.equipment},
+            inventory:(session.inventory || []).map(item => typeof item === 'string' ? item : {...item}) };
+        void brain.read('world',text).then(result => {
+            if (!result || !brain.current(result) || result.label === 'none') return;
+            const bound = root.HordeWorldActionBinding.bind(o,before,result,text);
+            result.mark(!bound ? 'unbound' : !action ? 'grounded' : sameAction(bound,action) ? 'matched' : 'different');
+        }).catch(() => {});
+    } catch { /* Optional observation must never prevent the original turn. */ }
+}
+
+root.HordeWorldSceneControls = { render, clearReview, roomContents, placement, visibleContents, visibleObjects, speakerObjects, physicalDoors, groundDoors, parse, execute, submit, stopNarrating, activeBout, boutHint };
 })(globalThis);

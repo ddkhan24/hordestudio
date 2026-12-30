@@ -943,6 +943,7 @@ async function queueCompanionUserMessage(payload) {
     optimisticUser.deferredReason = plan.reason;
     optimisticUser.attention = plan.attention;
     messages.push(optimisticUser);
+    globalThis.HordeTinyBrain3?.observe('human', optimisticUser.text);
     (0, __hordeExtractPorts________.companionRecordResponsePlan)(companion, optimisticUser, plan, optimisticUser.timestamp);
     (0, __hordeExtractPorts________.persistCompanionRuntime)(companion);
     // The sent bubble is immediate UI state. Durability still completes before
