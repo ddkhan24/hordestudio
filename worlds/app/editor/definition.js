@@ -510,6 +510,8 @@ function validateWorldData(value, label = 'World', { clone = true } = {}) {
         (0, ports.requireString)(value[key], `${label} ${key}`, { optional: true }));
     (0, ports.requireString)(value.banner, `${label} banner`, { optional: true, max: 2_000_000 });
     (0, ports.requireArray)(value.locations, `${label} locations`, { max: 2000 });
+    if (Array.isArray(value.entities) && value.actionRules?.residents !== undefined)
+        globalThis.HordeRpgSimulation?.validate(value);
     if (!value.locations.length) throw new Error(`${label} needs at least one location`);
     value.locations.forEach((loc, index) => {
         (0, ports.requirePlainObject)(loc, `${label} location ${index + 1}`);

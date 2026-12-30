@@ -21,6 +21,7 @@ function removeWorldTimelineOwnedContent(world, id) {
 }
 
 function seedAuthoredItemStates(world, sess) {
+    globalThis.HordeLinkedWorldActions?.initializeRoomStock?.(world, sess);
     const places = new Set((world.locations || []).map(location => location.id));
     for (const item of world.entities || []) {
         if (item.type !== 'item' || item.sessionOrigin) continue;
@@ -134,7 +135,8 @@ function prepareCurrentWorldSession() {
 
     // Legacy instances predate timelines. An existing sessions array must not
     // be replaced merely because its activeSessionId is missing or stale.
-    if (!Array.isArray(inst.sessions) || inst.sessions.length === 0) {
+    const firstSession = !Array.isArray(inst.sessions) || inst.sessions.length === 0;
+    if (firstSession) {
         const oldHistory = inst.history || [];
         const oldLedger = inst.ledger || "";
         const oldInv = inst.inventory || [];
@@ -262,6 +264,8 @@ function prepareCurrentWorldSession() {
         (0, __hordeExtractPorts.normalizeLivingWorldState)(world, session);
         (0, __hordeExtractPorts.normalizePlayerRulesState)(world, session);
         (0, __hordeExtractPorts.normalizeQuestState)(world, session);
+        if (firstSession && !session.history?.length && !session.inventory?.length)
+            globalThis.HordeLinkedWorldActions?.initializeRoomStock?.(world, session);
     }
 
     return session;

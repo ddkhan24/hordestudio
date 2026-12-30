@@ -280,6 +280,11 @@ function normalizeAuthoredWorld(world) {
     // hole is not a place or a person — every pass below would throw on it.
     world.locations = (Array.isArray(world.locations) ? world.locations : []).filter(isPlainObject);
     world.entities = (Array.isArray(world.entities) ? world.entities : []).filter(isPlainObject);
+    const residents = world.actionRules?.residents;
+    if (isPlainObject(residents)) {
+        const ids = new Set(world.entities.filter(actor => actor.type === 'npc').map(actor => actor.id));
+        for (const id of Object.keys(residents)) if (!ids.has(id)) delete residents[id];
+    }
     globalThis.HordeMapEditor?.normalize(world);
     (0, __hordeExtractPorts.normalizeWorldPresentation)(world);
     const validMediaIds = new Set(world.mediaAssets.map(asset => asset.id));

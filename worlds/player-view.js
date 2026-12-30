@@ -441,6 +441,7 @@ function waitNotes(world, session, prior = null, before = null) {
             if (item?.type !== 'item' || !item.name) continue;
             if (event.action === 'pickup') lines.push(subject + ' picks up the ' + item.name + '.');
             if (event.action === 'place') lines.push(subject + ' sets down the ' + item.name + '.');
+            if (event.action === 'consume') lines.push(subject + ' uses the ' + item.name + '.');
         } else if (event.type === 'environment' && event.location_id === here) {
             const target = entities.get(event.target_id);
             const verb = ({ closed: 'closes', open: 'opens', locked: 'locks' })[event.action];

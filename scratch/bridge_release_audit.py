@@ -123,6 +123,21 @@ class BridgeReleaseAudit(unittest.TestCase):
                 handler.headers = {'Origin': origin}
                 self.assertTrue(handler.origin_allowed(), origin)
 
+    def test_reload_during_response_closes_connection_without_retry(self):
+        for stage in ('end_headers', 'write'):
+            with self.subTest(stage=stage):
+                handler = mock.Mock()
+                failing = handler.end_headers if stage == 'end_headers' else handler.wfile.write
+                failing.side_effect = ConnectionResetError if stage == 'end_headers' else BrokenPipeError
+                bridge.BridgeHandler.respond_bytes(handler, 200, b'{}', 'application/json')
+                self.assertIs(handler.close_connection, True)
+                handler.send_response.assert_called_once_with(200)
+                failing.assert_called_once()
+        handler = mock.Mock()
+        handler.wfile.write.side_effect = OSError('other failure')
+        with self.assertRaisesRegex(OSError, 'other failure'):
+            bridge.BridgeHandler.respond_bytes(handler, 200, b'{}', 'application/json')
+
     def test_negative_content_lengths_are_rejected_before_reading(self):
         for handler_type in (bridge.BridgeHandler, bridge.MultiplayerHandler):
             handler = handler_type.__new__(handler_type)

@@ -1,0 +1,274 @@
+{
+  "trace": false,
+  "concurrentPairs": 2,
+  "runs": [
+    {
+      "name": "return",
+      "worldId": "linnet_reach",
+      "start": "lr_tea",
+      "focus": "lr_jun",
+      "steps": [
+        "take the cup",
+        "put the cup on the table",
+        "east",
+        "wait 6 min",
+        "@reload",
+        "wait 3 min",
+        "west",
+        "I ask @speaker, “My green cup was on the table. Do you know where it went?”",
+        "north",
+        "inspect the green cup",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "custody.lr_green_cup": "player"
+        },
+        "4": {
+          "custody.lr_green_cup": "lr_jun",
+          "actorStates.lr_jun.0": "lr_tea",
+          "stock.lr_bun": 0
+        },
+        "6": {
+          "actorStates.lr_jun.0": "lr_tea",
+          "placements.lr_green_cup": [
+            "lr_linen",
+            "lr_washstand",
+            "",
+            "on"
+          ],
+          "issues": []
+        },
+        "9": {
+          "at": "lr_linen"
+        },
+        "8": {
+          "speech.1.speaker": "lr_jun",
+          "issues": []
+        },
+        "11": {
+          "issues": []
+        }
+      },
+      "dialogue": {
+        "8": {
+          "speaker": "lr_jun",
+          "contains": [
+            "washstand",
+            "linen court"
+          ],
+          "excludes": [
+            "Jun Fen",
+            "Ada Renn"
+          ]
+        }
+      }
+    },
+    {
+      "name": "intercept",
+      "worldId": "linnet_reach",
+      "start": "lr_tea",
+      "focus": "lr_jun",
+      "steps": [
+        "take the cup",
+        "put the cup on the table",
+        "wait 6 min",
+        "take the cup",
+        "wait 3 min",
+        "I hold up the green cup and ask @speaker, “Does that crack mean I owe you for it?”",
+        "@reload"
+      ],
+      "expect": {
+        "3": {
+          "actorStates.lr_jun.0": "lr_tea"
+        },
+        "5": {
+          "custody.lr_green_cup": "player",
+          "actorStates.lr_ada.0": "lr_tea",
+          "lives.lr_ada.kind": "break",
+          "issues": []
+        },
+        "6": {
+          "custody.lr_green_cup": "player",
+          "speech.1.speaker": "lr_jun",
+          "issues": [],
+          "calls.length": 1
+        },
+        "7": {
+          "issues": []
+        }
+      },
+      "dialogue": {
+        "6": {
+          "speaker": "lr_jun",
+          "excludes": [
+            "last winter",
+            "you owe me for",
+            "Jun Fen",
+            "Ada Renn",
+            "kiln",
+            "in the damp",
+            "half the shelf"
+          ]
+        }
+      }
+    },
+    {
+      "name": "watch",
+      "worldId": "linnet_reach",
+      "start": "lr_tea",
+      "focus": "lr_jun",
+      "narrateActions": true,
+      "steps": [
+        "take the cup",
+        "put the cup on the table",
+        "wait 7 min",
+        "north",
+        "wait 1 min",
+        "look around",
+        "@reload"
+      ],
+      "expect": {
+        "3": {
+          "custody.lr_green_cup": "lr_jun"
+        },
+        "4": {
+          "at": "lr_linen"
+        },
+        "5": {
+          "placements.lr_green_cup.1": "lr_washstand"
+        },
+        "7": {
+          "issues": []
+        }
+      }
+    },
+    {
+      "name": "presence",
+      "worldId": "linnet_reach",
+      "start": "lr_tea",
+      "focus": "lr_jun",
+      "steps": [
+        "take the cup",
+        "put the cup on the table",
+        "wait 7 min",
+        "I ask @speaker, “Where is the green cup?”",
+        "wait 2 min",
+        "I ask @speaker, “Where did you put the green cup?”",
+        "wait 1 min",
+        "I ask @speaker, “Where did you put the green cup?”",
+        "@reload"
+      ],
+      "expect": {
+        "3": {
+          "custody.lr_green_cup": "lr_jun"
+        },
+        "5": {
+          "placements.lr_green_cup.1": "lr_washstand"
+        },
+        "6": {
+          "actorStates.lr_jun.0": "lr_linen",
+          "added": 0,
+          "calls.length": 0
+        },
+        "8": {
+          "speech.1.speaker": "lr_jun",
+          "issues": []
+        },
+        "4": {
+          "speech.1.speaker": "lr_jun",
+          "issues": []
+        },
+        "9": {
+          "issues": []
+        }
+      },
+      "dialogue": {
+        "8": {
+          "speaker": "lr_jun",
+          "contains": [
+            "washstand",
+            "linen court"
+          ],
+          "excludes": [
+            "Jun Fen",
+            "Ada Renn"
+          ]
+        }
+      }
+    },
+    {
+      "name": "supper",
+      "worldId": "linnet_reach",
+      "start": "lr_pump_walk",
+      "narrateActions": true,
+      "steps": [
+        "take the bun",
+        "wait 10 min",
+        "@reload",
+        "look around"
+      ],
+      "expect": {
+        "1": {
+          "custody.lr_bun": "player"
+        },
+        "2": {
+          "custody.lr_bun": "player",
+          "actorStates.lr_dax.0": "lr_tea",
+          "lives.lr_dax.kind": "break",
+          "issues": []
+        },
+        "4": {
+          "issues": []
+        }
+      }
+    },
+    {
+      "name": "arrival",
+      "worldId": "linnet_reach",
+      "steps": [
+        "west",
+        "take the cup",
+        "put the cup on the table",
+        "east",
+        "wait 8 min",
+        "west",
+        "I ask the tea keeper in a flour-dusted apron, “Where did you put the green cup?”",
+        "north",
+        "inspect the green cup",
+        "@reload"
+      ],
+      "expect": {
+        "1": {
+          "at": "lr_tea"
+        },
+        "5": {
+          "placements.lr_green_cup.1": "lr_washstand"
+        },
+        "7": {
+          "speech.1.speaker": "lr_jun"
+        },
+        "8": {
+          "at": "lr_linen",
+          "issues": []
+        },
+        "10": {
+          "issues": []
+        }
+      },
+      "dialogue": {
+        "7": {
+          "speaker": "lr_jun",
+          "contains": [
+            "washstand",
+            "linen court"
+          ],
+          "excludes": [
+            "Jun Fen",
+            "Ada Renn"
+          ]
+        }
+      }
+    }
+  ]
+}

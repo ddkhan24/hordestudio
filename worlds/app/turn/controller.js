@@ -21,6 +21,20 @@ async function narrateRoomAction(world, session, action, result, signal, lastDes
         ['travel', 'take', 'place'].includes(action.kind) ? result.split('\n')[0] : result);
     const subject = action.id && view.entities.find(entity => entity.id === action.id);
     if (subject) facts.subject = subject;
+    if (action.kind === 'wait' && globalThis.HordeRpgSimulation) {
+        const transfer = session.turnEvents?.findLast(e => e.committed && e.status === 'completed'
+            && e.type === 'inventory' && e.action_id?.startsWith('npc_goal_') && e.turn === session.turnCount
+            && e.location_id === session.playerLocation && ['pickup', 'place'].includes(e.action));
+        const actor = transfer && scene.people.find(p => p.id === transfer.actor_id && p.reachable);
+        const item = actor && HordeRpgSimulation.ledger(view, session).items.get(transfer.item_id);
+        if (item && text.includes(item.name) && (transfer.action === 'pickup' ? item.ownerId === actor.id
+            : item.reachable && item.roomId === session.playerLocation)) {
+            const entity = view.entities.find(e => e.id === item.id);
+            facts.handling = { actor: actor.name, action: transfer.action, item: item.name,
+                detail: entity.properties?.visibleDescription,
+                support: item.anchorId && view.entities.find(e => e.id === item.anchorId)?.name };
+        }
+    }
     if (lastDescription) facts.previous.push(lastDescription);
     const { request, focus } = HordeWorldNarration.roomRequest(model, ports.worldOutputLanguageInstruction(world),
         action.kind === 'look' ? 'Look around.' : text.slice(0, 450), view, session, scene, facts, action.kind);
@@ -392,7 +406,12 @@ async function executeWorldTurn(commandOrReroll = null) {
         if (preview) view.entities = preview.world.entities;
         const authoredReferences = preview || canonicalSess.sceneItemSeeds?.[current.id]
             ? [] : current.items || [];
+        const physical = globalThis.HordeRpgSimulation?.ledger(view, preview?.session || canonicalSess);
         const sceneItems = (view.entities || []).filter(entity => {
+            if (physical) {
+                const item = physical.items.get(entity.id);
+                return item?.reachable && item.locationId === current.id;
+            }
             const itemState = canonicalSess.entityStates?.[entity.id] || {};
             return entity.type === 'item' && itemState.quantity !== 0
                 && (Object.hasOwn(itemState, 'location') ? itemState.location
@@ -421,6 +440,11 @@ async function executeWorldTurn(commandOrReroll = null) {
                     && item.name === entity.name).length === 1;
         });
         const itemPosition = entity => {
+            const item = physical?.items.get(entity.id);
+            if (item) {
+                const { ownerId, locationId, containerId, anchorId, relation, quantity } = item;
+                return { ownerId, locationId, containerId, anchorId, relation, quantity };
+            }
             const npcOwner = (view.entities || []).find(npc => npc.type === 'npc'
                 && hasItemId(canonicalSess.entityStates?.[npc.id]?.inventory, entity));
             const ownerId = hasItemId(canonicalSess.inventory, entity) ? 'player'
@@ -491,6 +515,9 @@ async function executeWorldTurn(commandOrReroll = null) {
                 .map(entity => ({ id: entity.id, name: entity.name,
                     aliases: Array.isArray(entity.aliases) ? entity.aliases : [] })).slice(0, 60)
         };
+        const simulation = globalThis.HordeRpgSimulation;
+        const reading = simulation?.heldReading(view, canonicalSess, input, physical);
+        const localIntent = reading || simulation?.shownQuestion(view, canonicalSess, input);
         const body = { model: canonicalWorld.model || (0, __hordeExtractPorts_____.state).globalSettings.defaultModel,
             stream: false, max_tokens: Math.min(2400, Math.max(900, String(input || '').length * 2)), temperature: 0.1,
             response_format: { type: 'json_schema', json_schema: {
@@ -514,13 +541,14 @@ async function executeWorldTurn(commandOrReroll = null) {
             turnCallAudit.metrics.intentOutputReserve = body.max_tokens;
             turnCallAudit.metrics.intentContextLimit = intentContextLimit;
         }
-        if (Math.ceil(intentPromptCharacters / 3.2) + body.max_tokens + 1000
+        if (!localIntent && Math.ceil(intentPromptCharacters / 3.2) + body.max_tokens + 1000
             > intentContextLimit) {
             const error = new Error('World intent context is too small for the current input and world references');
             error.code = 'WORLD_INTENT_CONTEXT_LIMIT';
             throw error;
         }
-        turnCallAudit.intentInterpretationCalls = (turnCallAudit.intentInterpretationCalls || 0) + 1;
+        if (localIntent) turnCallAudit.intentSource = reading ? 'held_document' : 'held_object_question';
+        else turnCallAudit.intentInterpretationCalls = (turnCallAudit.intentInterpretationCalls || 0) + 1;
         const failClosed = (reason, stage = 'semantic') => {
             const error = new Error(`World intent ${stage} validation failed: ${reason}. Your input has been preserved.`);
             error.code = stage === 'schema' ? 'WORLD_INTENT_SCHEMA_ERROR' : 'WORLD_INTENT_SEMANTIC_ERROR';
@@ -538,26 +566,29 @@ async function executeWorldTurn(commandOrReroll = null) {
                 method: 'POST', signal, headers: { ...(0, __hordeExtractPorts_____.authHeaders)(),
                     'Content-Type': 'application/json', ...(0, __hordeExtractPorts_____.attributionHeaders)() }
             };
-            let { response, data } = await fetchWorldTurnJSON('resolvedIntent', body, init);
-            // A provider's explicit capability rejection is safe to retry once:
-            // no interpretation or state update has happened. Keep the schema
-            // in the prompt and enforce exactly the same validator afterward.
-            if (HordeWorldModelClient.structuredFormatUnsupported(response, data)) {
-                const { response_format, ...compatibleBody } = body;
-                compatibleBody.messages = [{ role: 'system', content:
-                    `Return one JSON object matching this schema: ${JSON.stringify(HordeResolvedIntent.schema())}` }, ...body.messages];
-                ({ response, data } = await fetchWorldTurnJSON('resolvedIntent', compatibleBody, init));
-            }
-            if (!response.ok) throw HordeWorldModelClient.responseError(response, data);
-            const retry = HordeWorldModelClient.compactIntentRetry(body, turnProvider, data);
-            if (retry && turnBudgetRemaining - (performance.now() - turnBudgetStarted) > 15000) {
-                turnCallAudit.intentInterpretationCalls++;
-                turnCallAudit.intentLengthRetry = true;
-                ({ response, data } = await fetchWorldTurnJSON('resolvedIntentRepair', retry, init));
+            let parsed = localIntent;
+            if (!parsed) {
+                let { response, data } = await fetchWorldTurnJSON('resolvedIntent', body, init);
+                // A provider's explicit capability rejection is safe to retry once:
+                // no interpretation or state update has happened. Keep the schema
+                // in the prompt and enforce exactly the same validator afterward.
+                if (HordeWorldModelClient.structuredFormatUnsupported(response, data)) {
+                    const { response_format, ...compatibleBody } = body;
+                    compatibleBody.messages = [{ role: 'system', content:
+                        `Return one JSON object matching this schema: ${JSON.stringify(HordeResolvedIntent.schema())}` }, ...body.messages];
+                    ({ response, data } = await fetchWorldTurnJSON('resolvedIntent', compatibleBody, init));
+                }
                 if (!response.ok) throw HordeWorldModelClient.responseError(response, data);
+                const retry = HordeWorldModelClient.compactIntentRetry(body, turnProvider, data);
+                if (retry && turnBudgetRemaining - (performance.now() - turnBudgetStarted) > 15000) {
+                    turnCallAudit.intentInterpretationCalls++;
+                    turnCallAudit.intentLengthRetry = true;
+                    ({ response, data } = await fetchWorldTurnJSON('resolvedIntentRepair', retry, init));
+                    if (!response.ok) throw HordeWorldModelClient.responseError(response, data);
+                }
+                intentStage = 'parsing';
+                parsed = HordeWorldModelClient.structuredCompletion(data);
             }
-            intentStage = 'parsing';
-            let parsed = HordeWorldModelClient.structuredCompletion(data);
             rawIntentProposal = parsed;
             intentStage = 'schema';
             const known = [ ...(view.locations || []).map(location => ({
@@ -620,6 +651,22 @@ async function executeWorldTurn(commandOrReroll = null) {
                     normalizedProposal = recovered;
                     turnCallAudit.resolvedIntentRecovery = 'complete_dialogue_from_original_input';
                 }
+            }
+            // Some models put the displayed prop in the NPC target list.
+            // Only discard that redundant reference after proving custody
+            // and matching the exact gesture from the player's input.
+            const gesture = normalizedProposal.steps[0];
+            if (normalizedProposal.steps.length === 1 && ['speech', 'question'].includes(gesture?.kind)) {
+                const target = globalThis.HordeRpgSimulation?.addressee(view, canonicalSess, input);
+                if (target?.here) {
+                    gesture.target_ids = [target.id];
+                    if (gesture.recipient_id) gesture.recipient_id = target.id;
+                }
+            }
+            if (gesture?.kind === 'gesture' && gesture.target_ids?.length === 1
+                && input.startsWith(gesture.source_quote)) {
+                const displayed = globalThis.HordeRpgSimulation?.displayedItem(view, canonicalSess, gesture.source_quote);
+                if (displayed && gesture.target_ids[0] === displayed.id) delete gesture.target_ids;
             }
             // Keeping hold of an already held item is background to a read,
             // not a second pickup. Never create an item from this context.
@@ -1350,36 +1397,20 @@ async function executeWorldTurn(commandOrReroll = null) {
         }
         const visibleItems = new Set((sceneFacts.room?.items || []).map(item => item.id));
         const authoredItems = (sceneView.entities || []).filter(entity => entity.type === 'item');
-        const itemByName = new Map();
-        for (const item of authoredItems) itemByName.set(item.name, itemByName.has(item.name) ? null : item.id);
-        const owners = new Map();
-        const indexInventory = (owner, inventory) => {
-            for (const entry of inventory || []) {
-                const id = typeof entry === 'string' ? itemByName.get(entry) : entry?.id;
-                if (id && !owners.has(id)) owners.set(id, owner);
-            }
-        };
-        indexInventory('player', afterSession.inventory);
-        for (const npc of sceneView.entities || []) {
-            if (npc.type === 'npc') indexInventory(npc.id, afterSession.entityStates?.[npc.id]?.inventory);
-        }
+        const physical = HordeRpgSimulation.ledger(sceneView, afterSession);
         const itemPositions = authoredItems.map(entity => {
-            const owner = owners.get(entity.id);
-            if (!owner && !visibleItems.has(entity.id)) return null;
+            const record = physical.items.get(entity.id);
+            if (!record || !record.ownerId && !visibleItems.has(entity.id)) return null;
+            const owner = record.ownerId;
             return { id: entity.id, name: entity.name,
                 description: owner && owner !== 'player' ? ''
                     : entity.properties?.readable ? sceneFacts.describe({ description: entity.properties.visibleDescription })
                         : sceneFacts.describe(entity),
                 owner_id: owner || null,
-                location_id: owner ? null : afterSession.entityStates?.[entity.id]?.location
-                    || entity.locationId || entity.location || entity.startLocation || null,
-                anchor_id: Object.hasOwn(afterSession.entityStates?.[entity.id] || {}, 'anchorId')
-                    ? afterSession.entityStates[entity.id].anchorId || null
-                    : entity.properties?.anchorId || null,
-                relation: afterSession.entityStates?.[entity.id]?.spatialRelation || null,
-                container_id: Object.hasOwn(afterSession.entityStates?.[entity.id] || {}, 'containerId')
-                    ? afterSession.entityStates[entity.id].containerId || null
-                    : entity.properties?.containerId || null };
+                location_id: record.locationId || null,
+                anchor_id: record.anchorId || null,
+                relation: record.relation || null,
+                container_id: record.containerId || null };
         }).filter(Boolean);
         if (sceneView.actionRules?.unified && outcomes.length === 1
             && (0, __hordeExtractPorts_____.worldOutputLanguage)(canonicalWorld) === 'en'

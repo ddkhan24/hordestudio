@@ -701,7 +701,7 @@ function syncNPCSchedules(world, sess, options = {}) {
     // Every entry point applies clock-due closures before checking journeys.
     // Turn-only simulation still runs once through the normal turn tick.
     (0, __hordeExtractPorts__.runLivingWorldTick)(world, sess, { clockOnly: true,
-        deferNpcDepartureIds: options.deferNpcDepartureIds });
+        deferNpcDepartureIds: options.deferNpcDepartureIds, fromMinute: options.fromMinute });
     const schedulesEnabled = (0, __hordeExtractPorts__.normalizeWorldGameRules)(world).modules.schedules;
     (0, __hordeExtractPorts__.normalizeLivingWorldState)(world, sess);
     const time = (0, __hordeExtractPorts__.getWorldTimeData)(world, sess);
@@ -758,6 +758,8 @@ function syncNPCSchedules(world, sess, options = {}) {
 
             // ARBITRATION: the narrative outranks the timetable. If the DM moved
             // this NPC recently, the schedule may not teleport them away.
+            if (globalThis.HordeRpgSimulation?.profile(world, ent.id)
+                && (0, __hordeExtractPorts__.normalizeWorldGameRules)(world).modules.livingWorld) return;
             if (entState.followingPlayer === true || (0, __hordeExtractPorts__.isNpcPinned)(sess, entState)) return;
 
             const loc = (0, __hordeExtractPorts__.getLocationRef)((0, __hordeExtractPorts__.worldForSession)(world, sess), activeBlock.locationId);

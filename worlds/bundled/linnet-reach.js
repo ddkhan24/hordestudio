@@ -46,10 +46,10 @@ function createLinnetReachWorld() {
     };
 
     return {
-        id: 'linnet_reach', linnetReachRevision: 3, name: 'Linnet Reach', icon: '🕯️',
+        id: 'linnet_reach', linnetReachRevision: 4, name: 'Linnet Reach', icon: '🕯️',
         description: 'A neighborhood on the tidal steps. Trace the evidence of a flood decision, then decide whose names the public notice will carry.',
         outputLanguage: 'en',
-        narrationStyle: 'A working riverside district in the rain. Let the way people mend, mark and reuse things carry the history. Write with the economy of a local who has a boat to catch. Use one concrete detail that matters now, then leave space for the player.',
+        narrationStyle: 'A working riverside district in the rain. Let the way people mend, mark and reuse things carry the history. Use short, precise local phrasing. Use one concrete detail that matters now, then leave space for the player.',
         intro: 'A bell rope knocks against a post at Ferry Square. The last boat is close enough to hear its engine, too far away to see who is aboard. On the dispatch board, someone has crossed out the word WEATHER in red pencil. A clerk holding that same pencil studies the correction.\n\n“The press in Dispatch House has one slot left before the night copy goes out. Bring the flood ledger if you want a public hearing. Bring a witness slip if you want a protected review. Once it prints, the first dispatch stands.”',
         dmPrompt: [
             'You narrate Linnet Reach, a working tidal neighborhood with a ferry, pump station, rented rooms, and a civic dispatch house. This is a grounded mystery about a flood, how a community learns what happened, and the costs of public accountability.',
@@ -181,6 +181,11 @@ function createLinnetReachWorld() {
                 'Clean rolled gauze in bakery paper. The tea keeper has drawn the clinic’s blue bowl on the wrapper.',
                 { visibleDescription: 'The drawing of a blue bowl curves around the clean bakery paper wrapper.' }),
             surface('lr_tea_table', 'Tea Table', 'lr_tea', 'A ring-marked table by the counter. Fresh chalk identifies a shelf for cups people mean to return.'),
+            surface('lr_washstand', 'Washstand', 'lr_linen', 'Damp rings mark the slats beside a basin. A strip of green glaze is pinned above the draining board.'),
+            item('lr_bun', 'Last Currant Bun', 'lr_pump_walk',
+                'The paper bag has a black tide mark where one currant stuck. Someone pencilled “help yourself” across the fold.',
+                { visibleDescription: 'One currant has left a black tide mark across the fold of the paper bag.',
+                    npcConsumable: true, needEffects: [{ need: 'sustenance', cause: 'hunger', delta: -60 }] }),
             item('lr_green_cup', 'Green Cup', 'lr_tea', 'A thumb-smoothed green cup with a hairline crack under the handle.',
                 { visibleDescription: 'Green glaze, a smooth thumb rest and a hairline crack under the handle.' }),
             fixture('lr_service_lamp', 'Service Lamp', 'lr_lamp',
@@ -216,6 +221,7 @@ function createLinnetReachWorld() {
                 'Says where and when rather than why. Volunteers for ugly delivery routes if they save someone younger a trip. Has nothing against the investigator and a great deal against promises without dates.',
                 'lr_crew', {
                     goal: 'Keep the signed original dry and get it to the transfer table.',
+                    needProfile: { enabled: true, needs: { sustenance: { start: 72, rate: 2 } } },
                     goalActionSteps: [
                         transfer('lifted the Flood Ledger off the Log Shelf', 'lr_dax', 'lr_flood_ledger', 'lr_loading', 'lr_dax'),
                         move('carried the signed original to Transfer Court', 'lr_dax', 'lr_transfer'),
@@ -301,6 +307,7 @@ function createLinnetReachWorld() {
                 'Her coat cuffs are darned in three colors. Each line of stitches is exactly the same length.',
                 'Talks gently until someone calls a neighbor collateral. Maintains a credible account of what landed on her porch and what she did with it. Would prefer fewer affidavits and more stairs that stay dry.',
                 'lr_neighbors', {
+                    needProfile: { enabled: true, needs: { rest: { start: 66, rate: 30 } } },
                     goal: 'Take a dry route down from the porch to check the public notices.',
                     goalActionSteps: [
                         move('crossed the rooftops above the low water', 'lr_ada', 'lr_rooftop'),
@@ -367,7 +374,26 @@ function createLinnetReachWorld() {
             objectives: [{ id: 'lr_file_notice', type: 'interactable_state', target: 'lr_press',
                 expected: 'public hearing | protected review', text: 'Print one authorized notice on the Dispatch Press.' }]
         }],
-        actionRules: { unified: true, minutes: 1, minutePlans: true },
+        actionRules: { unified: true, minutes: 1, minutePlans: true, residents: {
+            lr_dax: {
+                homeId: 'lr_loading', useSupplies: true,
+                shifts: [{ start: '17:00', end: '17:25', locationId: 'lr_pump_walk', activity: 'drying the inside of his satchel with a sleeve' }],
+                breaks: [{ need: 'sustenance', threshold: 70, locationId: 'lr_tea', minutes: 8, activity: 'taking a meal break with his satchel across his knees' }]
+            },
+            lr_jun: {
+                homeId: 'lr_tea',
+                shifts: [
+                    { start: '06:00', end: '18:00', locationId: 'lr_tea', activity: 'rubbing chalk off the counter with his sleeve' },
+                    { start: '18:00', end: '18:30', locationId: 'lr_market', activity: 'counting out the change for tomorrow’s milk' }
+                ],
+                returns: [{ itemId: 'lr_green_cup', fromId: 'lr_tea_table', surfaceId: 'lr_washstand' }]
+            },
+            lr_ada: {
+                homeId: 'lr_clinic',
+                shifts: [{ start: '17:00', end: '17:18', locationId: 'lr_market', activity: 'pinning a corner of the wet notice flat with her wrist' }],
+                breaks: [{ need: 'rest', threshold: 70, locationId: 'lr_tea', minutes: 6, activity: 'sitting on a folded coat, easing one boot off by the heel' }]
+            }
+        } },
         hudConfig: { timeStep: 1, startTimeHours: 17, startTimeMinutes: 0,
             enableSchedules: true, showInventory: true, showQuests: true, showClock: true },
         gameRules: { profileId: 'mystery', modules: { checks: false } },
@@ -381,7 +407,7 @@ function createLinnetReachWorld() {
 // edits to descriptions, author-created transitions or deleted entities.
 function updateInstalled(world) {
     const result = { changed: false, applied: [], skipped: [] };
-    if (world?.id !== 'linnet_reach' || ![1, 2].includes(world.linnetReachRevision ?? 1)
+    if (world?.id !== 'linnet_reach' || ![1, 2, 3].includes(world.linnetReachRevision ?? 1)
         || world.startLocationId !== 'lr_square' || !world.actionRules?.minutePlans
         || !Array.isArray(world.locations) || !Array.isArray(world.entities)) return result;
     const source = createLinnetReachWorld();
@@ -402,6 +428,37 @@ function updateInstalled(world) {
         result.applied.push(label + '.' + key);
         result.changed = true;
     };
+    if (world.actionRules.residents === undefined) {
+        const fresh = id => source.entities.find(entity => entity.id === id);
+        const same = id => {
+            const entity = records.get(id);
+            return entity && !entity.sessionOrigin && entity.type === fresh(id).type
+                && entity.name === fresh(id).name && entity.description === fresh(id).description
+                && entity.goal === fresh(id).goal && !entity.schedule?.length;
+        };
+        if (['lr_tea', 'lr_linen', 'lr_market', 'lr_clinic'].every(id => records.has(id))) {
+            const residents = {};
+            if (same('lr_dax') && !records.get('lr_dax').needProfile && records.has('lr_pump_walk')
+                && records.has('lr_loading') && !records.has('lr_bun')) {
+                set(records.get('lr_dax'), 'needProfile', fresh('lr_dax').needProfile, 'lr_dax');
+                world.entities.push(fresh('lr_bun'));
+                residents.lr_dax = source.actionRules.residents.lr_dax;
+            }
+            if (same('lr_jun') && same('lr_green_cup') && same('lr_tea_table') && !records.has('lr_washstand')) {
+                world.entities.push(fresh('lr_washstand'));
+                residents.lr_jun = source.actionRules.residents.lr_jun;
+            }
+            if (same('lr_ada') && !records.get('lr_ada').needProfile) {
+                set(records.get('lr_ada'), 'needProfile', fresh('lr_ada').needProfile, 'lr_ada');
+                residents.lr_ada = source.actionRules.residents.lr_ada;
+            }
+            if (Object.keys(residents).length) set(world.actionRules, 'residents', residents, world.id);
+        }
+    }
+    if (world.linnetReachRevision === 3) {
+        set(world, 'linnetReachRevision', source.linnetReachRevision, world.id);
+        return result;
+    }
     const oldAppearance = {
         lr_mara: 'A clerk checks a stack of notices with a short red pencil. The side of her little finger is stained pink.',
         lr_dax: 'A courier tests the knot on a battered satchel. His coat’s hem is pale with dried salt.',

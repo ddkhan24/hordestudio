@@ -678,6 +678,7 @@ function getHordeWorldNpcSimulationInstance() {
         get FACTION_WAR_AT() { return FACTION_WAR_AT; },
         get factionRelationScore() { return factionRelationScore; },
         get factionStanding() { return factionStanding; },
+        get findWorldTravelPath() { return findWorldTravelPath; },
         get getLocationRef() { return getLocationRef; },
         get getWorldTimeData() { return getWorldTimeData; },
         get isNpcActive() { return isNpcActive; },

@@ -2,7 +2,7 @@
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-for (const file of ['worlds/scene-draft.js','worlds/bundled/writing.js','worlds/narration.js','worlds/turn-context.js']) {
+for (const file of ['worlds/rpg-simulation.js','worlds/scene-draft.js','worlds/bundled/writing.js','worlds/narration.js','worlds/turn-context.js']) {
     if (spawnSync(process.execPath,['--check',file],{cwd:root,stdio:'inherit'}).status !== 0) process.exit(1);
 }
 const suites = [
@@ -24,7 +24,7 @@ const suites = [
     'video_worlds_audit', 'video_worlds_release_job_regression', 'vh_release_ownership_audit',
     'world_scene_draft_audit', 'calibration_audit',
     'bundled_world_content_audit', 'bellwether_labels_audit', 'world_scene_ledger_audit',
-    'world_working_state_audit', 'world_player_view_audit', 'world_writing_audit', 'linnet_reach_model_regression', 'world_encounter_audit', 'world_direct_action_audit', 'world_linked_contract_audit',
+    'world_working_state_audit', 'world_player_view_audit', 'world_writing_audit', 'linnet_reach_model_regression', 'world_encounter_audit', 'world_direct_action_audit', 'world_rpg_simulation_audit', 'world_linked_contract_audit',
     'world_linked_execution_audit', 'world_linked_hardening_audit',
     'world_linked_generalization_audit', 'world_linked_safety_audit',
     'world_registered_effect_proxy_audit', 'world_lore_audit', 'map_editor_audit',

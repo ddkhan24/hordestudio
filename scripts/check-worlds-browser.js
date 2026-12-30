@@ -16,6 +16,7 @@ const suites = [
     '../worlds/tests/npc-needs-browser.test',
     '../worlds/tests/npc-personality-browser.test',
     'cedar_station_browser_audit',
+    'world_rpg_browser_audit',
     'world_mobile_play_browser_audit',
     'world_insights_browser_audit',
     'world_draft_actions_browser_audit',

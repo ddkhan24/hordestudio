@@ -1,0 +1,112 @@
+{
+  "runs": [
+    {
+      "name": "protected",
+      "steps": [
+        "go to Dispatch House",
+        "go to Council Landing",
+        "Open door to Registry Room",
+        "@reload",
+        "go to Dispatch House",
+        "Take Registry Key",
+        "go to Council Landing",
+        "Open door to Registry Room",
+        "go to Registry Room",
+        "open Witness Cabinet",
+        "take Witness Slip",
+        "I hold up the Witness Slip to read it. Has anyone signed it?",
+        "go to Council Landing",
+        "go to Dispatch House",
+        "File a protected review",
+        "@reload",
+        "I check the press again. What went out on the night copy?"
+      ],
+      "expect": {
+        "3": {
+          "at": "lr_council_stairs",
+          "added": 0
+        },
+        "6": {
+          "inventory": [
+            "lr_registry_key"
+          ]
+        },
+        "8": {
+          "at": "lr_council_stairs",
+          "door": true
+        },
+        "9": {
+          "at": "lr_registry",
+          "door": true
+        },
+        "11": {
+          "inventory": [
+            "lr_registry_key",
+            "lr_witness_slip"
+          ]
+        },
+        "16": {
+          "press": "protected review",
+          "quest": "completed",
+          "issues": []
+        },
+        "17": {
+          "press": "protected review",
+          "quest": "completed",
+          "issues": []
+        },
+        "12": {
+          "calls.length": 0,
+          "at": "lr_registry",
+          "inventory": [
+            "lr_registry_key",
+            "lr_witness_slip"
+          ],
+          "issues": []
+        }
+      }
+    },
+    {
+      "name": "public",
+      "steps": [
+        "go to Market Passage",
+        "go to Transfer Court",
+        "wait 5 minutes",
+        "go to Intake Office",
+        "open Records Case",
+        "take Flood Ledger",
+        "I keep hold of the Flood Ledger and compare the two signed gate entries. What stands out?",
+        "@reload",
+        "go to Transfer Court",
+        "go to Market Passage",
+        "go to Ferry Square",
+        "go to Dispatch House",
+        "Post a public hearing",
+        "@reload",
+        "I check the dispatch slot again. Could a second notice go out?"
+      ],
+      "expect": {
+        "3": {
+          "at": "lr_transfer",
+          "minute": 1027
+        },
+        "6": {
+          "inventory": [
+            "lr_flood_ledger"
+          ]
+        },
+        "14": {
+          "press": "public hearing",
+          "quest": "completed"
+        },
+        "15": {
+          "press": "public hearing",
+          "quest": "completed",
+          "issues": []
+        }
+      }
+    }
+  ],
+  "trace": false,
+  "concurrentPairs": 2
+}

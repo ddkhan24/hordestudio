@@ -33,6 +33,114 @@ function addWorldItem() {
     addWorldEntity('item');
 }
 
+// Edits only the author draft. Runtime positions, timers and inventories
+// continue to belong to the selected timeline.
+function renderResidentEditor(world, entity, inspector) {
+    if (!root.HordeRpgSimulation || entity.sessionOrigin) return;
+    const old = inspector.querySelector('.resident-editor');
+    const section = document.createElement('div');
+    section.className = 'world-inspector-section resident-editor';
+    section.dataset.inspectorSection = 'simulation';
+    if (old) old.replaceWith(section);
+    else inspector.querySelector('[data-inspector-section="simulation"]')?.after(section);
+    const plans = world.actionRules?.residents;
+    const plan = plans?.[entity.id];
+    const enabled = !!plan && plan.enabled !== false;
+    const refresh = () => renderResidentEditor(world, entity, inspector);
+    const label = (parent, title, tag = 'input', type = 'text') => {
+        const node = document.createElement('label');
+        node.className = 'form-label';
+        const control = document.createElement(tag);
+        if (tag === 'input') control.type = type;
+        control.className = tag === 'select' ? 'form-select' : 'form-input';
+        if (type === 'checkbox') {
+            node.className = 'sandbox-toggle-card';
+            control.className = '';
+            node.append(control, title);
+        } else node.append(title, control);
+        parent.append(node);
+        return control;
+    };
+    const toggle = label(section, 'Independent routines', 'input', 'checkbox');
+    toggle.checked = enabled;
+    toggle.onchange = () => {
+        world.actionRules ||= {};
+        world.actionRules.residents ||= {};
+        const draft = world.actionRules.residents[entity.id] ||= {
+            homeId: entity.homeLocation || entity.startLocation || world.startLocationId || '' };
+        draft.enabled = toggle.checked;
+        refresh();
+    };
+    const hint = document.createElement('p');
+    hint.className = 'form-hint';
+    hint.textContent = 'With Living World on, this person can decide what to do after an agenda. Routines replace their normal schedule during free time. Enable Basic Needs below for breaks and meals.';
+    section.append(hint);
+    if (!enabled) return;
+    const places = world.locations.filter(row => !row.sessionOrigin);
+    const items = world.entities.filter(row => row.type === 'item' && !row.sessionOrigin);
+    const surfaces = world.entities.filter(row => row.properties?.supportsItems && !row.sessionOrigin);
+    const needs = Object.keys(root.HordeNpcNeeds.definitions).map(id => ({ id, name: id }));
+    const select = (parent, title, row, key, options, empty = 'Choose…') => {
+        const control = label(parent, title, 'select');
+        control.add(new Option(empty, ''));
+        for (const option of options) control.add(new Option(option.name || option.id, option.id));
+        control.value = row[key] || '';
+        control.onchange = () => { row[key] = control.value; };
+    };
+    select(section, 'Home between shifts', plan, 'homeId', places, 'Stay here');
+    const supplies = label(section, 'Use available supplies when needed', 'input', 'checkbox');
+    supplies.checked = !!plan.useSupplies;
+    supplies.onchange = () => { plan.useSupplies = supplies.checked; };
+    const button = (parent, title, click) => {
+        const control = document.createElement('button');
+        control.type = 'button';
+        control.textContent = title;
+        control.className = 'tool-btn';
+        control.onclick = () => { click(); refresh(); };
+        parent.append(control);
+    };
+    for (const [field, title, defaults] of [
+        ['shifts', 'Shift', { start: '09:00', end: '17:00', locationId: plan.homeId }],
+        ['breaks', 'Break', { need: 'rest', threshold: 70, minutes: 10, locationId: plan.homeId }],
+        ['returns', 'Item return', {}]
+    ]) {
+        const rows = plan[field] || [];
+        rows.forEach((row, i) => {
+            const group = document.createElement('fieldset');
+            group.style.cssText = 'display:grid;gap:8px;min-width:0;margin:8px 0;border:1px solid var(--border);border-radius:8px';
+            const legend = document.createElement('legend');
+            legend.textContent = title + ' ' + (i + 1);
+            group.append(legend);
+            section.append(group);
+            const input = (title, key, type, max) => {
+                const control = label(group, title, 'input', type);
+                if (type === 'number') Object.assign(control, { min: 1, max });
+                if (type === 'text') control.maxLength = 180;
+                control.value = row[key] ?? '';
+                control.oninput = () => { row[key] = type === 'number' ? Number(control.value) : control.value; };
+            };
+            if (field === 'returns') {
+                select(group, 'Object', row, 'itemId', items);
+                select(group, 'Pick up from', row, 'fromId', surfaces, 'Any accessible spot');
+                select(group, 'Put on', row, 'surfaceId', surfaces);
+            } else {
+                select(group, 'Destination', row, 'locationId', places);
+                if (field === 'shifts') {
+                    input('From', 'start', 'time');
+                    input('Until', 'end', 'time');
+                } else {
+                    select(group, 'Need', row, 'need', needs);
+                    input('Pressure threshold', 'threshold', 'number', 100);
+                    input('Minutes', 'minutes', 'number', 240);
+                }
+                input('Visible activity', 'activity', 'text');
+            }
+            button(group, 'Remove ' + title.toLowerCase(), () => rows.splice(i, 1));
+        });
+        if (rows.length < 16) button(section, 'Add ' + title.toLowerCase(), () => (plan[field] ||= []).push(defaults));
+    }
+}
+
 function renderNpcNeedsEditor(entity, inspector) {
     const api = globalThis.HordeNpcNeeds;
     if (!api) return;
@@ -971,6 +1079,7 @@ function renderWorldEntities(mode = 'people') {
             renderNpcNeedsEditor(ent, div);
             renderNpcHealthEditor(ent, div);
             renderNpcPersonalityEditor(ent, div);
+            renderResidentEditor(world, ent, div);
             ent.visuals = isPlainObject(ent.visuals) ? ent.visuals : {};
             div.querySelector('.ent-dialogue-color').oninput = event => {
                 ent.visuals.dialogueColor = /^#[0-9a-f]{6}$/i.test(event.target.value)
@@ -1504,6 +1613,19 @@ function renderWorldEntities(mode = 'people') {
                 ent.properties.supportsItems = event.target.checked;
                 updateWorldTokenCount();
             };
+            const serving = document.createElement('label');
+            serving.className = 'sandbox-toggle-card';
+            const toggle = document.createElement('input');
+            toggle.type = 'checkbox';
+            toggle.checked = !!ent.properties?.npcConsumable;
+            serving.append(toggle, 'Edible supply for residents');
+            toggle.onchange = () => {
+                ent.properties ||= {};
+                ent.properties.npcConsumable = toggle.checked;
+                if (toggle.checked && !ent.properties.needEffects?.length)
+                    ent.properties.needEffects = [{ need: 'sustenance', cause: 'hunger', delta: -60 }];
+            };
+            div.querySelector('.ent-supports-items').closest('label').after(serving);
         }
         const homeControl = div.querySelector('.ent-home');
         if (homeControl) homeControl.onchange = (e) => { ent.homeLocation = e.target.value; updateWorldTokenCount(); };

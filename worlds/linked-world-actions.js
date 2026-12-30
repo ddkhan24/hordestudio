@@ -12,6 +12,8 @@ const discoveryApi = typeof module !== 'undefined' && module.exports
     ? require('./dynamic-object-discovery') : root.HordeDynamicObjectDiscovery;
 const contextualApi = typeof module !== 'undefined' && module.exports
     ? require('./contextual-object-resolution') : root.HordeContextualObjectResolution;
+const physical = typeof module !== 'undefined' && module.exports
+    ? require('./rpg-simulation') : root.HordeRpgSimulation;
 const copy = value => value === undefined ? undefined : structuredClone(value);
 const safeId = value => typeof value === 'string' && /^[a-zA-Z][a-zA-Z0-9_-]{0,119}$/.test(value);
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
@@ -125,7 +127,7 @@ function seedAuthoredSceneItems(working, locationId, sessionId) {
             && (!entity.definition.sessionOrigin || entity.definition.sessionOrigin === sessionId)
             && itemKey(entity.definition.name) === itemKey(name)
             && (entity.definition.sceneSourceKey
-                ? entity.definition.sceneSourceKey === sourceKey
+                ? entity.definition.sceneOrigin === locationId && entity.definition.sceneSourceKey === sourceKey
                 : entity.definition.sceneOrigin === locationId
                     || [entity.definition.locationId, entity.definition.location,
                         entity.definition.startLocation].includes(locationId)
@@ -160,6 +162,29 @@ function previewAuthoredSceneItems(world, session, locationId) {
     const candidate = working.prepare();
     working.rollback();
     return candidate;
+}
+// New campaigns can start with room stock before the first model turn.
+// Seed all configured rooms together so residents can handle stock while
+// the player is elsewhere. Never recreate objects in legacy, played saves.
+function initializeRoomStock(world, session) {
+    if (!world.actionRules?.unified || !session?.id || session.history?.length
+        || session.sceneItemSeeds && Object.keys(session.sceneItemSeeds).length) return;
+    const rooms = (world.locations || []).filter(place => place.id && (!place.sessionOrigin
+        || place.sessionOrigin === session.id) && Array.isArray(place.items) && place.items.length);
+    if (!rooms.length) return;
+    const working = workingApi.createWorkingState(world, session);
+    try {
+        if (!session.sceneItemSeeds) working.writeSession('sceneItemSeeds', field => { field.value = {}; });
+        for (const place of rooms) seedAuthoredSceneItems(working, place.id, session.id);
+        const result = working.prepare();
+        workingApi.assertWorldModelInvariants(world, session, result);
+        const known = new Set(world.entities.map(row => row.id));
+        for (const d of result.world.entities) if (!known.has(d.id)) {
+            world.entities.push(d);
+            (session.entityStates ||= {})[d.id] = result.session.entityStates[d.id];
+        }
+        session.sceneItemSeeds = result.session.sceneItemSeeds;
+    } finally { working.rollback(); }
 }
 function countItemStock(world, session, locationId, targetId) {
     const items = (world?.entities || []).filter(entity => entity?.type === 'item');
@@ -483,7 +508,8 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
         if (entity.definition?.interactable) {
             const place = entity.state?.location || entity.definition.locationId
                 || entity.definition.location || entity.definition.startLocation;
-            if (place && place !== actorPlace)
+            if (place && (place !== actorPlace || physical && !physical.reachable(value.target_id, actorPlace,
+                key => working.getEntity(key), context.sessionId || working.getSession('id'))))
                 throw new BlockedAction('interactable_out_of_reach');
             const current = entity.state?.interactableState
                 || entity.definition.interactable.initialState;
@@ -631,7 +657,7 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
         && (value.from_anchor_id === undefined || safeId(value.from_anchor_id))
         && (value.relation === undefined || ['on', 'under', 'near'].includes(value.relation))
         && (value.quantity === undefined || Number.isInteger(value.quantity)
-            && value.quantity > 0 && value.quantity <= 100), (value, working) => {
+            && value.quantity > 0 && value.quantity <= 100), (value, working, context = {}) => {
         const quantity = value.quantity || 1;
         if (value.relation && !value.anchor_id)
             throw new BlockedAction('invalid_item_placement');
@@ -662,11 +688,12 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             throw new BlockedAction('item_out_of_reach');
         const sourceInventory = value.from_id === 'player' ? working.getSession('inventory')
             : working.getEntity(value.from_id).state?.inventory;
-        const placement = entity => entity.state?.location || (!entity.state
-            ? entity.definition?.locationId || entity.definition?.location
-                || entity.definition?.startLocation : '');
+        const timeline = context.sessionId || working.getSession('id');
+        const inTimeline = entity => !entity.definition?.sessionOrigin || entity.definition.sessionOrigin === timeline;
+        const placement = entity => own(entity.state, 'location') ? entity.state.location
+            : entity.definition?.locationId || entity.definition?.location || entity.definition?.startLocation || '';
         const namedLoose = working.getEntitiesByFilter(entity =>
-            entity.definition?.type === 'item'
+            inTimeline(entity) && entity.definition?.type === 'item'
             && itemKey(entity.definition.name) === itemKey(value.item_id)
             && placement(entity) === value.from_id);
         let resolvedId = working.getEntity(value.item_id).definition ? value.item_id
@@ -684,6 +711,7 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             if (heldSplits.length === 1) resolvedId = heldSplits[0].id;
         }
         const itemEntity = working.getEntity(resolvedId);
+        if (!inTimeline(itemEntity)) throw new BlockedAction('item_out_of_reach');
         if (itemEntity.state?.expired) throw new BlockedAction('item_expired');
         const sourceItem = Array.isArray(sourceInventory)
             ? sourceInventory.find(item => itemMatches(item, resolvedId)) : null;
@@ -701,7 +729,7 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
         if (sourceIsActor && itemEntity.definition?.type === 'item'
             && !sourceHasInstance && inventoryHas(sourceInventory, transferName)
             && working.getEntitiesByFilter(entity => entity.definition?.type === 'item'
-                && itemKey(entity.definition.name) === itemKey(transferName)).length > 1)
+                && inTimeline(entity) && itemKey(entity.definition.name) === itemKey(transferName)).length > 1)
             throw new BlockedAction('ambiguous_legacy_item_identity');
         // A legacy name-only inventory entry cannot prove ownership of a
         // specific registered instance while a same-named loose copy exists.
@@ -736,12 +764,21 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             throw new BlockedAction('container_closed');
         if (looseItem && barrierId && !passable(barrierId))
             throw new BlockedAction('item_obstructed');
+        const reachable = (id, forbidden) => !physical || physical.reachable(id, actionPlace,
+            key => working.getEntity(key), timeline, forbidden);
+        if (looseItem && !reachable(resolvedId)) throw new BlockedAction('item_out_of_reach');
+        if (looseItem && working.getEntitiesByFilter(pair => pair.definition
+            && (!pair.definition.sessionOrigin || pair.definition.sessionOrigin === timeline)
+            && placement(pair) === actionPlace && ['anchorId', 'containerId'].some(field =>
+                (own(pair.state, field) ? pair.state[field] : pair.definition.properties?.[field]) === resolvedId)
+            && Number(pair.state?.quantity ?? 1) > 0).length)
+            throw new BlockedAction('item_support_in_use');
         if (value.container_id) {
             if (!destinationIsLocation || !sourceIsActor
                 || actorAt(working, value.from_id) !== value.to_id)
                 throw new BlockedAction('invalid_container_placement');
             const container = working.getEntity(value.container_id);
-            if (!container.definition || (container.state?.location
+            if (!container.definition || !reachable(value.container_id, resolvedId) || (container.state?.location
                 || container.definition.locationId || container.definition.location
                 || container.definition.startLocation) !== value.to_id || !passable(value.container_id))
                 throw new BlockedAction('container_unavailable');
@@ -750,12 +787,26 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             const anchor = working.getEntity(value.anchor_id);
             const anchorPlace = anchor.state?.location || anchor.definition?.locationId
                 || anchor.definition?.location || anchor.definition?.startLocation;
-            if (!destinationIsLocation || value.container_id || !anchor.definition
+            if (!destinationIsLocation || value.container_id || !anchor.definition || !reachable(value.anchor_id, resolvedId)
                 || anchorPlace !== actionPlace || anchorPlace !== value.to_id
                 || anchor.state?.reachable === false
                 || anchor.definition?.properties?.reachable === false
                 || value.anchor_id === resolvedId)
                 throw new BlockedAction('item_anchor_unavailable');
+        }
+        function splitUnit() {
+            let suffix = 2;
+            while (working.getEntity(resolvedId + '_' + suffix).definition
+                || context.reservedIds?.has(resolvedId + '_' + suffix)) suffix++;
+            const id = resolvedId + '_' + suffix;
+            if (!safeId(id)) throw new BlockedAction('item_instance_id_exhausted');
+            working.writeEntity(id, entity => {
+                entity.definition = { ...copy(itemEntity.definition), id, splitFromId: resolvedId,
+                    ...(timeline ? { sessionOrigin: timeline } : {}) };
+                entity.state = { ...copy(itemEntity.state || {}), location: '', quantity: 0,
+                    containerId: '', anchorId: '', spatialRelation: '' };
+            });
+            return id;
         }
         if (sourceIsLocation && destinationIsLocation) {
             if (value.from_id !== value.to_id || value.from_id !== actionPlace
@@ -768,19 +819,10 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
                 ?? itemEntity.definition?.quantity ?? 1);
             if (!Number.isInteger(available) || available < quantity)
                 throw new BlockedAction('item_not_held_or_present');
-            let movedId = resolvedId;
+            const movedId = available > quantity ? splitUnit() : resolvedId;
             if (available > quantity) {
-                let suffix = 2;
-                while (working.getEntity(`${resolvedId}_${suffix}`).definition) suffix++;
-                movedId = `${resolvedId}_${suffix}`;
-                if (!safeId(movedId)) throw new BlockedAction('item_instance_id_exhausted');
                 working.writeEntity(resolvedId, entity => {
                     entity.state ||= {}; entity.state.quantity = available - quantity;
-                });
-                working.writeEntity(movedId, entity => {
-                    entity.definition = { ...copy(itemEntity.definition), id: movedId,
-                        splitFromId: resolvedId };
-                    entity.state = { ...copy(itemEntity.state || {}), quantity: 0, location: '' };
                 });
             }
             working.writeEntity(movedId, entity => {
@@ -831,21 +873,8 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             throw new BlockedAction('item_not_held_or_present');
         // A registered stock record can represent several identical units.
         // Moving one unit must not put its ID both at the source and in a hand.
-        let movedId = resolvedId;
-        if (looseItem && sourceBefore > quantity && !destinationIsLocation) {
-            let suffix = 2;
-            while (working.getEntity(`${resolvedId}_${suffix}`).definition) suffix++;
-            movedId = `${resolvedId}_${suffix}`;
-            if (!safeId(movedId)) throw new BlockedAction('item_instance_id_exhausted');
-            working.writeEntity(movedId, entity => {
-                entity.definition = { ...copy(itemEntity.definition), id: movedId,
-                    splitFromId: resolvedId };
-                entity.state = { ...copy(itemEntity.state || {}), location: '', quantity: 0 };
-                entity.state.containerId = '';
-                entity.state.anchorId = '';
-                entity.state.spatialRelation = '';
-            });
-        }
+        const movedId = (looseItem || sourceHasInstance) && sourceBefore > quantity
+            ? splitUnit() : resolvedId;
         if (value.from_id === 'player') working.writeSession('inventory', field => {
             const inventory = field.value || [];
             removeInventoryUnits(inventory, sourceReference, quantity);
@@ -855,7 +884,7 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             removeInventoryUnits(entity.state.inventory, sourceReference, quantity);
         });
         if (destinationIsLocation) {
-            if (itemEntity.definition) working.writeEntity(resolvedId, entity => {
+            if (itemEntity.definition) working.writeEntity(movedId, entity => {
                 entity.state ||= {};
                 entity.state.location = value.to_id;
                 entity.state.quantity = Number(entity.state.quantity || 0) + quantity;
@@ -898,8 +927,8 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             : inventoryUnits(value.from_id === 'player' ? working.getSession('inventory')
                 : working.getEntity(value.from_id).state?.inventory, sourceReference);
         const destinationAfter = destinationIsLocation
-            ? Number(working.getEntity(resolvedId).state?.location === value.to_id
-                ? working.getEntity(resolvedId).state?.quantity || 0 : 0)
+            ? Number(working.getEntity(movedId).state?.location === value.to_id
+                ? working.getEntity(movedId).state?.quantity || 0 : 0)
             : inventoryUnits(value.to_id === 'player' ? working.getSession('inventory')
                 : working.getEntity(value.to_id).state?.inventory, transferName);
         if (sourceAfter !== sourceBefore - quantity
@@ -2416,7 +2445,7 @@ function executeLinkedActions(plan, world, session, context = {}) {
         skipped: [...outcomes].filter(([, result]) => result === 'skipped').map(([id]) => id) };
 }
 const api = { createFactRegistry, createWorldEffectRegistry, executeLinkedActions,
-    parseAuthoredSceneItem, previewAuthoredSceneItems, countItemStock, BlockedAction };
+    parseAuthoredSceneItem, previewAuthoredSceneItems, initializeRoomStock, countItemStock, BlockedAction };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.HordeLinkedWorldActions = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

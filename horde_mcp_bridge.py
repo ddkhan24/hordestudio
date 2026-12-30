@@ -415,6 +415,7 @@ STATIC_FILES = {
     "/worlds/universal-checks.js": ("worlds/universal-checks.js", "text/javascript"),
     "/worlds/dynamic-object-discovery.js": ("worlds/dynamic-object-discovery.js", "text/javascript"),
     "/worlds/contextual-object-resolution.js": ("worlds/contextual-object-resolution.js", "text/javascript"),
+    "/worlds/rpg-simulation.js": ("worlds/rpg-simulation.js", "text/javascript"),
     "/worlds/linked-world-actions.js": ("worlds/linked-world-actions.js", "text/javascript"),
     "/worlds/perception.js": ("worlds/perception.js", "text/javascript"),
     "/worlds/npc-goal-actions.js": ("worlds/npc-goal-actions.js", "text/javascript"),
@@ -4519,8 +4520,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", f"{content_type}; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(raw)
+        # Reloading a World can cancel an in-flight GET. The connection
+        # is gone, so the outer handler must not attempt a second response.
+        try:
+            self.end_headers()
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
 
     def respond_stream(self, status: int, source, size: int, content_type: str) -> None:
         """Send a seekable binary artifact without materializing it in RAM."""

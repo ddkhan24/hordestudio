@@ -26,6 +26,7 @@ function visibleContents(fixture, room, session) {
 }
 
 function roomContents(world, session) {
+    const index = root.HordeRpgSimulation?.ledger(world, session);
     const nearby = (world.entities || []).filter(entity => (!entity.sessionOrigin || entity.sessionOrigin === session.id)
         && positionOf(entity, session) === session.playerLocation
         && [entity, entity.properties || {}, stateOf(entity, session)].every(entry => entry.visible !== false
@@ -48,12 +49,13 @@ function roomContents(world, session) {
         reachable.add(entity.id);
         return true;
     }
-    const here = nearby.filter(entity => accessible(entity));
+    const here = nearby.filter(entity => index
+        ? index.accessible(entity.id, session.playerLocation) : accessible(entity));
     const objects = new Map(here.map(entity => [entity.id, entity]));
     const items = here.filter(entity => entity.type === 'item' && Number(stateOf(entity, session).quantity ?? entity.quantity ?? 1) > 0);
     const fixtures = here.filter(entity => entity.type !== 'npc' &&
         (entity.interactable || entity.type === 'object' || entity.properties?.supportsItems === true));
-    return { items, fixtures, objects };
+    return { items, fixtures, objects, index };
 }
 
 // Also used for a later step in a typed move + interaction. A route can
@@ -103,11 +105,11 @@ function groundDoors(steps, world, session, resolveExit) {
     }
 }
 
-function applyEffect(world, session, type, payload, modules, isLegacySealedExit) {
+function applyEffect(world, session, type, payload, modules, isLegacySealedExit, reservedIds) {
     const working = root.HordeWorkingState.createWorkingState(world, session);
     try {
         const effect = root.HordeLinkedWorldActions.createWorldEffectRegistry();
-        const result = effect.run([{ type, payload }], working, { worldModules: modules, isLegacySealedExit, explicitPlayerChoice: true, sessionId: session.id });
+        const result = effect.run([{ type, payload }], working, { worldModules: modules, isLegacySealedExit, explicitPlayerChoice: true, sessionId: session.id, reservedIds });
         if (!result.changes[0]) return null;
         const candidate = working.prepare();
         root.HordeWorkingState.assertWorldModelInvariants(world, session, candidate);
@@ -199,6 +201,16 @@ const topicAction = entry => ({ kind: 'ask', id: entry.person.id, topic: entry.t
 function parse(ports, world, session, text) {
     if (!session || (!world?.actionRules?.unified && !activeBout(session)) || !text) return null;
     const line = String(text).trim().replace(/^I\s+/i, '').replace(/[.!]$/, '').trim();
+    if (/^(?:ask|tell|say to|hold up|raise|show)\s+/iu.test(line)) {
+        const target = root.HordeRpgSimulation?.addressee(world, session, line);
+        if (target && !target.here) return blocked('You can’t speak to that person here. Look around or wait for them.');
+    }
+    const recall = /^where (?:is|did I (?:leave|put)) (.{1,100}?)\??$/i.exec(line);
+    if (recall && !/[\n?!;"“”*]/.test(recall[1]) && root.HordeRpgSimulation) {
+        const records = root.HordeRpgSimulation.notebook(world, session);
+        const rows = namedHere(records, recall[1]);
+        if (rows.length) return { kind: 'recall', query: recall[1], source: session.playerLocation };
+    }
     if (!line || line.length > 200 || /[\n?!;"“”*]|\b(?:then|while|unless|if)\b/i.test(line)) return null;
     const source = session.playerLocation;
     if (/^(?:look(?: around)?|l)$/i.test(line)) return { kind: 'look', source };
@@ -344,6 +356,7 @@ function reason(result, requiredItem) {
     return { access_denied: 'Access restricted.', insufficient_resource: 'You cannot afford the fare.',
         unpriced_route_cost: 'This fare has no payment rule.', locked_exit: 'This exit is locked.',
         door_locked: 'The door is locked.', actor_cannot_manipulate_items: 'You cannot handle items right now.',
+        item_support_in_use: 'Move the objects on or inside it first.',
         container_closed: 'Open the container first.', item_expired: 'This item has expired.' }[result.reason]
         || 'That action is no longer available here.';
 }
@@ -421,6 +434,13 @@ async function execute(ports, world, session, action) {
     if (action.kind === 'blocked') return fail(action.message);
     const view = ports.worldForSession(world, session);
     const o = optionsFor(ports, view, session);
+    if (action.kind === 'recall') {
+        const rows = namedHere(root.HordeRpgSimulation.notebook(view, session), action.query);
+        const text = rows.map(row => row.name + ' · ' + row.detail).join('\n');
+        if (!text) return fail('You have no record of that item.');
+        report(text);
+        return { ok: true, text };
+    }
     if (action.kind === 'look' || action.kind === 'inspect') {
         const item = [...o.items, ...o.fixtures, ...o.held].find(item => item.id === action.id);
         if (action.kind === 'inspect' && !item) return fail('You cannot see that here.');
@@ -526,7 +546,7 @@ async function execute(ports, world, session, action) {
             let candidate;
             try {
                 candidate = applyEffect(view, session, type, payload, o.modules,
-                    (w, s, exit) => ports.worldExitLegacySealed(s, exit, w));
+                    (w, s, exit) => ports.worldExitLegacySealed(s, exit, w), new Set(world.entities.map(entity => entity.id)));
             } catch (error) {
                 if (error.name !== 'BlockedAction') throw error;
                 const needed = view.entities.find(e => e.id === required)?.name || required;
@@ -698,6 +718,21 @@ function render(ports, sourceWorld, sourceSession, world, session) {
             const chosen = o.destinations[destination.selectedIndex];
             return { kind: 'place', id: item.value, relation: chosen.relation, destination: chosen.id };
         });
+    }
+    if (world.actionRules?.unified && root.HordeRpgSimulation) {
+        const records = root.HordeRpgSimulation.notebook(world, session);
+        if (records.length) {
+            const details = document.createElement('details');
+            const title = document.createElement('summary');
+            title.textContent = 'Object notes (' + records.length + ')';
+            details.append(title);
+            for (const record of records) {
+                const text = document.createElement('p');
+                text.textContent = record.name + ' · ' + record.detail;
+                details.append(text);
+            }
+            list.append(details);
+        }
     }
     section.hidden = !list.childElementCount;
     if (!section.hidden) {

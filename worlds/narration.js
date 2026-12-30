@@ -74,6 +74,20 @@ const introduction = /\b(?:your name|who are you|who (?:am i|are we) (?:speaking
 // adjacent props. Keep the speaker's own evidence about that object and
 // leave other errands out. Broad or ambiguous questions keep the full scene.
 function focusObject(role, input) {
+    // "My cup was on the table" names two props. Current custody and
+    // first-hand transfers take precedence over the old landmark.
+    if (role.objectMemory || role.displayedByPlayer) {
+        const item = role.objectMemory || role.displayedByPlayer;
+        const nearby = (role.nearby || []).filter(row => row.name === item.name);
+        if (!nearby.length) {
+            const fact = role.objectMemory?.holding ? 'I am carrying the ' + item.name + '.'
+                : role.objectMemory?.lastPlaced ? 'I left the ' + item.name + ' ' + role.objectMemory.relation
+                    + ' the ' + role.objectMemory.lastPlaced + ' at ' + role.objectMemory.at + '.' : '';
+            return { ...role, nearby, knowledge: fact ? [{ source: 'my_action', text: fact }] : [],
+                topics: [], activity: '' };
+        }
+        role = { ...role, nearby, objectMemory: undefined };
+    }
     if (!role.nearby?.length) return role;
     const followUp = /(?:^|["“])\s*(?:(?:how do you know|are you sure)|did you (?:see|watch) (?:that|it|me(?: (?:put|leave|set|place|drop) [^?]+)?))\?["”]?\s*$/iu.test(input);
     const words = value => String(value || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
@@ -185,6 +199,48 @@ function dialogueLine(reply, person, input, language) {
     const takes = [...new Set([chosen, reply.spare, reply.quote])].filter(take =>
         typeof take === 'string' && take.trim() && take.length <= 500 && !input.includes(take.trim())
         && !isWritingNote(take) && !/[{}<>\r\n]/u.test(take));
+    if (role.displayedByPlayer && !role.objectMemory) {
+        // A visible crack establishes nothing about who caused it or when.
+        // Keep a character's judgement even if a take invents a backstory.
+        // The speaker can decline payment. An explanation after the
+        // verdict can introduce a sale, owner or accident that never happened.
+        if (/\b(?:owe|pay for|charge me)\b/iu.test(input)) {
+            const item = role.displayedByPlayer.name.toLowerCase();
+            for (const take of takes) {
+                const sentence = take.split(/(?<=[.!?])\s+|[—;]/u)[0].trim();
+                const verdict = sentence.split(/\s+(?:for|because|since|when|if|unless|but|that was)\s+/iu)[0].trim();
+                if (/^(?:no(?:pe)?\b[,.!]?\s*)?(?:no (?:charge|debt)|nothing|that['’]s nothing|you (?:don['’]t|do not) owe (?:me|us)(?: (?:anything|a thing))?|you owe (?:me )?nothing|we['’]re (?:even|square)|keep your money|i['’]m not charging you|you['’]re (?:fine|good))[.!]?$/iu.test(verdict)) {
+                    const subject = sentence.slice(verdict.length).toLowerCase().replace(/^ for (?:the )?/u, '').replace(/[.!]$/u, '');
+                    if (subject && (['this','that','it'].includes(subject) || item.split(' ').includes(subject))) return sentence;
+                    return /[.!]$/u.test(verdict) ? verdict : verdict + '.';
+                }
+                if (/^(?:no|nah|nope)[.! ,]/iu.test(sentence)) return sentence.split(/[,.! ]/u)[0] + '.';
+            }
+            return 'I’d need more than that to put it on your bill.';
+        }
+        const backstory = /\b(?:since|already|when I|last|before|yesterday|always|years?|been|old|came in|first got|winter|summer|spring|autumn|that['’]s from|from the|caused|cracked|broke|you owe|you paid|you bought|you ordered|I (?:made|saw|heard|remember|watched|bought|sold|fired|dropped|broke|fixed|told)|you (?:made|broke|dropped|cracked))\b/iu;
+        const grounded = takes.find(take => !backstory.test(take));
+        if (grounded) return grounded;
+        const line = takes.flatMap(take => take.split(/(?<=[.!?])\s+/u)).find(part =>
+            !backstory.test(part) && part.split(/\s+/u).length >= 2);
+        if (line) return line;
+        return 'Let me have a closer look.';
+    }
+    if (role.objectMemory && /\b(?:where|moved|who took|what happened to)\b/iu.test(input)) {
+        const { lastPlaced, at, holding } = role.objectMemory;
+        if (holding) return takes.map(take => take.split(/(?<=[.!?])\s+/u)[0])
+            .find(take => /^I(?:(?:['’]ve| have) (?:got )?it|['’]m (?:holding|carrying) it)[.!]?$/iu.test(take))
+            || 'I’ve got it.';
+        if (lastPlaced) {
+            const grounded = takes.find(take => [lastPlaced, at].every(name => take.toLowerCase().includes(name.toLowerCase()))
+                && /\bI (?:put|left|set|took|moved|carried|brought|dropped)\b/iu.test(take)
+                && !/\b(?:still|didn['’]t|never|haven['’]t|wasn['’]t)\b/iu.test(take));
+            const sentence = grounded?.split(/(?<=[.!?])\s+/u)[0].split(/,\s+/u)[0];
+            return sentence && [lastPlaced, at].every(name => sentence.toLowerCase().includes(name.toLowerCase()))
+                && !/\b(?:after|before|because|while|when|until|since)\b/iu.test(sentence)
+                ? sentence.replace(/([^.!?])$/u, '$1.') : role.knowledge[0].text;
+        }
+    }
     // Keep the speaker's direct answer. Discard an invented excuse for
     // missing the event, or an unsupported second sensory channel.
     if (role.sawPlacement !== undefined) {
@@ -348,6 +404,16 @@ function roomRequest(model, language, input, world, session, view, facts, action
             evidence.scene = '';
             evidence.avoidRepeating = [];
         }
+        if (action === 'wait' && facts.handling) {
+            evidence.handling = Object.fromEntries(Object.entries(facts.handling)
+                .filter(([, value]) => value).map(([field, value]) => [field, describe(value)]));
+            evidence.request = 'Observe the confirmed transfer.';
+            evidence.people = [];
+            evidence.objects = [];
+            evidence.fixtures = [];
+            evidence.scene = '';
+            evidence.avoidRepeating = [];
+        }
         // Offer one real subject. A bag of unrelated nouns encourages
         // invented interactions between them, particularly during a look.
         if (action === 'look' || action === 'travel') {
@@ -363,10 +429,12 @@ function roomRequest(model, language, input, world, session, view, facts, action
             }
         }
     }
-    const craft = evidence.focus && (action === 'look' || action === 'travel')
+    const craft = evidence.handling
+        ? 'Describe only the witnessed transfer in one sentence. Identify the actor by the supplied label. At pickup, the item ends in their hands. At placement, it ends on the given support. Use one listed detail. Do not explain its history or add new lighting. No extra gestures, prop, sound, dialogue or explanation.'
+        : evidence.focus && (action === 'look' || action === 'travel')
         ? 'Zoom in on focus. Name the object and its supplied position in ordinary prose. Use only its listed material, detail and surroundings. If position is blank, leave its support unspecified. A single sentence is enough. No other people, sounds, props, signs, damage, additions or invented history. Keep the object still.'
         : action && action !== 'look'
-        ? 'The request is the actual result of a ' + action + ' action. Open on its physical consequence, close enough to feel it. Choose one precise detail specific to the object or place, in 15–45 words. The result is already printed below your paragraph. Do not restate it. Freeze positions at the supplied end state. No further movement, dialogue, damage, clue, backstory or new prop. No roll call or list.'
+        ? 'The request is the actual result of a ' + action + ' action. Open on its physical consequence, close enough to feel it. Choose one precise detail specific to the object or place, in 15–45 words. The result is already printed below your paragraph. Do not restate it. Use only the supplied physical detail. No origin, age, imagined use, ownership, damage, weather or lighting. Freeze positions at the supplied end state. No further movement, dialogue, damage, clue, backstory or new prop. No roll call or list.'
         : quietCraft;
     const request = { model, stream: false, temperature: 0.55, max_tokens: 550,
         messages: [{ role: 'system', content: 'The World already resolved this observation. ' + language + ' '

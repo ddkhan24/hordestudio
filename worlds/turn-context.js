@@ -370,16 +370,22 @@ function coversObservation(intent, input) {
 function conversationTarget(intent, draft, people) {
     const steps = intent?.steps || [];
     const talk = steps.filter(step => ['speech', 'question'].includes(step.kind));
+    const gestures = steps.filter(step => step.kind === 'gesture');
+    const shown = gestures.length === 1 && steps.indexOf(gestures[0]) < steps.indexOf(talk[0])
+        && !gestures[0].target_ids?.length && draft?.actions?.find(action =>
+            action.kind === 'physical' && action.request === gestures[0].source_quote
+            && action.response?.[0]?.events?.some(event => event.type === 'interaction'
+                && event.actor_id === 'player' && event.action === action.request));
     if (talk.length !== 1 || talk[0].social_purpose === 'action_request'
-        || steps.some(step => step !== talk[0] && !['context', 'observation'].includes(step.kind)
+        || steps.some(step => step !== talk[0] && !(shown && step === gestures[0]) && !['context', 'observation'].includes(step.kind)
             || step.depends_on?.length || step.actor_id && step.actor_id !== 'player')
         || !draft?.actions?.length || draft.actions.some(action =>
-            !['speech', 'question', 'observation'].includes(action.kind)
+            action !== shown && !['speech', 'question', 'observation'].includes(action.kind)
             || Object.keys(action.effects || {}).length || action.depends_on?.length)) return null;
     const targets = new Set([...(talk[0].target_ids || []), talk[0].recipient_id].filter(Boolean));
     if (targets.size !== 1) return null;
     const person = people.find(item => targets.has(item.id) && item.reachable && item.visible);
-    if (!person) return null;
+    if (!person || shown && !person.displayedByPlayer) return null;
     const action = draft.actions.find(entry => entry.kind === talk[0].kind);
     if (!action?.response?.[0]?.speech?.some(row => row.speaker === 'player')) return null;
     return { person, action };
@@ -402,6 +408,7 @@ function dialogueRequest(model, language, playerInput, location, people, directi
 Return one JSON object {"replies":[{"npc_id":"supplied ID","basis":"copy one relevant fact exactly or leave empty","quote":"only the words spoken","spare":"a tighter alternative line","beat":""}]}. One reply per person. No markup, quoted stage directions or extra quotation marks. The UI supplies the speaker.
 ${HordeWorldNarration.speechCraft}
 Nearby is visible now. If given answerPosition, lead with that exact position in both takes, with no other landmark. Knowledge is past, oldest first. When witnessedPlacement is true, you saw the player put it there. When false, point it out but admit you missed the placement. Seeing a pickup does not prove a later placement. If sawPlacement is supplied answer that yes/no question in at most six words. No excuses for what you missed.
+displayedByPlayer is the item the player is showing you right now. It stays in their hand. Answer directly with a decision or opinion. Give no history, age, origin, previous owner or cause of damage. Do not assume purchases, orders, prices, or anything owed. If asked about payment without evidence of a sale, answer in a single short sentence in each take. Leave out the reason. In spare, answer the question in six words or fewer without giving a reason. objectMemory belongs to you. If holding, you have it. If lastPlaced, tell them exactly where YOU left it, naming both the support and place in both takes. You cannot see whether it is still there.
 Conversation tells you what was said. Your last claim is never proof of itself. When asked how you know, use only a personal observation from knowledge, a visible detail from nearby or an explicit fact from topics. If there is none, walk the claim back in your own voice. Do not invent who read, handled, saw or signed a document.
 Read playerInput as the latest line. Respond as the speaker in first person. In conversation, self is you and player is the person addressing you. First copy a short phrase from the evidence into basis. Use it as the ONLY concrete premise of the line. A my_action is something I did myself. Anything I was told is hearsay. If challenged, account for the last thing I actually said. Was it a guess, personal experience or something I heard? Admit the difference. No invented incident to prove a point.
 For an open question, volunteer one preference or practical judgment about something right here. Put the personality in the phrasing, the price of an answer, or the part that goes unsaid. Keep the facts small. No extra witnesses, names, numbers, dates, evidence, customers, transactions or events. No new actions by the player. Use direction, persona and voice as private acting notes. Topics are the speaker’s own lines and may be paraphrased when relevant.

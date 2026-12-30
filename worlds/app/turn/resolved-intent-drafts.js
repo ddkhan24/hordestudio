@@ -524,6 +524,9 @@ function worldResolvedIntentPeople(world, beforeSession, afterSession, input, ex
     const byId = new Map(scene?.people.map(person => [person.id, person]));
     const controls = globalThis.HordeWorldSceneControls;
     const nearby = scene && controls?.visibleObjects?.((0, __hordeExtractPorts__.worldForSession)(world, afterSession), afterSession, scene, input);
+    const physical = globalThis.HordeRpgSimulation;
+    const index = physical?.ledger(world, afterSession);
+    const displayed = physical?.displayedItem(world, afterSession, input);
     return (0, __hordeExtractPorts__.sessionNpcs)(world, afterSession).filter(npc =>
         afterSession.entityStates?.[npc.id]?.location === afterSession.playerLocation
         && (0, __hordeExtractPorts__.isNpcActive)(afterSession.entityStates[npc.id])
@@ -539,8 +542,12 @@ function worldResolvedIntentPeople(world, beforeSession, afterSession, input, ex
                 beforeSession.history || afterSession.history, npc.id, excludedMessageId);
             const knowledgeQuery = [input, npcState.goal,
                 npcState.goalSteps?.[npcState.goalStepIndex || 0]].filter(Boolean).join(' ');
+            const sees = globalThis.HordeWorldPerception?.canSeeHere(world, afterSession, npc);
+            const memory = physical?.objectMemory(world, afterSession, npc, input, index);
             return { id: npc.id, name: perceived?.name || npc.name,
-                ...(nearby?.length && globalThis.HordeWorldPerception?.canSeeHere(world, afterSession, npc)
+                ...(sees && displayed ? { displayedByPlayer: { name: displayed.name, detail: displayed.detail } } : {}),
+                ...(memory ? { objectMemory: memory } : {}),
+                ...(nearby?.length && sees
                     ? { nearby: controls.speakerObjects(nearby, npc, afterSession) } : {}),
                 description: perceived?.description || '',
                 ...(perceived && !perceived.knownName ? { nameKnown: false, privateCharacterName: npc.name } : { nameKnown: true }),

@@ -399,15 +399,22 @@ server.serve_forever()
         await type('open Witness Cabinet', 'You open Witness Cabinet.');
         await type('take Witness Slip', 'You take Witness Slip.');
         const original = (await read()).clock;
-        responses.push({ finish_reason: 'length', content: '{"protocol":"resolved_intent_v1","steps":[' },
-            { content: { protocol: 'resolved_intent_v1', steps: [
-                { kind: 'observation', source_quote: 'I hold up the Witness Slip to read it.', target_id: 'lr_witness_slip' },
-                { kind: 'question', source_quote: 'Has anyone signed it?', utterance: 'Has anyone signed it?',
-                    social_purpose: 'conversation' }
-            ] } });
+        const beforeReading = modelCalls.length;
         const observed = await freeform('I hold up the Witness Slip to read it. Has anyone signed it?');
         assert.match(observed, /The box for a name has been cut out/);
         assert.equal((await read()).clock, original + 1);
+        assert.equal(modelCalls.length, beforeReading, 'A held document can be read without a provider call');
+        assert.equal(captured.length, 2);
+        // A broader observation still exercises the truncated intent retry.
+        responses.push({ finish_reason: 'length', content: '{"protocol":"resolved_intent_v1","steps":[' },
+            { content: { protocol: 'resolved_intent_v1', steps: [
+                { kind: 'observation', source_quote: 'I study the Witness Slip in the window light.', target_id: 'lr_witness_slip' },
+                { kind: 'question', source_quote: 'Has anyone signed it?', utterance: 'Has anyone signed it?',
+                    social_purpose: 'conversation' }
+            ] } });
+        const studied = await freeform('I study the Witness Slip in the window light. Has anyone signed it?');
+        assert.match(studied, /The box for a name has been cut out/);
+        assert.equal((await read()).clock, original + 2);
         assert.equal(captured.length, 4);
         assert.equal(captured.at(-1).reasoning.effort, 'minimal');
         assert.deepEqual(captured.at(-1).messages.at(-1), captured.at(-2).messages.at(-1));

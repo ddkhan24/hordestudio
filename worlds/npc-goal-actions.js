@@ -904,8 +904,13 @@ function executeNpcGoalStep(npc, step, world, session, context = {}) {
             detail: result.blockedReasons?.get(actionId)
                 || result.actionFailures?.find(item => item.action_id === actionId)?.reason
                 || result.errors?.[0]?.reason || '' };
-    return { ok: true, candidate: result.working.prepare(), event,
-        events: result.verifiedEvents };
+    // Keep the authored stock reference for goal completion, but record the
+    // actual unit in the event history used for custody and eyewitnesses.
+    const split = result.confirmedEffects?.find(effect => effect.action_id === actionId
+        && effect.type === 'item_transfer')?.split_instances?.[0];
+    const events = split ? result.verifiedEvents.map(proof => proof.id === event.id
+        ? { ...proof, item_id: split.id, item: split.id } : proof) : result.verifiedEvents;
+    return { ok: true, candidate: result.working.prepare(), event, events };
 }
 const api = { executeNpcGoalStep, npcGoalOptions, decideNpcGoalStep,
     selectNpcGoal, rememberNpcGoal, goalDefinition, evaluateObservationReactions,

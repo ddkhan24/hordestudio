@@ -111,7 +111,7 @@ async function play(browser, scenario) {
         fs.rmSync(config,{recursive:true,force:true});
     }
 }
-async function visit(browser, {model, steps, name, expect = {}, worldId, start, focus, narrateActions}, origin) {
+async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, worldId, start, focus, narrateActions}, origin) {
     assert(Object.hasOwn(prices,model) && Array.isArray(steps));
     const run = {model, name, turns:[], errors:[]};
     runs.push(run);record();
@@ -222,6 +222,11 @@ async function visit(browser, {model, steps, name, expect = {}, worldId, start, 
                     return [e.id,[a.location,a.goalActionIndex,a.goalStatus,a.goalBlockedReason]];
                 }));
                 const allowed=HordeWorldPlayerView.scene(w,s).people.map(e=>e.name);
+                const physical=HordeRpgSimulation.ledger(w,s);
+                const stock=Object.fromEntries([...physical.items].map(([id,item])=>[id,item.quantity]));
+                const custody=Object.fromEntries([...physical.items].map(([id,item])=>[id,item.ownerId]));
+                const lives=Object.fromEntries(Object.entries(s.entityStates)
+                    .filter(([,state])=>state.rpgLife).map(([id,state])=>[id,state.rpgLife]));
                 const placements=Object.fromEntries(w.entities.filter(e=>e.type==='item').map(e=>{
                     const a=s.entityStates[e.id]||{};
                     const field=key=>Object.hasOwn(a,key)?a[key]:e.properties?.[key];
@@ -238,6 +243,7 @@ async function visit(browser, {model, steps, name, expect = {}, worldId, start, 
                         : '#world-messages-container .msg:last-child .world-room-impression')?.textContent,
                     text:s.history.length>count?messages.at(-1)?.innerText||'':'',raw:last?.text,role:last?.role,speech:last?.speechAttributions,feedback:get('world-room-action-feedback'),
                     error:get('world-turn-error-text'),cast:allowed,names:Object.fromEntries(view.names),actorStates,placements,witnesses,
+                    lives,custody,stock,issues:physical.issues,
                     inventory:s.inventory.map(item=>item.id||item.name||item),ledger:s.entityStates.lr_flood_ledger,press:s.entityStates.lr_press?.interactableState || 'ready',
                     door:s.unlockedExits?.lr_registry_door,quest:s.quests?.[0]?.status,exits:get('world-exits-list'),
                     audit:last?.callAudit,rejected:s.lastTurnAudit?.rejected,receipt:s.worldTurnReceipts?.at(-1)?.receipt,
@@ -259,13 +265,20 @@ async function visit(browser, {model, steps, name, expect = {}, worldId, start, 
             }
             if (input === '@reload' && run.turns.length > 1) {
                 const prior = run.turns.at(-2);
-                for (const field of ['at','minute','turn','press','quest','door','inventory','names','actorStates','placements','witnesses'])
+                for (const field of ['at','minute','turn','press','quest','door','inventory','names','actorStates','placements','witnesses','lives','custody','stock','issues'])
                     try { assert.deepEqual(current[field],prior[field]); }
                     catch { fail('Reload changed ' + field); }
             }
             for (const [field,value] of Object.entries(expect[run.turns.length] || {}))
                 try { assert.deepEqual(field.split('.').reduce((o,k)=>o?.[k],current),value); }
                 catch { fail('Unexpected ' + field); }
+            const check = dialogue[run.turns.length];
+            if (check) {
+                const line = current.speech?.find(row => row.speaker === check.speaker)?.statement?.toLowerCase() || '';
+                if (!line || check.contains?.some(word => !line.includes(word.toLowerCase()))
+                    || check.excludes?.some(word => line.includes(word.toLowerCase())))
+                    fail('Dialogue did not match the observed facts.');
+            }
             if (run.errors.length) break;
         }
         if (!run.turns.some(turn => turn.calls.some(call => call.status === 200)))

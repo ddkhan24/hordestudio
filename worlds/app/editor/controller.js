@@ -765,6 +765,11 @@ async function saveWorld({ playtest = false } = {}) {
     const w = ports.state.editingWorld;
     if (!w) return;
     if (!(0, ports.validateWorldStartingQuestDrafts)(w)) return false;
+    try { globalThis.HordeRpgSimulation?.validate(w); }
+    catch (error) {
+        (0, ports.showToast)(error.message, 'error');
+        return false;
+    }
     globalThis.HordeWorldLore?.migrate(w);
 
     w.name = document.getElementById('w-studio-name').value.trim();

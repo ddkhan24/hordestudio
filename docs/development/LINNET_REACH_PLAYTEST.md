@@ -1,5 +1,7 @@
 # Linnet Reach playtest
 
+For the independent routines and the green cup, see [Playing and authoring the RPG simulation](../worlds/RPG_SIMULATION.md). The ending routes below test the district investigation separately.
+
 ## Results from OpenRouter
 
 DeepSeek V4 Flash and Aion 2.0 each reached the public hearing and the protected review in isolated Chromium sessions using the local World bridge. Both endings survived a reload. The test used the same provider model for interpretation and narration. Exact room commands and buttons resolve locally.
