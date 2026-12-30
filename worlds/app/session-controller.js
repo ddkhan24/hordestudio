@@ -222,6 +222,10 @@ function openSessionZero(onDone) {
     // complete timeline and restore it when X/Escape/Cancel dismisses the modal.
     const sessionSetupSnapshot = JSON.parse(JSON.stringify(sess));
     const prefs = sess.storyPrefs || {};
+    const narrateActions = document.getElementById('sz-narrate-actions');
+    const narrationOption = document.getElementById('sz-narration-option');
+    if (narrationOption) narrationOption.hidden = !world?.actionRules?.unified;
+    if (narrateActions) narrateActions.checked = prefs.narrateActions === true;
     toneInput.value = prefs.tone || '';
     focusInput.value = prefs.focus || '';
     pacingInput.value = prefs.pacing || '';
@@ -381,6 +385,7 @@ function openSessionZero(onDone) {
     };
 
     const readPreferences = () => ({
+        ...(narrateActions?.checked ? { narrateActions: true } : {}),
         tone: toneInput.value,
         focus: focusInput.value,
         pacing: pacingInput.value,
@@ -396,6 +401,7 @@ function openSessionZero(onDone) {
     focusInput.onchange = refreshSummary;
     pacingInput.onchange = refreshSummary;
     notesInput.oninput = refreshSummary;
+    if (narrateActions) narrateActions.onchange = markDirty;
 
     const finish = () => {
         if (finished) return;

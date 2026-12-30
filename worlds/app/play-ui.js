@@ -175,6 +175,7 @@ function setupWorldPlayLogic() {
     };
     syncWorldAudioToggle();
     document.getElementById('world-action-dismiss').onclick = () => {
+        globalThis.HordeWorldSceneControls?.stopNarrating?.();
         document.getElementById('world-room-action-feedback').textContent = '';
         document.getElementById('world-user-input').focus();
     };

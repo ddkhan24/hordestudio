@@ -692,7 +692,9 @@ function npcGoalStepSatisfied(npc, step, world, session) {
         if (world.locations?.some(place => place.id === payload.to_id))
             return itemState?.location === payload.to_id
                 && Number(itemState.quantity ?? 1) > 0
-                && (!payload.anchor_id || itemState.anchorId === payload.anchor_id);
+                && (!payload.container_id || itemState.containerId === payload.container_id)
+                && (!payload.anchor_id || itemState.anchorId === payload.anchor_id
+                    && (itemState.spatialRelation || 'on') === (payload.relation || 'on'));
         const destination = payload.to_id === 'player'
             ? session.inventory : session.entityStates?.[payload.to_id]?.inventory;
         return Array.isArray(destination) && destination.some(entry =>
@@ -842,7 +844,10 @@ function executeNpcGoalStep(npc, step, world, session, context = {}) {
         passage_id: passageId, actor_id: actor, status: 'completed' };
     if (effect.type === 'item_transfer') Object.assign(event,
         { type: 'inventory', action: payload.to_id === actor ? 'pickup'
-            : payload.to_id === location ? 'place' : 'give', item: payload.item_id });
+            : payload.to_id === location ? 'place' : 'give', item: payload.item_id,
+            item_id: payload.item_id, from_id: payload.from_id, to_id: payload.to_id,
+            ...(payload.anchor_id ? { anchor_id: payload.anchor_id, relation: payload.relation || 'on' } : {}),
+            ...(payload.container_id ? { container_id: payload.container_id } : {}) });
     if (effect.type === 'item_introduce') Object.assign(event,
         { type: 'discovery', target_id: payload.id, item: payload.name });
     if (effect.type === 'interactable_transition') Object.assign(event,

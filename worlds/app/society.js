@@ -398,7 +398,8 @@ function addNpcKnowledge(world, sess, npcRef, raw, defaults = {}) {
         || (entry.sourceType !== 'told' && item.sourceType === entry.sourceType
             && !item.sourceObservationId && !entry.sourceObservationId
             && ((entry.eventId && item.eventId === entry.eventId)
-                || String(item.text || '').toLowerCase() === entry.text.toLowerCase())));
+                || (!entry.kind?.startsWith('physical_')
+                    && String(item.text || '').toLowerCase() === entry.text.toLowerCase()))));
     if (duplicate) {
         if (entry.confidence > Number(duplicate.confidence || 0)) Object.assign(duplicate, entry);
         return duplicate;

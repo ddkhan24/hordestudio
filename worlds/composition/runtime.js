@@ -58,6 +58,7 @@ let getHordeWorldPlayUiInstanceCache;
 
 function getHordeWorldPlayUiInstance() {
     if (!getHordeWorldPlayUiInstanceCache) getHordeWorldPlayUiInstanceCache = HordeWorldPlayUi.create({
+        get narrateRoomAction() { return getHordeWorldTurnControllerInstance().narrateRoomAction; },
         get worldGameRulesForDisplay() { return worldGameRulesForDisplay; },
         get rollSecureDie() { return rollSecureDie; },
         get getExitDirection() { return getExitDirection; },

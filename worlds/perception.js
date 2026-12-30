@@ -1,4 +1,4 @@
-/* Deterministic, opt-in perception of confirmed World events. Rules belong to
+/* Deterministic local sight and authored perception of confirmed World events. Rules belong to
  * the World definition; observations stay in the existing NPC entity state. */
 (function (root) {
 'use strict';
@@ -51,6 +51,71 @@ function matchingRule(world, event) {
     return (world.perceptionRules || []).find(rule => rule?.on
         && Object.entries(rule.on).every(([key, value]) => event[key] === value));
 }
+// Ordinary handling is visible in the room. Never use this shortcut for
+// another room, an actor in transit or the contents of a closed container.
+function visible(entry) {
+    return entry?.visible !== false && !entry?.hidden && !entry?.secret && !entry?.invisible;
+}
+function canSeeHere(world, session, npc, locationId = session.playerLocation) {
+    const state = session.entityStates?.[npc.id];
+    const config = world.perception?.channels?.sight;
+    return !!locationId && npc.type === 'npc' && state?.location === locationId
+        && !state.journey && config?.enabled !== false && config !== false
+        && [npc, npc.properties, state].every(entry => visible(entry) && !entry?.blind
+            && !entry?.asleep && !['dead', 'gone', 'departed', 'unconscious', 'sleeping', 'asleep'].includes(entry?.status)
+            && entry?.senses?.sight !== false && entry?.senses?.sight?.enabled !== false)
+        && finite(state.senses?.sight?.threshold ?? npc.senses?.sight?.threshold, finite(config?.threshold, 0)) <= 2;
+}
+function localWitnesses(world, session, event) {
+    if (event.status !== 'completed' || !event.location_id || matchingRule(world, event)) return [];
+    const actor = event.actor_id === 'player' ? session.playerState
+        : world.entities.find(entity => entity.id === event.actor_id);
+    if (![actor, actor?.properties, session.entityStates?.[event.actor_id]].every(visible)) return [];
+    return world.entities.filter(npc => npc.id !== event.actor_id
+        && npc.id !== session.playerEntityId && (!npc.sessionOrigin || npc.sessionOrigin === session.id)
+        && !(session.originId && npc.playerOriginIds?.includes(session.originId))
+        && canSeeHere(world, session, npc, event.location_id)).map(npc => npc.id);
+}
+// Derive only the public, physical part of a confirmed action. Never use
+// the actor's intention, a proposal, or a whole model passage as evidence.
+function observableAction(world, session, event) {
+    const name = id => {
+        const object = id && world.entities.find(entity => entity.id === id);
+        return object && [object, object.properties, session.entityStates?.[id]].every(visible) ? object.name : '';
+    };
+    if (event.type === 'environment') {
+        const verb = ({ open: 'opened', closed: 'closed', locked: 'locked' })[event.action];
+        const object = name(event.target_id);
+        return verb && object ? verb + ' the ' + object + '.' : '';
+    }
+    if (event.type !== 'inventory') return '';
+    const item = name(event.item_id || event.item);
+    if (!item) return '';
+    if (['pickup', 'add', 'take'].includes(event.action)) return 'picked up the ' + item + '.';
+    if (!['drop', 'place', 'move'].includes(event.action)) return '';
+    const parent = event.container_id || event.anchor_id;
+    const relation = event.container_id ? 'in' : ['on', 'under', 'near'].includes(event.relation) ? event.relation : 'on';
+    if (parent && !name(parent)) return '';
+    return 'put the ' + item + ' ' + (parent ? relation + ' the ' + name(parent) : 'on the ground') + '.';
+}
+// Bind a linked inventory event at the instant its matching transfer ran.
+// A later step may leave the room, take the item back or close a container.
+function transferRecord(world, session, event, payload, itemId) {
+    if (event?.type !== 'inventory' || event.actor_id !== 'player'
+        || event.status !== 'completed' || !itemId || !session.playerLocation) return;
+    const from = payload.from_id, to = payload.to_id, room = session.playerLocation;
+    if (!(from === room && to === 'player' || from === 'player' && to === room
+        || from === room && to === room && payload.anchor_id)) return;
+    const transfer = { ...event, location_id: room, item_id: itemId, from_id: from, to_id: to,
+        ...(payload.anchor_id ? { anchor_id: payload.anchor_id, relation: payload.relation || 'on' } : {}),
+        ...(payload.container_id ? { container_id: payload.container_id } : {}) };
+    const action = to === 'player' ? 'take' : from === room ? 'move' : 'drop';
+    const fact = observableAction(world, session, { ...transfer, action });
+    if (!fact || matchingRule(world, transfer)) return;
+    transfer.witnessed_by = ['player', ...localWitnesses(world, session, transfer)];
+    transfer.evidence = 'The player ' + fact;
+    return transfer;
+}
 function perceiveConfirmedEvent(world, session, event, options = {}) {
     if (event?.status !== 'completed' || !event.id) return [];
     const rule = matchingRule(world, event);
@@ -102,7 +167,7 @@ function perceiveConfirmedEvent(world, session, event, options = {}) {
     }
     return saved;
 }
-const api = { perceiveConfirmedEvent, matchingRule, reach };
+const api = { perceiveConfirmedEvent, matchingRule, reach, canSeeHere, localWitnesses, observableAction, transferRecord };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.HordeWorldPerception = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

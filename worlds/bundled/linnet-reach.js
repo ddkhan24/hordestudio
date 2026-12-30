@@ -46,7 +46,7 @@ function createLinnetReachWorld() {
     };
 
     return {
-        id: 'linnet_reach', linnetReachRevision: 2, name: 'Linnet Reach', icon: '🕯️',
+        id: 'linnet_reach', linnetReachRevision: 3, name: 'Linnet Reach', icon: '🕯️',
         description: 'A neighborhood on the tidal steps. Trace the evidence of a flood decision, then decide whose names the public notice will carry.',
         outputLanguage: 'en',
         narrationStyle: 'A working riverside district in the rain. Let the way people mend, mark and reuse things carry the history. Write with the economy of a local who has a boat to catch. Use one concrete detail that matters now, then leave space for the player.',
@@ -178,9 +178,11 @@ function createLinnetReachWorld() {
                 'silent', [{ from: 'silent', to: 'rung', actionLabel: 'Ring the test bell' }]),
             surface('lr_clinic_bench', 'Clinic Bench', 'lr_clinic', 'A painted oak bench. Space beside the blankets has been cleared for fresh gauze.'),
             item('lr_gauze', 'Gauze Packet', 'lr_tea',
-                'Clean rolled gauze in bakery paper. The tea keeper has drawn the clinic’s blue bowl on the wrapper.'),
+                'Clean rolled gauze in bakery paper. The tea keeper has drawn the clinic’s blue bowl on the wrapper.',
+                { visibleDescription: 'The drawing of a blue bowl curves around the clean bakery paper wrapper.' }),
             surface('lr_tea_table', 'Tea Table', 'lr_tea', 'A ring-marked table by the counter. Fresh chalk identifies a shelf for cups people mean to return.'),
-            item('lr_green_cup', 'Green Cup', 'lr_tea', 'A thumb-smoothed green cup with a hairline crack under the handle.'),
+            item('lr_green_cup', 'Green Cup', 'lr_tea', 'A thumb-smoothed green cup with a hairline crack under the handle.',
+                { visibleDescription: 'Green glaze, a smooth thumb rest and a hairline crack under the handle.' }),
             fixture('lr_service_lamp', 'Service Lamp', 'lr_lamp',
                 'The old clear glass lens sends a white stripe across Pump Walk when the lamp is lit.', 'off', [
                     { from: 'off', to: 'on', actionLabel: 'Light the service lamp' },
@@ -191,7 +193,7 @@ function createLinnetReachWorld() {
             item('lr_council_notice', 'Council Notice', 'lr_council_stairs',
                 'Public hearings make the underlying signed evidence available to every resident. Protected reviews use coded receipts. Both start an inquiry. The dispatch choice cannot be withdrawn after posting.', { readable: true }),
             npc('lr_mara', 'Mara Vale', 'lr_square', 'a clerk with a red pencil',
-                'A clerk checks a stack of notices with a short red pencil. The side of her little finger is stained pink.',
+                'The red pencil barely clears her knuckles. The side of her little finger is stained pink.',
                 'Speaks in clean clauses. Separates what she saw from what someone told her. Used to proof notices for the district and learned the hard way that a printed name can change a lease.',
                 'lr_clerks', {
                     goal: 'Prepare the Registry Key for visiting residents.',
@@ -210,7 +212,7 @@ function createLinnetReachWorld() {
                     ]
                 }),
             npc('lr_dax', 'Dax Ormond', 'lr_loading', 'a courier in a salt-stained coat',
-                'A courier tests the knot on a battered satchel. His coat’s hem is pale with dried salt.',
+                'A battered satchel rides high against his ribs. His coat’s hem is pale with dried salt.',
                 'Says where and when rather than why. Volunteers for ugly delivery routes if they save someone younger a trip. Has nothing against the investigator and a great deal against promises without dates.',
                 'lr_crew', {
                     goal: 'Keep the signed original dry and get it to the transfer table.',
@@ -227,7 +229,7 @@ function createLinnetReachWorld() {
                     ]
                 }),
             npc('lr_ivo', 'Ivo Saye', 'lr_intake', 'a man with an ink-stained cuff',
-                'A man thumbs a stack of forms. The corner of his left cuff is stained with violet ink.',
+                'Violet ink stains his left cuff. A neat row of pinholes follows the crease.',
                 'An intake custodian. Knows safe filing looks like disappearance to people used to being ignored. Likes exact receipts and resents anyone treating dates as decorative. Will close a case against damp and leave it unlocked.',
                 'lr_clerks', {
                     goal: 'Bring the original ledger indoors before the rain spoils it.',
@@ -249,7 +251,7 @@ function createLinnetReachWorld() {
                     ]
                 }),
             npc('lr_tessa', 'Tessa Venn', 'lr_pump', 'an engineer with a split leather glove',
-                'A worker with one leather glove unbuttons the cuff to run a finger beneath the pressure dial.',
+                'The seam on her one leather glove has split as far as the second knuckle. The other hand is bare.',
                 'A pump mechanic with a thin sense of humor and no patience for imprecise blame. Describes what instruments do and refuses to say what they intended. Her father’s burial was paid from the district emergency fund.',
                 'lr_crew', {
                     goal: 'Open the gauge cabinet and signal the pressure check.',
@@ -266,7 +268,7 @@ function createLinnetReachWorld() {
                     ]
                 }),
             npc('lr_jun', 'Jun Fen', 'lr_tea', 'a tea keeper in a flour-dusted apron',
-                'A tea keeper knocks flour from his apron before he touches the handle of a cup.',
+                'There’s a clean patch in the flour on his apron, exactly the width of his hand.',
                 'Knows which debts people are actually ashamed of. Helps through practical favors and pretends they are stock control. Lost a back room in the flood and kept the rent receipts.',
                 'lr_neighbors', {
                     goal: 'Restock the clinic’s open bench before the ferry shift.',
@@ -284,7 +286,7 @@ function createLinnetReachWorld() {
                     ]
                 }),
             npc('lr_lena', 'Lena Moss', 'lr_lamp', 'a lamplighter with a wick tin',
-                'A lamplighter opens and closes an empty wick tin while she listens to the ironwork outside.',
+                'The corners of her wick tin have worn bright. A trace of soot follows the line of one eyebrow.',
                 'Wary of big statements. Trusts physical direction over confident voices. Can tell whether a bell is upwind. Does not infer the identity of the hand on the rope.',
                 'lr_neighbors', {
                     goal: 'Light the service lamp before the lower quay goes under.',
@@ -295,8 +297,8 @@ function createLinnetReachWorld() {
                         topic('the bell', 'Sound carries along the ironwork. I can count strokes here. I cannot see the rope from this window.')
                     ]
                 }),
-            npc('lr_ada', 'Ada Renn', 'lr_clinic', 'a medic folding two dry blankets',
-                'A medic folds two blankets to the same width. One has been darned in three colors.',
+            npc('lr_ada', 'Ada Renn', 'lr_clinic', 'a medic with darned cuffs',
+                'Her coat cuffs are darned in three colors. Each line of stitches is exactly the same length.',
                 'Talks gently until someone calls a neighbor collateral. Maintains a credible account of what landed on her porch and what she did with it. Would prefer fewer affidavits and more stairs that stay dry.',
                 'lr_neighbors', {
                     goal: 'Take a dry route down from the porch to check the public notices.',
@@ -311,7 +313,7 @@ function createLinnetReachWorld() {
                     ]
                 }),
             npc('lr_sil', 'Sil Calder', 'lr_lower_quay', 'a ferryman checking a wet rope',
-                'A ferryman coils a soaked rope around his forearm. He counts the loops under his breath.',
+                'A coil of soaked rope hangs from his forearm. A dark line runs all the way to his elbow.',
                 'Uses river directions and simple nouns. The bell sounds like a bell to him, regardless of which faction describes it. There is a measure for every current, he thinks, and no good one for shame.',
                 'lr_crew', {
                     sparringPartner: true,
@@ -379,7 +381,7 @@ function createLinnetReachWorld() {
 // edits to descriptions, author-created transitions or deleted entities.
 function updateInstalled(world) {
     const result = { changed: false, applied: [], skipped: [] };
-    if (world?.id !== 'linnet_reach' || (world.linnetReachRevision ?? 1) !== 1
+    if (world?.id !== 'linnet_reach' || ![1, 2].includes(world.linnetReachRevision ?? 1)
         || world.startLocationId !== 'lr_square' || !world.actionRules?.minutePlans
         || !Array.isArray(world.locations) || !Array.isArray(world.entities)) return result;
     const source = createLinnetReachWorld();
@@ -400,6 +402,41 @@ function updateInstalled(world) {
         result.applied.push(label + '.' + key);
         result.changed = true;
     };
+    const oldAppearance = {
+        lr_mara: 'A clerk checks a stack of notices with a short red pencil. The side of her little finger is stained pink.',
+        lr_dax: 'A courier tests the knot on a battered satchel. His coat’s hem is pale with dried salt.',
+        lr_ivo: 'A man thumbs a stack of forms. The corner of his left cuff is stained with violet ink.',
+        lr_tessa: 'A worker with one leather glove unbuttons the cuff to run a finger beneath the pressure dial.',
+        lr_jun: 'A tea keeper knocks flour from his apron before he touches the handle of a cup.',
+        lr_lena: 'A lamplighter opens and closes an empty wick tin while she listens to the ironwork outside.',
+        lr_ada: 'A medic folds two blankets to the same width. One has been darned in three colors.',
+        lr_sil: 'A ferryman coils a soaked rope around his forearm. He counts the loops under his breath.'
+    };
+    for (const fresh of source.entities.filter(actor => Object.hasOwn(oldAppearance, actor.id))) {
+        const row = records.get(fresh.id);
+        if (!row || row.type !== 'npc' || row.name !== fresh.name || row.sessionOrigin) continue;
+        for (const field of ['description', 'playerDescription']) {
+            if (row[field] === oldAppearance[row.id]) set(row, field, fresh[field], row.id);
+        }
+        if (row.id === 'lr_ada' && row.playerLabel === 'a medic folding two dry blankets')
+            set(row, 'playerLabel', fresh.playerLabel, row.id);
+    }
+    const cup = records.get('lr_green_cup');
+    if (cup?.type === 'item' && !cup.sessionOrigin && cup.name === 'Green Cup'
+        && cup.description === 'A thumb-smoothed green cup with a hairline crack under the handle.'
+        && cup.properties?.visibleDescription == null) {
+        const detail = source.entities.find(item => item.id === cup.id).properties.visibleDescription;
+        set(cup, 'properties', { ...cup.properties, visibleDescription: detail }, cup.id);
+    }
+    const packet = records.get('lr_gauze');
+    const freshPacket = source.entities.find(item => item.id === 'lr_gauze');
+    if (packet?.type === 'item' && !packet.sessionOrigin && packet.name === freshPacket.name
+        && packet.description === freshPacket.description && packet.properties?.visibleDescription == null)
+        set(packet, 'properties', { ...packet.properties, visibleDescription: freshPacket.properties.visibleDescription }, packet.id);
+    if (world.linnetReachRevision === 2) {
+        set(world, 'linnetReachRevision', source.linnetReachRevision, world.id);
+        return result;
+    }
     for (const fresh of [...source.locations, ...source.entities]) {
         const row = records.get(fresh.id);
         if (!row || row.type !== fresh.type) continue;

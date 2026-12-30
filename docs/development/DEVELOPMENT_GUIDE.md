@@ -40,6 +40,8 @@ Linnet Reach exercises concurrent NPC plans, physical evidence handoffs, percept
 
 The [Linnet Reach playtest](LINNET_REACH_PLAYTEST.md) covers the two endings, NPC deliveries, dialogue and player knowledge. It includes offline checks and optional paid OpenRouter runs.
 
+Use the [scene continuity walkthrough](WORLDS_CONTINUITY_PLAYTEST.md) when changing travel times, room actions, eyewitness memory or NPC dialogue. The optional **Narrate room actions** setting belongs to the current timeline. Treat these paragraphs as temporary UI output. Keep the original engine result available throughout the request and across reloads.
+
 ## Offline NPC checks
 
 Run `node scripts/check-engine.js` for the engine and `node scripts/check-worlds-browser.js` with Playwright and Chromium installed for the browser. Both runners include tests adapted from [Frief84’s fork at c76006e](https://github.com/Frief84/hordestudio/tree/c76006e3524612b3d8b20e7d4c6122aac03cc16b). The scripts in `worlds/tests/` cover rollback, travel, needs, health, motivation and debugging. The `scratch/world_npc_*.js` checks cover arrivals, knowledge, reactions, scheduled activity and goal execution.

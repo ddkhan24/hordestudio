@@ -94,6 +94,10 @@ function recordWorldTurnCommit(world, sess, validation, actionResult, source = '
                 id: `obs_${event.id}`,
                 eventId: event.id,
                 text: fact.slice(0, 400),
+                ...(source === 'engine_room_action' && event.actor_id === 'player'
+                    && ['inventory', 'environment'].includes(event.type) ? {
+                        kind: 'physical_' + event.action, channel: 'sight', sourceLocationId: event.location_id
+                    } : {}),
                 sourceType: 'witnessed',
                 evidenceMode: 'direct',
                 confidence: 1,

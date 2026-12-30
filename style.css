@@ -9737,6 +9737,21 @@ label[data-help] > span:first-child::after,
     flex: 1;
 }
 #world-action-dismiss { flex: none; }
+#sz-narration-option[hidden] { display: none; }
+#sz-narration-option { margin-top: 12px; }
+.world-room-impression {
+    display: block;
+    color: var(--text);
+    font-size: 1rem;
+    line-height: 1.6;
+    text-align: left;
+    text-wrap: pretty;
+    margin-bottom: .45em;
+}
+.world-room-impression[aria-busy="true"] {
+    color: var(--text-3);
+    font-size: .83rem;
+}
 #world-exits-list .world-exit-closure { color: var(--text-2); }
 #world-play-view .world-exit-closure { line-height: 1.35; }
 #world-play-view :is(#world-mobile-exits-list, #world-exits-list) button:disabled:has(small) { opacity: .84; }

@@ -48,6 +48,19 @@ assert(result.working.dirtySet.has('location:foyer'));
 assert(result.working.dirtySet.has('location:archive'));
 assert.deepEqual(result.working.getSession('inventory')[0], { id: 'key_1', name: 'Bronze key', quantity: 1 });
 
+// Capture the origin and witnesses at pickup, before the later travel step.
+const { transferRecord } = require('../worlds/perception');
+const pickup = { action_id: 'take', id: 'take_event', type: 'inventory', actor_id: 'player',
+    status: 'completed', item: 'Bronze key', action: 'take', witnessed_by: ['player', 'absent'], evidence: 'Untrusted.' };
+const traced = executeLinkedActions({ ...plan, events: [pickup] }, world, session, { canMove, captureTransfer: transferRecord });
+assert(traced.ok, JSON.stringify(traced.errors));
+assert.equal(traced.working.getSession('playerLocation'), 'archive');
+assert.equal(traced.events[0].item_id, 'key_1');
+assert.equal(traced.events[0].location_id, 'foyer');
+assert.deepEqual(traced.events[0].witnessed_by, ['player', 'guide_1']);
+assert.equal(traced.events[0].evidence, 'The player picked up the Bronze key.');
+assert.deepEqual(pickup.witnessed_by, ['player', 'absent']);
+
 const blockedPlan = { actions: [
     action('move', 'blocked', { actor_move: [{ actor_id: 'player', to_location_id: 'archive' }] }),
     action('next', 'resolved', { outfit_set: [{ actor_id: 'player', outfit: 'blue coat' }] },

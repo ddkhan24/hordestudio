@@ -23,7 +23,7 @@ function createCedarStationWorld() {
         locations: [
             place('cs_platform', 'Rain Platform', 'outdoor', 'A canopy shelters the old platform and the station entrance.',
                 [route('cs_lobby', 'inside to the Lobby', 'inside'), route('cs_yard', 'east to the Service Yard', 'east')]),
-            place('cs_lobby', 'Lobby', 'room', 'A scarred worktable, a latched cabinet and a stairwell sit beside the entrance.',
+            place('cs_lobby', 'Lobby', 'room', 'A scarred worktable, a cabinet with a brass latch and a stairwell sit beside the entrance.',
                 [route('cs_platform', 'out to the Rain Platform', 'out'), route('cs_landing', 'up to the Landing', 'up')], { mapFloor: '1' }),
             place('cs_landing', 'Landing', 'room', 'The stairs end at the studio door. A strip of daylight reaches across the landing.',
                 [route('cs_lobby', 'down to the Lobby', 'down'), route('cs_studio', 'east to the Studio', 'east', studioDoor)], { mapFloor: '2' }),
@@ -33,12 +33,14 @@ function createCedarStationWorld() {
                 [route('cs_platform', 'west to the Rain Platform', 'west')])
         ],
         entities: [
-            object('cs_table', 'Worktable', 'interactable', 'cs_lobby', { properties: { supportsItems: true } }),
+            object('cs_table', 'Worktable', 'interactable', 'cs_lobby', { aliases: ['table'], properties: { supportsItems: true } }),
             object('cs_cabinet', 'Cabinet', 'interactable', 'cs_lobby', {
                 interactable: { initialState: 'closed', states: ['closed', 'open'],
                     transitions: [{ from: 'closed', to: 'open' }, { from: 'open', to: 'closed' }] }
             }),
-            object('cs_mug', 'Blue Mug', 'item', 'cs_lobby'),
+            object('cs_mug', 'Blue Mug', 'item', 'cs_lobby', {
+                playerDescription: 'Blue stoneware. The glaze stops just short of the rough foot ring.'
+            }),
             object('cs_key', 'Studio Key', 'item', 'cs_lobby', { properties: { containerId: 'cs_cabinet' } }),
             object('cs_samira', 'Samira Vale', 'npc', 'cs_lobby', {
                 persona: 'An exacting sound engineer. Direct, dry, and careful with borrowed equipment.',

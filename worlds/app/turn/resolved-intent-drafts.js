@@ -522,6 +522,8 @@ function buildWorldResolvedIntentDraft(world, session, input, rawIntent, bound =
 function worldResolvedIntentPeople(world, beforeSession, afterSession, input, excludedMessageId = null) {
     const scene = globalThis.HordeWorldPlayerView?.scene(world, afterSession);
     const byId = new Map(scene?.people.map(person => [person.id, person]));
+    const controls = globalThis.HordeWorldSceneControls;
+    const nearby = scene && controls?.visibleObjects?.((0, __hordeExtractPorts__.worldForSession)(world, afterSession), afterSession, scene, input);
     return (0, __hordeExtractPorts__.sessionNpcs)(world, afterSession).filter(npc =>
         afterSession.entityStates?.[npc.id]?.location === afterSession.playerLocation
         && (0, __hordeExtractPorts__.isNpcActive)(afterSession.entityStates[npc.id])
@@ -538,6 +540,8 @@ function worldResolvedIntentPeople(world, beforeSession, afterSession, input, ex
             const knowledgeQuery = [input, npcState.goal,
                 npcState.goalSteps?.[npcState.goalStepIndex || 0]].filter(Boolean).join(' ');
             return { id: npc.id, name: perceived?.name || npc.name,
+                ...(nearby?.length && globalThis.HordeWorldPerception?.canSeeHere(world, afterSession, npc)
+                    ? { nearby: controls.speakerObjects(nearby, npc, afterSession) } : {}),
                 description: perceived?.description || '',
                 ...(perceived && !perceived.knownName ? { nameKnown: false, privateCharacterName: npc.name } : { nameKnown: true }),
                 visible: npcState.visible !== false && npc.visible !== false

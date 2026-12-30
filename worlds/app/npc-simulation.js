@@ -254,7 +254,7 @@ function runLivingWorldTick(world, sess, options = {}) {
     let factionCount = 0;
     let marketCount = 0;
     // Built once: witnessing and rumour both need to know who is standing where.
-    const npcIndex = (0, __hordeExtractPorts_.buildNpcLocationIndex)(world, sess);
+    let npcIndex = (0, __hordeExtractPorts_.buildNpcLocationIndex)(world, sess);
 
     if (!clockCatchUpOnly) {
         Object.values(sess.locationStates).forEach(locState => {
@@ -352,11 +352,27 @@ function runLivingWorldTick(world, sess, options = {}) {
         }
     });
 
-    const advanceNpcGoals = (simulationMinute, simulationStep) => {
+    const advanceNpcGoals = (simulationMinute, simulationStep, intervalStart) => {
         const npcIndex = (0, __hordeExtractPorts_.buildNpcLocationIndex)(world, sess);
         const advanceNpc = (npc, view) => {
         const entState = sess.entityStates?.[npc.id];
         if (!entState || !(0, __hordeExtractPorts_.isNpcActive)(entState)) return;
+        // A planned walk uses the ordinary journey slot. At the threshold
+        // the linked movement reducer rechecks locks, fares and access. Until
+        // then the traveller may neither interact nor witness either room.
+        const trip = entState.journey;
+        let arrival = null;
+        if (trip) {
+            if (trip.source !== 'goal_leg') return;
+            if (entState.location != null) {
+                delete entState.journey;
+                return;
+            }
+            if (simulationMinute < trip.arrivalMinute) return;
+            entState.location = trip.originId;
+            delete entState.journey;
+            arrival = trip;
+        }
         if (npc.playable === true && !globalThis.HordeNpcPersonality?.config(world, npc).playable) return;
         const decisionContext = { knowsPlace: (actorId, placeId) =>
             globalThis.HordeWorldLore?.placeAwareness(view, actorId, placeId, sess).known === true };
@@ -365,7 +381,7 @@ function runLivingWorldTick(world, sess, options = {}) {
         globalThis.HordeNpcGoalActions?.evaluateObservationReactions(npc, view, sess, turn);
         globalThis.HordeNpcPersonality?.evaluate(world, sess, npc, simulationMinute,
             npcSimulationDebug(world, sess, 'motivation', simulationMinute));
-        globalThis.HordeNpcGoalActions?.selectNpcGoal(npc, view, sess, simulationStep, decisionContext);
+        if (!arrival) globalThis.HordeNpcGoalActions?.selectNpcGoal(npc, view, sess, simulationStep, decisionContext);
         if (entState.goal !== previousGoal || entState.goalSelection?.turn !== previousDecisionMinute)
             (0, __hordeExtractPorts_.worldDebugActivity)(world, sess, 'npc_goal_selected', {
                 module: 'goal', npcId: npc.id, previousGoal: previousGoal || null,
@@ -445,6 +461,7 @@ function runLivingWorldTick(world, sess, options = {}) {
             }
             const step = authoredActions ? actionSteps[index] : freeStep;
             if (!step) return;
+            if (arrival && (arrival.goal !== entState.goal || arrival.destinationId !== step.effect?.payload?.to_location_id)) return;
             (0, __hordeExtractPorts_.worldDebugActivity)(world, sess, 'npc_goal_step_planned', {
                 npcId: npc.id, goal: entState.goal, stepIndex: index,
                 step: { label: step.label || null, effect: step.effect || null,
@@ -488,8 +505,25 @@ function runLivingWorldTick(world, sess, options = {}) {
                 status: 'executable', key: inspection.key
             };
             const originLocation = entState.location;
-            const startMinute = (0, __hordeExtractPorts_.getWorldTimeData)(world, sess).currentTotalMinutes
-                - Math.max(0, Number(world.hudConfig?.timeStep ?? 5));
+            const startMinute = arrival?.departureMinute ?? intervalStart;
+            if (step.effect?.type === 'actor_move' && !arrival) {
+                const destinationId = step.effect.payload.to_location_id;
+                const route = (0, __hordeExtractPorts_.worldLinkedMovementVerdict)(world, sess,
+                    npc.id, originLocation, destinationId, { explore: step.effect.payload.explore }, startMinute);
+                if (route.ok && route.travelTime > simulationMinute - startMinute) {
+                    entState.journey = { originId: originLocation, destinationId, source: 'goal_leg',
+                        goal: entState.goal, path: [originLocation, destinationId], progressIndex: 0,
+                        legTravelMinutes: [route.travelTime], departureMinute: startMinute,
+                        arrivalMinute: startMinute + route.travelTime };
+                    entState.lastKnownLocation = originLocation;
+                    entState.location = null;
+                    entState.goalActionProgress.status = 'travelling';
+                    (0, __hordeExtractPorts_.worldDebugActivity)(world, sess, 'npc_movement_started', {
+                        npcId: npc.id, ...entState.journey, goalStepIndex: index
+                    }, { turn, worldMinute: startMinute });
+                    return;
+                }
+            }
             const result = globalThis.HordeNpcGoalActions?.executeNpcGoalStep(
                 npc, step, world, sess, {
                     simulationMinute,
@@ -571,6 +605,7 @@ function runLivingWorldTick(world, sess, options = {}) {
             sess.turnEvents = Array.isArray(sess.turnEvents) ? sess.turnEvents : [];
             for (const confirmed of result.events || [result.event]) {
                 const event = { ...confirmed, turn, location_id: originLocation,
+                    ...(arrival && confirmed.type === 'movement' ? { departure_minute: arrival.departureMinute } : {}),
                     world_time: { absolute_minute: (0, __hordeExtractPorts_.getWorldTimeData)(world, sess).currentTotalMinutes },
                     world_state_version: sess.worldStateVersion || 0, committed: true };
                 sess.turnEvents.push(event);
@@ -582,13 +617,13 @@ function runLivingWorldTick(world, sess, options = {}) {
             for (const confirmed of result.events || [result.event]) {
                 if (confirmed?.type !== 'movement' || confirmed.actor_id !== npc.id
                     || confirmed.from_location_id === confirmed.to_location_id) continue;
-                (0, __hordeExtractPorts_.worldDebugActivity)(world, sess, 'npc_movement_started', {
+                if (!arrival) (0, __hordeExtractPorts_.worldDebugActivity)(world, sess, 'npc_movement_started', {
                     npcId: npc.id, originId: confirmed.from_location_id,
                     destinationId: confirmed.to_location_id,
                     eventId: confirmed.id, actionId: confirmed.action_id,
                     goal: state.goal, goalStepIndex: index,
-                    instantaneous: true
-                }, { turn, worldMinute: simulationMinute });
+                    instantaneous: simulationMinute === startMinute
+                }, { turn, worldMinute: startMinute });
                 (0, __hordeExtractPorts_.worldDebugActivity)(world, sess, 'npc_movement_completed', {
                     npcId: npc.id, originId: confirmed.from_location_id,
                     destinationId: confirmed.to_location_id,
@@ -599,7 +634,7 @@ function runLivingWorldTick(world, sess, options = {}) {
                     || confirmed.from_location_id;
                 const to = (0, __hordeExtractPorts_.getLocationRef)(world, confirmed.to_location_id)?.name
                     || confirmed.to_location_id;
-                if (confirmed.from_location_id === sess.playerLocation)
+                if (!arrival && confirmed.from_location_id === sess.playerLocation)
                     (0, __hordeExtractPorts_.queueEngineEvent)(sess, `${npc.name} left ${from} for ${to} during this turn — narrate the departure.`);
                 else if (confirmed.to_location_id === sess.playerLocation) {
                     // An arrival pin spans player turns. Applying one during
@@ -613,31 +648,42 @@ function runLivingWorldTick(world, sess, options = {}) {
                 }
             }
             for (const confirmed of result.events || [result.event]) {
-                globalThis.HordeWorldPerception?.perceiveConfirmedEvent(world, sess,
-                    { ...confirmed, location_id: originLocation });
+                const local = { ...confirmed, location_id: originLocation };
+                const perception = globalThis.HordeWorldPerception;
+                perception?.perceiveConfirmedEvent(world, sess, local);
+                // A plan label may explain WHY the actor did something. Only
+                // the actor gets that memory. Others see the physical result.
                 const fact = String(step.label || '').trim();
-                if (!fact) continue;
-                const observers = new Set([npc.id, ...((0, __hordeExtractPorts_.buildNpcLocationIndex)(world, sess)
-                    .get(originLocation) || [])]);
-                for (const observerId of observers) (0, __hordeExtractPorts_.addNpcKnowledge)(world, sess, observerId, {
-                    id: `obs_npc_action_${confirmed.id}_${observerId}`,
-                    eventId: confirmed.id, text: `${npc.name} ${fact}`,
-                    sourceType: 'witnessed', evidenceMode: 'direct', confidence: 1,
-                    sourceLocationId: originLocation, allowedToShare: true,
+                const remember = (id, text, locationId) => (0, __hordeExtractPorts_.addNpcKnowledge)(world, sess, id, {
+                    id: 'obs_npc_action_' + confirmed.id + '_' + id,
+                    eventId: confirmed.id, text, sourceType: 'witnessed', evidenceMode: 'direct',
+                    confidence: 1, sourceLocationId: locationId, allowedToShare: true,
                     turn, absoluteMinute: simulationMinute });
+                if (fact) remember(npc.id, npc.name + ' ' + fact, originLocation);
+                if (!perception?.localWitnesses) continue;
+                const share = (place, action) => {
+                    const witnesses = perception.localWitnesses(view, sess, { ...local, location_id: place });
+                    for (const id of witnesses) remember(id, npc.name + ' ' + action, place);
+                };
+                if (confirmed.type === 'movement') {
+                    if (!arrival) share(originLocation, 'left.');
+                    share(confirmed.to_location_id, 'arrived.');
+                } else {
+                    const action = perception.observableAction(view, sess, local);
+                    if (action) share(originLocation, action);
+                }
             }
-            goalCount++;
-            if (step.effect?.type !== 'knowledge_share') (0, __hordeExtractPorts_.addWorldNews)(sess,
-                `${npc.name}: ${step.label}`, {
-                id: `news_goal_action_${npc.id}_${index}_${simulationStep}`,
-                locationId: originLocation, type: 'npc_goal',
-                playerVisible: originLocation === sess.playerLocation
-                    || state.location === sess.playerLocation,
-                playerWitnessed: originLocation === sess.playerLocation
-                    || state.location === sess.playerLocation,
-                knownBy: (0, __hordeExtractPorts_.witnessesAt)((0, __hordeExtractPorts_.buildNpcLocationIndex)(world, sess), sess,
-                    state.location, npc.id, turn)
+            // Keep the authored report available for the existing rumour
+            // system. The actor can tell it later. Never give the whole plan
+            // label to everyone at either end of a journey.
+            if (step.effect?.type !== 'knowledge_share' && step.label
+                && !globalThis.HordeWorldPerception?.matchingRule(world, result.event))
+                (0, __hordeExtractPorts_.addWorldNews)(sess, npc.name + ': ' + step.label, {
+                    id: 'news_goal_action_' + npc.id + '_' + index + '_' + simulationStep,
+                    locationId: originLocation, type: 'npc_goal', knownBy: [npc.id],
+                    playerVisible: false, playerWitnessed: false
                 });
+            goalCount++;
             return;
         }
         // A free goal without a grounded action remains open. Narrative beats
@@ -793,22 +839,27 @@ function runLivingWorldTick(world, sess, options = {}) {
     // established ten-minute cadence in ordinary campaigns.
     const fineSteps = world.actionRules?.minutePlans === true;
     const previousNpcMinute = Number(sess.lastNpcSimulationMinute)
-        || (fineSteps ? Number(options.fromMinute) : 0) || 0;
+        || Number(options.fromMinute) || 0;
     const targetNpcMinute = time.currentTotalMinutes;
     if (targetNpcMinute > previousNpcMinute) {
         const savedClock = structuredClone(sess.worldClock);
         const fineUntil = previousNpcMinute + (fineSteps ? 10 : 0);
         const nextMinute = minute => Math.min(targetNpcMinute, minute + (minute < fineUntil ? 1 : 10));
         const firstMinute = previousNpcMinute > 0 ? nextMinute(previousNpcMinute) : targetNpcMinute;
+        let intervalStart = previousNpcMinute || (options.fromMinute === 0 ? 0 : Math.max(0,
+            targetNpcMinute - Math.max(0, Number(world.hudConfig?.timeStep ?? 5))));
         try {
             for (let minute = firstMinute; minute <= targetNpcMinute; minute = nextMinute(minute)) {
                 sess.worldClock = { absoluteMinutes: minute, turnCount: sess.turnCount,
                     bonusTimeMinutes: sess.bonusTimeMinutes || 0 };
-                advanceNpcGoals(minute, minute);
+                advanceNpcGoals(minute, minute, intervalStart);
+                intervalStart = minute;
                 sess.lastNpcSimulationMinute = minute;
                 if (minute === targetNpcMinute) break;
             }
         } finally { sess.worldClock = savedClock; }
+        // A departure or arrival during this tick changes who can meet or exchange news.
+        npcIndex = (0, __hordeExtractPorts_.buildNpcLocationIndex)(world, sess);
     }
 
     // Relationship drift: people who share a room do not come out of fifty

@@ -112,7 +112,34 @@ const root = path.resolve(__dirname, '..');
             sess.turnCount = 8;
             runLivingWorldTick(world, sess);
             const externallyOpened = record();
-            return { snapshots, missing, resumed, paused, unknownPlace, externallyOpened };
+            // This edge costs three minutes. The HUD's five-minute default
+            // cannot pay for it when only a single minute has gone by.
+            const door = world.locations.find(place => place.id === 'store').exits[1];
+            door.travelTime = 3;
+            world.actionRules = { unified: true, minutes: 1, minutePlans: true };
+            const begin = getWorldTimeData(world, sess).currentTotalMinutes;
+            Object.assign(sess.entityStates.keeper, { location: 'store', goalActionIndex: 2,
+                goalProgress: 67, goalStatus: 'active', inventory: [], pinnedUntilTurn: 0 });
+            delete sess.entityStates.keeper.goalCompletionProof;
+            sess.unlockedExits.archive_door = true;
+            sess.lastNpcSimulationMinute = begin;
+            const tick = offset => {
+                sess.turnCount++;
+                HordeWorldTime.setAbsoluteMinutes(world, sess, begin + offset);
+                runLivingWorldTick(world, sess, { fromMinute: begin + offset - 1 });
+                syncNPCSchedules(world, sess);
+                const actor = sess.entityStates.keeper;
+                return { ...record(), inTransit: !!actor.journey, eta: actor.journey?.arrivalMinute - begin };
+            };
+            const depart = tick(1);
+            Object.assign(sess, JSON.parse(JSON.stringify(sess)));
+            const halfway = tick(2);
+            sess.unlockedExits.archive_door = 'locked';
+            const denied = tick(3);
+            sess.unlockedExits.archive_door = true;
+            const retry = tick(4);
+            const arrive = tick(6);
+            return { snapshots, missing, resumed, paused, unknownPlace, externallyOpened, depart, halfway, denied, retry, arrive };
         });
         assert.deepEqual(errors, []);
         assert.deepEqual(result.snapshots.filter((_item, i) => i % 2 === 0).map(item => item.index), [1, 2, 3]);
@@ -134,6 +161,18 @@ const root = path.resolve(__dirname, '..');
         assert(result.unknownPlace.blocked);
         assert.equal(result.externallyOpened.location, 'archive');
         assert.equal(result.externallyOpened.status, 'completed');
+        assert.equal(result.depart.location, null);
+        assert.equal(result.depart.eta, 3);
+        assert(result.halfway.inTransit);
+        assert.equal(result.halfway.index, 2);
+        assert.equal(result.denied.location, 'store');
+        assert(!result.denied.inTransit);
+        assert.equal(result.denied.events, result.depart.events);
+        assert(!result.denied.proof);
+        assert.equal(result.retry.eta, 6);
+        assert.equal(result.arrive.location, 'archive');
+        assert.equal(result.arrive.events, result.depart.events + 1);
+        assert.equal(result.arrive.status, 'completed');
         console.log('PASS NPC goal tick: verified multi-step actions, blocker, resume, pause, visible NPC, idempotence');
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

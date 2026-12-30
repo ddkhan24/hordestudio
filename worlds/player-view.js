@@ -416,31 +416,48 @@ function readRecord(intent, input, world, facts, positions) {
 
 // During a wait several people can cross the room and leave before the
 // next snapshot. Use just this turn's committed, locally visible actions.
-function waitNotes(world, session) {
+function waitNotes(world, session, prior = null, before = null) {
     const events = list(session.turnEvents).filter(event => event?.committed && event.status === 'completed'
-        && event.turn === session.turnCount && event.action_id?.startsWith('npc_goal_'));
-    if (!events.length) return [];
+        && (prior ? !prior.has(event.id) : event.turn === session.turnCount) && event.action_id?.startsWith('npc_goal_'));
+    if (!events.length && !before) return [];
     const entities = new Map(list(world.entities).filter(entity => isForTimeline(entity, session)
         && !isConcealed(entity) && !isConcealed(entity.properties) && !isConcealed(session.entityStates?.[entity.id])).map(entity => [entity.id, entity]));
     const view = scene(world, session);
     const here = session.playerLocation;
     const lines = [];
+    const moved = new Set();
+    const subjectOf = label => (label.charAt(0).toUpperCase() + label.slice(1)).replace(/^An? /u, 'The ');
     for (const event of events) {
         const npc = entities.get(event.actor_id);
         if (npc?.type !== 'npc' || isConcealed(event)) continue;
         const label = view.names.get(npc.id) || text(npc.playerLabel) || 'Someone';
-        const subject = (label.charAt(0).toUpperCase() + label.slice(1)).replace(/^An? /u, 'The ');
+        const subject = subjectOf(label);
         if (event.type === 'movement' && event.from_location_id !== event.to_location_id) {
-            if (event.from_location_id === here) lines.push(subject + ' leaves.');
+            moved.add(npc.id);
+            if (event.from_location_id === here && event.departure_minute == null) lines.push(subject + ' leaves.');
             if (event.to_location_id === here) lines.push(subject + ' arrives.');
         } else if (event.type === 'inventory' && event.location_id === here) {
             const item = entities.get(event.item);
             if (item?.type !== 'item' || !item.name) continue;
             if (event.action === 'pickup') lines.push(subject + ' picks up the ' + item.name + '.');
             if (event.action === 'place') lines.push(subject + ' sets down the ' + item.name + '.');
+        } else if (event.type === 'environment' && event.location_id === here) {
+            const target = entities.get(event.target_id);
+            const verb = ({ closed: 'closes', open: 'opens', locked: 'locks' })[event.action];
+            if (target?.name && verb) lines.push(subject + ' ' + verb + ' the ' + target.name + '.');
         }
     }
-    return lines;
+    // Schedule departures and arrivals do not have a goal event. Only
+    // describe a change the stationary player could see, never its route.
+    if (before && before.locationId === here) {
+        const then = new Map(before.people.map(person => [person.id, person.name]));
+        const now = new Map(view.people.map(person => [person.id, person.name]));
+        for (const [id, label] of then) if (entities.has(id) && !now.has(id) && !moved.has(id))
+            lines.push(subjectOf(label) + ' leaves.');
+        for (const [id, label] of now) if (entities.has(id) && !then.has(id) && !moved.has(id))
+            lines.push(subjectOf(label) + ' arrives.');
+    }
+    return lines.map(line => redactNarration(world, view, line));
 }
 
 const api = Object.freeze({ describeContents, blockedDoor, quietPassage, visibleCompany, waitNotes, project, scene, person, map, allowedExits, introducedName, redactNarration, audibleNarration, remember, narrationGuidance, narrationContext, readRecord });

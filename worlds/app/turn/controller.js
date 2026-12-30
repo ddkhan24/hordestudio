@@ -1,6 +1,62 @@
 /* Existing implementation relocated; live application ports. */
 (function (__hordeExtractRoot_____) {
 function create(__hordeExtractPorts_____) {
+// A room action has already succeeded. This request cannot submit tools,
+// edit history, advance the clock, or trigger another turn on failure.
+async function narrateRoomAction(world, session, action, result, signal, lastDescription) {
+    const ports = __hordeExtractPorts_____;
+    const settings = ports.state.globalSettings;
+    const provider = settings?.apiProvider;
+    const model = world.model || settings?.defaultModel;
+    if (!model || !ports.hasApiCredentials() || signal.aborted) return '';
+    const base = ports.apiBase();
+    const catalog = ports.getTextModelCatalogEntry?.(model, base);
+    const limit = Math.min(Number(world.contextSize) || 32768, Number(catalog?.context_length) || Infinity);
+    const outputLimit = Math.min(Number(world.maxTokens) || 4096,
+        Number(catalog?.top_provider?.max_completion_tokens) || 4096, 4096);
+    const view = ports.worldForSession(world, session);
+    const scene = HordeWorldPlayerView.scene(view, session);
+    const facts = HordeWorldPlayerView.narrationContext(view, session, ports.resolveWorldExitTarget, session.history);
+    const text = HordeWorldPlayerView.redactNarration(view, scene,
+        ['travel', 'take', 'place'].includes(action.kind) ? result.split('\n')[0] : result);
+    const subject = action.id && view.entities.find(entity => entity.id === action.id);
+    if (subject) facts.subject = subject;
+    if (lastDescription) facts.previous.push(lastDescription);
+    const { request, focus } = HordeWorldNarration.roomRequest(model, ports.worldOutputLanguageInstruction(world),
+        action.kind === 'look' ? 'Look around.' : text.slice(0, 450), view, session, scene, facts, action.kind);
+    request.max_tokens = Math.min(320, outputLimit);
+    const body = HordeWorldModelClient.worldRequestSettings(request, { provider, kind: 'resolvedIntentNarration',
+        contextLimit: limit, outputLimit, worldLimit: outputLimit });
+    if (Math.ceil(JSON.stringify(body).length / 3.2) + body.max_tokens + 512 > limit) return '';
+    const headers = { ...ports.authHeaders(), 'Content-Type': 'application/json', ...ports.attributionHeaders() };
+    const turn = session.turnCount;
+    const start = performance.now();
+    const record = detail => {
+        if (ports.getCurrentWorldSession() === session && ports.state.activeWorldId === world.id && !signal.aborted)
+            ports.recordWorldModelAttempt(world, session, { ...detail, kind: 'roomNarration', provider, model,
+                turn, background: true, durationMs: performance.now() - start }, false);
+    };
+    if (provider === 'local') await HordeWorldModelClient.prepareLocalModel({ url: base, model, signal, headers });
+    if (signal.aborted) return '';
+    let response, data;
+    if (provider === 'horde') {
+        response = await ports.requestHordeCompletion(body, signal);
+        data = await response.json();
+        record({ status: response.status, usage: data?.usage });
+    } else {
+        ({ response, data } = await HordeWorldModelClient.json({ url: base + '/chat/completions', body,
+            init: { method: 'POST', signal, headers }, onSettled: record, timeoutMs: 45000 }));
+    }
+    const choice = data?.choices?.[0];
+    if (!response.ok || signal.aborted || !choice || choice.finish_reason === 'length' || choice.message?.tool_calls) return '';
+    const raw = ports.scrubNarrativeArtifacts(HordeWorldModelClient.contentText(choice.message?.content));
+    const prose = HordeWorldNarration.observation(raw.replace(/\*([^*\n]+)\*/gu, '$1'), view, scene, '');
+    if (focus && ['look', 'travel'].includes(action.kind) && ports.worldOutputLanguage(world) === 'en'
+        && !HordeWorldNarration.matchesPosition(prose, focus)) return '';
+    return prose.length >= 12 && prose.length <= 680 && !result.includes(prose)
+        && prose !== lastDescription && !scene.people.some(person => person.description === prose) ? prose : '';
+}
+
 async function executeWorldTurn(commandOrReroll = null) {
     // Re-entry guard: a world turn mutates sess.history, the clock, and NPC
     // spawns — running two concurrently corrupts state. Block until the
@@ -9,6 +65,7 @@ async function executeWorldTurn(commandOrReroll = null) {
         (0, __hordeExtractPorts_____.showToast)('The DM is still responding — please wait.', 'info');
         return;
     }
+    globalThis.HordeWorldSceneControls?.stopNarrating?.();
     (0, __hordeExtractPorts_____.stopWorldSpeech)();
     (0, __hordeExtractPorts_____.clearWorldTurnError)();
     // Submitting an action opts back into the live end of the transcript.
@@ -1446,7 +1503,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             'This is a movement turn without conversation. Follow narrativeVoice if supplied. Describe the change in surroundings from the player’s position. Use at most 80 words. Do not make anyone speak, give directions or announce a deadline. No invented signs, papers or new evidence. Name the outcome of each attempted action, including any barrier that stopped the player. Use only details the player could perceive without another action. A closed door tells you nothing about who is beyond it. presentPeople is exhaustive. If empty, no one else is visible. Present people at a former location cannot appear here.' });
         const quietLook = !evidence.playerSpeech.length && HordeWorldNarration.quietLook(input)
             && !evidence.confirmedEffects.length && outcomes.every(action => !action.state_change && action.outcome === 'succeeded')
-            && intent.steps.every(step => ['observation', 'context', 'question', 'activity', 'gesture'].includes(step.kind)
+            && intent.steps.every(step => ['observation', 'context', 'question', 'activity', 'gesture', 'wait'].includes(step.kind)
                 && !step.recipient_id && !step.target_ids?.length);
         const quietView = quietLook && globalThis.HordeWorldPlayerView.scene(sceneView, afterSession);
         if (quietView) {
@@ -4422,6 +4479,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                     };
                     const linked = HordeLinkedWorldActions.executeLinkedActions(compiled.linkedPlan,
                         canonicalWorld, canonicalSess, { workingState: working, canMove, startJourney,
+                            captureTransfer: globalThis.HordeWorldPerception?.transferRecord,
                             npcHealthDebug: __hordeExtractPorts_____.worldDebugModuleEnabled?.('health')
                                 ? { detailed: __hordeExtractPorts_____.worldDebugModuleEnabled('details'),
                                     emit: (type, data) => (0, __hordeExtractPorts_____.worldDebugActivity)(
@@ -4933,12 +4991,16 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                                 ? event.observation || event.evidence || '' : event.evidence || '').trim();
                             if (!fact) return;
                             const recipients = HordeWorldTurnContext.eventAudience(event);
+                            const handling = event.type === 'inventory' && event.actor_id === 'player'
+                                && !!event.item_id && !!event.from_id && !!event.to_id;
                             const informedNpcs = [];
                             for (const npcId of recipients) if (npcId !== 'player') {
                                 const knowledge = (0, __hordeExtractPorts_____.addNpcKnowledge)(candidateWorld, candidateSession, npcId, {
                                     id: `obs_${receiptEventId}_${index}_${npcId}`,
                                     eventId: `${receiptEventId}_${index}`,
                                     text: fact, sourceType: event.source_type || 'witnessed',
+                                    ...(handling ? { channel: 'sight', kind: 'physical_' + event.action,
+                                        sourceLocationId: event.location_id } : {}),
                                     sourceNpcId: event.source_npc_id || '',
                                     confidence: event.confidence,
                                     allowedToShare: event.allowed_to_share !== false,
@@ -4951,7 +5013,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                             // Only confirmed, shareable events enter the existing
                             // world-news circulation. Testimony and beliefs remain personal
                             // knowledge rather than becoming objective world facts.
-                            if (livingWorldEnabled
+                            if (livingWorldEnabled && !handling
                                 && HordeWorldTurnContext.circulatesAsWorldFact(event)) {
                                 const knownBy = informedNpcs;
                                 if (knownBy.length) {
@@ -7320,7 +7382,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         }
     }
 }
-return { executeWorldTurn };
+return { executeWorldTurn, narrateRoomAction };
 }
 __hordeExtractRoot_____.HordeWorldTurnController = { create };
 })(globalThis);

@@ -26,9 +26,10 @@ function visibleContents(fixture, room, session) {
 }
 
 function roomContents(world, session) {
-    const nearby = (world.entities || []).filter(entity => positionOf(entity, session) === session.playerLocation
+    const nearby = (world.entities || []).filter(entity => (!entity.sessionOrigin || entity.sessionOrigin === session.id)
+        && positionOf(entity, session) === session.playerLocation
         && [entity, entity.properties || {}, stateOf(entity, session)].every(entry => entry.visible !== false
-            && entry.hidden !== true && entry.secret !== true && entry.reachable !== false));
+            && entry.invisible !== true && entry.hidden !== true && entry.secret !== true && entry.reachable !== false));
     const available = new Map(nearby.map(entity => [entity.id, entity]));
     // Check the entire container chain. A visible open box inside a closed
     // cupboard and cyclic or missing containers must not expose their contents.
@@ -182,6 +183,15 @@ const boutHint = 'Finish the practice bout or choose Withdraw in Room actions fi
 const key = value => String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ').replace(/^(?:the|a|an) /, '');
 const matches = (object, text) => [object.name, object.id, ...Array.isArray(object.aliases) ? object.aliases : []]
     .some(alias => key(alias) && key(alias) === key(text));
+// Only shorten names inside the available set. Two mugs still need a
+// choice, and the name of an unseen object cannot select a nearby one.
+function namedHere(entries, text, object = entry => entry) {
+    const exact = entries.filter(entry => matches({ ...object(entry), id: '' }, text));
+    const noun = key(text);
+    if (exact.length) return exact;
+    const short = noun.length < 3 ? [] : entries.filter(entry => key(object(entry).name).endsWith(' ' + noun));
+    return short.length ? short : entries.filter(entry => key(object(entry).id) === noun);
+}
 const blocked = message => ({ kind: 'blocked', message });
 const transitionAction = step => ({ kind: 'transition', id: step.object.id, to: step.to });
 const topicAction = entry => ({ kind: 'ask', id: entry.person.id, topic: entry.topic });
@@ -223,7 +233,7 @@ function parse(ports, world, session, text) {
             mapped || /^(north|east|south|west|up|down)$/.test(query) ? 'There is no direct exit that way. Choose a connected route.' : '');
     }
     m = /^(?:inspect|examine|read|look at) (.+)$/i.exec(line);
-    if (m) return choose([...new Set([...o.items, ...o.fixtures, ...o.held])].filter(item => matches(item, m[1])),
+    if (m) return choose(namedHere([...new Set([...o.items, ...o.fixtures, ...o.held])], m[1]),
         item => ({ kind: 'inspect', id: item.id }), authoredItem(m[1]) ? 'You cannot see that here or in your pack.' : '');
     m = /^ask (.+?) about (.+)$/i.exec(line);
     if (m) return choose(o.topics.filter(entry => key(entry.person.name) === key(m[1]) && key(entry.topic) === key(m[2])), topicAction);
@@ -247,17 +257,18 @@ function parse(ports, world, session, text) {
         return blocked('That choice is out of reach from here.');
     if (!o.inventory) return null;
     m = /^(?:take|pick up|get) (.+)$/i.exec(line);
-    if (m) return choose(o.items.filter(item => matches(item, m[1])), item => ({ kind: 'take', id: item.id }),
+    if (m) return choose(namedHere(o.items, m[1]), item => ({ kind: 'take', id: item.id }),
         authoredItem(m[1]) ? 'That item is not within reach.' : '');
     m = /^(?:put|place|drop) (.+?) (on|in|into) (.+)$|^drop (.+)$/i.exec(line);
     if (m) {
-        if (!authoredItem(m[1] || m[4])) return null;
-        const item = choose(o.held.filter(entry => matches(entry, m[1] || m[4])),
+        const held = namedHere(o.held, m[1] || m[4]);
+        if (!held.length && !authoredItem(m[1] || m[4])) return null;
+        const item = choose(held,
             entry => ({ kind: 'place', id: entry.id }), 'You need to be carrying that item.');
         if (item.kind === 'blocked') return item;
         if (!m[2] || key(m[2]) === 'on' && /^(ground|floor)$/.test(key(m[3]))) return item;
         const relation = key(m[2]) === 'on' ? 'on' : 'in';
-        return choose(o.destinations.filter(d => d.relation === relation && matches(o.objects.get(d.id), m[3])),
+        return choose(namedHere(o.destinations.filter(d => d.relation === relation), m[3], d => o.objects.get(d.id)),
             d => ({ ...item, relation, destination: d.id }), 'Choose an available surface or an open container.');
     }
     return null;
@@ -267,7 +278,50 @@ function placement(item, room, session) {
     const anchor = room.objects.get(relationOf(item, session, 'anchorId'));
     const container = room.objects.get(relationOf(item, session, 'containerId'));
     if (anchor) return (positionLabel[relationOf(item, session, 'spatialRelation')] || 'on') + ' ' + anchor.name;
-    return container ? 'in ' + container.name : '';
+    if (container) return 'in ' + container.name;
+    // An unanchored prop in the definition has no specified position.
+    // Transfers to the ground explicitly clear both parent fields.
+    const state = stateOf(item, session);
+    return item.type === 'item' && state.location === session.playerLocation
+        && state.anchorId === '' && state.containerId === '' ? 'on the ground' : '';
+}
+
+// A speaker sees the public arrangement now, independently of which
+// moves they witnessed. Exclude the player's pack and all private prose.
+function visibleObjects(world, session, scene, input) {
+    const room = roomContents(world, session);
+    const words = new Set(key(input).split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 3));
+    const redact = value => root.HordeWorldPlayerView.redactNarration(world, scene, String(value || '')).slice(0, 140);
+    const latest = new Map();
+    for (const event of session.turnEvents || []) {
+        if (!event?.committed || event.type !== 'inventory' || event.status !== 'completed') continue;
+        latest.set(event.item_id || event.target_id || event.item, event);
+    }
+    const visible = [...new Set([...room.items, ...room.fixtures])].map(item => {
+        const event = latest.get(item.id);
+        const anchor = relationOf(item, session, 'anchorId') || '';
+        const container = relationOf(item, session, 'containerId') || '';
+        // Moving a prop manually in Studio can invalidate the old receipt.
+        const samePlace = (event?.anchor_id || '') === anchor && (event?.container_id || '') === container
+            && (!anchor || (event?.relation || 'on') === (relationOf(item, session, 'spatialRelation') || 'on'));
+        return {
+            lastTransfer: samePlace ? event : undefined,
+            name: redact(item.name),
+            position: redact(placement(item, room, session)) || undefined,
+            state: redact(currentState(item, session)) || undefined
+        };
+    });
+    const relevant = item => key(item.name).split(/[^\p{L}\p{N}]+/u).some(word => words.has(word));
+    return visible.filter(relevant).concat(visible.filter(item => !relevant(item))).slice(0, 12);
+}
+
+function speakerObjects(objects, npc, session) {
+    return objects.map(({ lastTransfer: event, ...item }) => {
+        if (!event || !item.position) return item;
+        const witnessedPlacement = event.actor_id === 'player' && ['drop', 'place', 'move'].includes(event.action)
+            && event.to_id === session.playerLocation && event.witnessed_by?.includes(npc.id) === true;
+        return { ...item, witnessedPlacement };
+    });
 }
 
 function look(o, world, session, includeName = true) {
@@ -294,6 +348,61 @@ function reason(result, requiredItem) {
         || 'That action is no longer available here.';
 }
 
+let pendingNarration;
+const lastDescription = new WeakMap();
+function stopNarrating() {
+    if (!pendingNarration) return;
+    pendingNarration.controller.abort();
+    pendingNarration.node.remove();
+    pendingNarration = null;
+}
+
+// Optional, transient writing. Keep it outside the transcript data used by
+// saves, memories, rollback and future model calls, even on a provider error.
+async function describeRoomResult(ports, world, session, action, text) {
+    if (!world.actionRules?.unified || !session.storyPrefs?.narrateActions || !ports.narrateRoomAction
+        || !['look', 'inspect', 'take', 'place', 'transition', 'travel', 'wait'].includes(action.kind)
+        || ports.getCurrentWorldSession() !== session || ports.state.activeWorldId !== world.id) return;
+    const inspection = action.kind === 'look' || action.kind === 'inspect';
+    const message = session.history?.at(-1);
+    const log = document.getElementById('world-messages-container');
+    const target = inspection ? document.getElementById('world-room-action-feedback')
+        : [...(log?.children || [])].find(row => row.dataset.worldMessageId === message?.id
+            && row.classList.contains('world-room-result'))?.querySelector('.msg-bubble');
+    if (!target) return;
+    const version = session._worldEpoch;
+    const place = session.playerLocation;
+    const controller = new AbortController();
+    const node = document.createElement('span');
+    node.className = 'world-room-impression';
+    node.setAttribute('aria-live', 'polite');
+    node.setAttribute('aria-busy', 'true');
+    node.textContent = 'Writing…';
+    target.prepend(node);
+    const request = pendingNarration = { controller, node };
+    const timer = setTimeout(() => { if (pendingNarration === request) stopNarrating(); }, 45000);
+    try {
+        const previous = lastDescription.get(session);
+        const prose = await ports.narrateRoomAction(world, session, action, text, controller.signal,
+            previous?.place === place ? previous.text : '');
+        if (!prose || controller.signal.aborted || pendingNarration !== request || !node.isConnected
+            || ports.getCurrentWorldSession() !== session || ports.state.activeWorldId !== world.id
+            || session._worldEpoch !== version || session.playerLocation !== place
+            || session.history?.at(-1) !== message || !session.storyPrefs?.narrateActions) return;
+        lastDescription.set(session, { place, text: prose });
+        const follow = !inspection && log.scrollHeight - log.clientHeight - log.scrollTop < 48;
+        node.textContent = prose;
+        node.setAttribute('aria-busy', 'false');
+        if (follow) log.scrollTop = log.scrollHeight;
+    } catch {
+        // The local result remains playable with an unavailable narrator.
+    } finally {
+        clearTimeout(timer);
+        if (pendingNarration === request) pendingNarration = null;
+        if (node.getAttribute('aria-busy') === 'true') node.remove();
+    }
+}
+
 async function execute(ports, world, session, action) {
     const feedback = document.getElementById('world-room-action-feedback');
     const report = text => {
@@ -308,6 +417,7 @@ async function execute(ports, world, session, action) {
         || document.getElementById('world-play-view')?.classList.contains('multiplayer-guest-view'))
         return fail('This scene has changed. Reopen the room.', 'stale_timeline');
     if (ports.worldTurnInProgress || ports.worldMutationInProgress) return fail('Finish the current action first.', 'busy');
+    stopNarrating();
     if (action.kind === 'blocked') return fail(action.message);
     const view = ports.worldForSession(world, session);
     const o = optionsFor(ports, view, session);
@@ -317,10 +427,12 @@ async function execute(ports, world, session, action) {
         const state = item && currentState(item, session);
         const outcome = item?.interactable?.transitions?.find(step => step.explicitChoice && step.to === state);
         const contents = item && visibleContents(item, o, session);
-        const text = item ? root.HordeWorldPlayerView.redactNarration(view, o.scene, [item.name, outcome?.resultText || item.playerDescription || item.description, state,
+        const position = item && (o.held.some(held => held.id === item.id) ? 'carried' : placement(item, o, session));
+        const text = item ? root.HordeWorldPlayerView.redactNarration(view, o.scene, [item.name, position, outcome?.resultText || item.playerDescription || item.description || item.properties?.visibleDescription, state,
             contents && root.HordeWorldPlayerView.describeContents(item.name, contents)].filter(Boolean).join(' · '))
             : look(o, view, session);
         report(text);
+        void describeRoomResult(ports, world, session, action, text);
         return { ok: true, text };
     }
     const withdrawing = action.kind === 'bout' && action.verb === 'withdraw';
@@ -390,6 +502,9 @@ async function execute(ports, world, session, action) {
                 message = step.resultText || (step.verb ? 'You ' + step.verb + ' ' + step.object.name + '.'
                     : 'You set ' + step.object.name + ' to ' + step.to + '.');
                 Object.assign(event, { type: 'environment', target_id: step.object.id, action: step.to });
+                if (step.verb && ['open', 'closed', 'locked'].includes(step.to))
+                    event.evidence = 'The player ' + ({ open: 'opened', closed: 'closed', locked: 'locked' })[step.to]
+                        + ' the ' + step.object.name + '.';
             } else {
                 const take = action.kind === 'take';
                 const item = (take ? o.items : o.held).find(item => item.id === action.id);
@@ -403,7 +518,10 @@ async function execute(ports, world, session, action) {
                 if (destination.relation === 'on') Object.assign(payload, { anchor_id: destination.id, relation: 'on' });
                 message = take ? 'You take ' + item.name + '.' : 'You put ' + item.name + ' '
                     + (destination.id ? destination.relation + ' ' + o.objects.get(destination.id).name : 'on the ground') + '.';
-                Object.assign(event, { type: 'inventory', action: take ? 'add' : 'drop', item: item.name, target_id: item.id });
+                Object.assign(event, { type: 'inventory', action: take ? 'add' : 'drop', item: item.name, target_id: item.id,
+                    ...payload });
+                const detail = root.HordeWorldPerception?.observableAction(view, session, event);
+                if (detail) event.evidence = 'The player ' + detail;
             }
             let candidate;
             try {
@@ -415,6 +533,11 @@ async function execute(ports, world, session, action) {
                 return stop(reason(error, needed), error.reason);
             }
             if (!candidate) return stop('That action made no change.');
+            if (event.type === 'inventory' && event.action === 'add') {
+                const split = candidate.session.inventory.at(-1);
+                if (split?.id && candidate.world.entities.some(item => item.id === split.id && item.splitFromId === event.item_id))
+                    event.item_id = split.id;
+            }
             for (const field of ['entityStates', 'inventory', 'unlockedExits']) session[field] = candidate.session[field];
             const existing = new Set(world.entities.map(entity => entity.id));
             world.entities.push(...candidate.world.entities.filter(entity => !existing.has(entity.id)));
@@ -424,14 +547,19 @@ async function execute(ports, world, session, action) {
             root.HordeWorldTime.setAbsoluteMinutes(world, session, before + minutes);
         }
         if (!movement) {
+            if (event.evidence && ['inventory', 'environment'].includes(event.type)) {
+                // Capture before the clock tick. New arrivals only see the result.
+                event.witnessed_by.push(...(root.HordeWorldPerception?.localWitnesses(view, session, event) || []));
+            }
             event.evidence ||= message;
             root.HordeWorldPerception?.perceiveConfirmedEvent(view, session, event);
         }
         if (minutes || movement) {
+            const prior = new Set((session.turnEvents || []).map(event => event.id));
             ports.runLivingWorldTick(world, session, { fromMinute: before });
             ports.syncNPCSchedules(world, session);
-            if (action.kind === 'wait' && world.actionRules?.minutePlans) {
-                const notes = root.HordeWorldPlayerView.waitNotes(view, session);
+            if (!movement && source !== 'engine_sparring') {
+                const notes = root.HordeWorldPlayerView.waitNotes(view, session, prior, o.scene);
                 if (notes.length) message += '\n' + notes.join(' ');
             }
         }
@@ -469,7 +597,8 @@ async function execute(ports, world, session, action) {
     if (ports.getCurrentWorldSession() === session && movement) ports.playWorldLocationBgm(ports.worldForSession(world, session), session);
     // Keep the complete result in the transcript. The composer only needs a
     // short confirmation on travel, even on a very crowded platform.
-    report(movement || action.kind === 'wait' ? message.split('\n')[0] : message);
+    report(['spar', 'bout'].includes(action.kind) ? message : message.split('\n')[0]);
+    void describeRoomResult(ports, world, session, action, message);
     return { ...movement, ok: true, linkedTurn: true, text: message };
 }
 
@@ -525,12 +654,10 @@ function render(ports, sourceWorld, sourceSession, world, session) {
         }
     }
     for (const item of o.items) {
-        const anchor = o.objects.get(relationOf(item, session, 'anchorId'));
-        const container = o.objects.get(relationOf(item, session, 'containerId'));
-        const relation = positionLabel[relationOf(item, session, 'spatialRelation')] || 'on';
-        const group = row(item.name, anchor ? relation + ' ' + anchor.name : container ? 'in ' + container.name : '');
+        const group = row(item.name, placement(item, o, session));
         if (o.inventory) button(group, 'Take ' + item.name, { kind: 'take', id: item.id });
-        if (item.description) button(group, 'Inspect ' + item.name, { kind: 'inspect', id: item.id });
+        if (item.description || item.playerDescription || item.properties?.visibleDescription)
+            button(group, 'Inspect ' + item.name, { kind: 'inspect', id: item.id });
     }
     for (const object of [...o.fixtures, ...o.doors]) {
         const group = row(object.name, object.current || currentState(object, session));
@@ -607,5 +734,5 @@ function submit(ports) {
     });
 }
 
-root.HordeWorldSceneControls = { render, roomContents, placement, visibleContents, physicalDoors, groundDoors, parse, execute, submit, activeBout, boutHint };
+root.HordeWorldSceneControls = { render, roomContents, placement, visibleContents, visibleObjects, speakerObjects, physicalDoors, groundDoors, parse, execute, submit, stopNarrating, activeBout, boutHint };
 })(globalThis);

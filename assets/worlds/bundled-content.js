@@ -366,6 +366,27 @@ function update(world) {
     const result = updateGeography(world);
     const content = Object.hasOwn(PLAYABLE_CONTENT, world?.id) ? PLAYABLE_CONTENT[world.id] : null;
     if (!content || !Array.isArray(world.locations) || !Array.isArray(world.entities)) return result;
+    if (world.id === 'cedar_station' && !(Number(world.bundledContentRevision) > 2)
+        && !world.cedarRoomRevision && world.startLocationId === 'cs_platform') {
+        const table = world.entities.find(item => item?.id === 'cs_table');
+        const mug = world.entities.find(item => item?.id === 'cs_mug');
+        const lobby = world.locations.find(place => place?.id === 'cs_lobby');
+        if (lobby?.description === 'A scarred worktable, a latched cabinet and a stairwell sit beside the entrance.') {
+            lobby.description = 'A scarred worktable, a cabinet with a brass latch and a stairwell sit beside the entrance.';
+            result.applied.push('cs_lobby.description');
+        }
+        if (table?.name === 'Worktable' && table.properties?.supportsItems && table.aliases == null && !table.sessionOrigin) {
+            table.aliases = ['table'];
+            result.applied.push('cs_table.aliases');
+        }
+        if (mug?.type === 'item' && mug.name === 'Blue Mug' && !mug.sessionOrigin
+            && mug.playerDescription == null && !mug.description) {
+            mug.playerDescription = 'Blue stoneware. The glaze stops just short of the rough foot ring.';
+            result.applied.push('cs_mug.playerDescription');
+        }
+        world.cedarRoomRevision = 1;
+        result.changed = true;
+    }
     if (!(Number(world.bundledContentRevision) > 2)) updateCastLabels(world, content, result);
     if (Number(world.bundledContentRevision) >= 2)
         return Number(world.bundledContentRevision) === 2 ? updateIntroductions(world, content, result) : result;

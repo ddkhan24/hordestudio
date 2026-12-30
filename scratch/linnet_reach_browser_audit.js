@@ -59,7 +59,14 @@ server.serve_forever()
         });
         const library = async () => {
             await page.waitForFunction(() => !!companionAgencyTimer && state.worlds.some(world => world.id === 'linnet_reach'));
-            await page.evaluate(() => hideGlobalSettings());
+            await page.evaluate(() => {
+                // A companion background call can otherwise land between
+                // the outage and the press action when we set a fixture key.
+                clearInterval(companionAgencyTimer);
+                clearInterval(companionAlwaysOnTimer);
+                state.globalSettings.companionAgencyPaused = true; // also covers the one-shot startup tick
+                hideGlobalSettings();
+            });
             await page.locator('#nav-worlds-btn').click();
         };
         const enter = () => page.locator('#world-grid .char-card').filter({ hasText: 'Linnet Reach' })

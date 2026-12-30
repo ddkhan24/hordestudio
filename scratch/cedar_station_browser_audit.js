@@ -46,7 +46,12 @@ server.serve_forever()
         });
         await page.goto(base);
         await page.waitForFunction(() => !!companionAgencyTimer && state.worlds.some(world => world.id === 'cedar_station'));
-        await page.evaluate(() => hideGlobalSettings());
+        await page.evaluate(() => {
+            clearInterval(companionAgencyTimer);
+            clearInterval(companionAlwaysOnTimer);
+            state.globalSettings.companionAgencyPaused = true;
+            hideGlobalSettings();
+        });
         await page.locator('#nav-worlds-btn').click();
         await page.locator('#world-grid .char-card').filter({ hasText: 'Cedar Station' }).getByRole('button', { name: /Enter World/ }).click();
         await page.locator('#sz-begin-btn').click();
@@ -150,14 +155,71 @@ server.serve_forever()
         assert.equal(saved.mug.anchorId, 'cs_table');
         assert.equal(saved.doors.cs_studio_door, 'locked');
         assert(saved.receipts.includes('engine_room_action'));
+        assert.equal(modelCalls, 0, 'room commands run offline by default');
+        const trace = () => page.evaluate(() => {
+            const s = state.worldInstances.cedar_station.sessions[0];
+            const drops = s.turnEvents.filter(e => e.item_id === 'cs_mug' && e.action === 'drop');
+            return drops.map(e => [e.anchor_id, e.witnessed_by.includes('cs_samira'),
+                s.entityStates.cs_samira.observations.some(o => o.eventId === e.id && o.text.includes('Worktable'))]);
+        });
+        assert.deepEqual(await trace(), [['cs_table', true, true]]);
+        // An enabled narrator only writes a temporary impression. Neither
+        // a late reply nor a provider outage can block or roll back a move.
+        const requests = [];
+        let finish;
+        const held = new Promise(resolve => { finish = resolve; });
+        const prose = 'The edge of the signal check slip curls on the worktable.';
+        await page.route('**/chat/completions', async route => {
+            const index = requests.push(route.request().postDataJSON());
+            if (index === 2) await held;
+            if (index > 2) return route.fulfill({ status: 503, body: 'offline' });
+            return route.fulfill({ status: 200, json: { choices: [{
+                message: { role: 'assistant', content: index === 1 ? prose : 'A stale reply.' }, finish_reason: 'stop'
+            }] } });
+        });
+        await page.evaluate(() => {
+            Object.assign(state.globalSettings, { apiProvider: 'openrouter', defaultModel: 'mock-model', rememberApiKey: false });
+            state.apiKey = 'isolated-fixture';
+            state.worlds.find(w => w.id === 'cedar_station').model = 'mock-model';
+        });
+        await page.locator('#world-session-zero-btn').click();
+        await page.locator('#sz-narrate-actions').check();
+        await page.locator('#sz-begin-btn').click();
+        await page.waitForFunction(() => getCurrentWorldSession().storyPrefs?.narrateActions === true
+            && document.getElementById('world-session-zero-overlay').classList.contains('hidden'));
+        const version = await page.evaluate(() => getCurrentWorldSession().worldStateVersion);
+        await page.locator('#world-user-input').fill('look around');
+        await page.locator('#world-send-btn').click();
+        const impression = page.locator('#world-room-action-feedback .world-room-impression[aria-busy="false"]');
+        await impression.waitFor();
+        assert.equal(await impression.textContent(), prose);
+        assert.equal(await page.evaluate(() => getCurrentWorldSession().worldStateVersion), version);
+        assert.equal(requests.length, 1);
+        assert(!requests[0].tools);
+        assert(!/Samira|cs_samira|checking the broadcast desk/.test(JSON.stringify(requests[0].messages)));
+        const nextRequest = () => page.waitForRequest('**/chat/completions');
+        await Promise.all([nextRequest(), act('Take Blue Mug', 'You take Blue Mug.')]);
+        await contents.getByLabel('Carried item').selectOption('cs_mug');
+        await contents.getByLabel('Place to put item').selectOption('on:cs_table');
+        await Promise.all([nextRequest(), act('Place item', 'You put Blue Mug on Worktable.')]);
+        finish();
+        await page.waitForFunction(() => !document.querySelector('.world-room-impression[aria-busy="true"]'));
+        assert.equal(await page.getByText('A stale reply.').count(), 0);
+        const expected = [['cs_table', true, true], ['cs_table', false, false]];
+        assert.deepEqual(await trace(), expected, 'Samira has left the room for the second placement');
         await page.reload();
         await page.waitForFunction(() => state.worldInstances.cedar_station?.sessions.length);
+        assert.deepEqual(await trace(), expected);
+        assert(await page.evaluate(text => {
+            const s = state.worldInstances.cedar_station.sessions[0];
+            return s.storyPrefs.narrateActions && !JSON.stringify(s.history).includes(text);
+        }, prose));
         const sessions = await page.evaluate(() => state.worldInstances.cedar_station.sessions.map(session => ({
             location: session.playerLocation, anchor: session.entityStates.cs_mug?.anchorId
         })));
         assert.deepEqual(sessions, [{ location: 'cs_lobby', anchor: 'cs_table' }]);
         assert.deepEqual(errors, []);
-        console.log('PASS Cedar Station: authored opening, mapped stairs, cabinet reachability, persistent mug placement, locked door, receipt and reload. Fixture model calls: ' + modelCalls);
+        console.log('PASS Cedar Station: stairs, doors, mug placement, witnesses, optional narration, cancellation, outage and reload.');
     } finally {
         try { await browser?.close(); }
         finally {

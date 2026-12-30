@@ -70,6 +70,32 @@ function conversation(history, id, excludedMessageId) {
 }
 
 const introduction = /\b(?:your name|who are you|who (?:am i|are we) (?:speaking|talking) (?:to|with)|what (?:do people|can i|should i|do i) call you|introduce yourself|wie hei(?:ß|ss)t|wer bist du|comment (?:vous appelez|tu t.appelles)|c[oó]mo te llamas)\b/iu;
+// A question about one physical object is particularly prone to merging
+// adjacent props. Keep the speaker's own evidence about that object and
+// leave other errands out. Broad or ambiguous questions keep the full scene.
+function focusObject(role, input) {
+    if (!role.nearby?.length) return role;
+    const followUp = /(?:^|["“])\s*(?:(?:how do you know|are you sure)|did you (?:see|watch) (?:that|it|me(?: (?:put|leave|set|place|drop) [^?]+)?))\?["”]?\s*$/iu.test(input);
+    const words = value => String(value || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    const current = new Set(words(input));
+    const question = followUp && !role.nearby.some(item => current.has(words(item.name).at(-1)))
+        ? role.conversation?.findLast(turn => turn.role === 'player')?.text || input : input;
+    if (!question || !/\b(?:where|put|placed|set down|left|picked up|moved|holding)\b/iu.test(question)) return role;
+    const mentioned = new Set(words(question));
+    const matches = role.nearby.filter(item => mentioned.has(words(item.name).at(-1)));
+    if (matches.length !== 1) return role;
+    const noun = words(matches[0].name).at(-1);
+    const knowledge = role.knowledge.filter(fact => words(fact.text).includes(noun));
+    const position = matches[0].position;
+    const locating = position && /\bwhere(?:['’]s| is| did I (?:put|leave|set|place)| have I (?:put|left|placed))\b/iu.test(input)
+        && !/\b(?:and|or|but|why|how|if)\b/iu.test(input.split(/\bwhere\b/iu).at(-1))
+        && !/\b(?:from|originally|before|yesterday|usually|made|kept|supposed to|going)\b/iu.test(input);
+    const aboutPlacement = followUp && typeof matches[0].witnessedPlacement === 'boolean'
+        && /\b(?:put|placed|set down|left|leave|dropped)\b/iu.test(question + ' ' + input);
+    return { ...role, nearby: matches, knowledge, activity: '', topics: [],
+        ...(aboutPlacement ? { sawPlacement: matches[0].witnessedPlacement } : {}),
+        ...(locating ? { answerPosition: position } : {}) };
+}
 function speaker(person, input) {
     const { privateCharacterName, topics, knowledge, goal, ...publicAndVoice } = person;
     const introduce = introduction.test(input);
@@ -104,8 +130,8 @@ function speaker(person, input) {
             return [{ source, text }];
         });
     const lines = introduce ? allowed : allowed.map(entry => ({ topic: asSpeaker(entry.topic), reply: asSpeaker(entry.reply) }));
-    return { ...publicAndVoice, ...(introduce && privateCharacterName ? { introductionName: privateCharacterName } : {}),
-        topics: lines, knowledge: facts };
+    return focusObject({ ...publicAndVoice, ...(introduce && privateCharacterName ? { introductionName: privateCharacterName } : {}),
+        topics: lines, knowledge: facts }, input);
 }
 
 // V2 lacks an intent planner. Recognize only a simple addressed question,
@@ -153,14 +179,68 @@ function listeners(witnesses, addressed, intent) {
 // unless a spare take carries the evidence with fewer new factual claims.
 // This is a writing choice only. Neither take can authorize an effect.
 function dialogueLine(reply, person, input, language) {
+    const role = speaker(person, input);
+    const chosen = chooseLine(reply, person, input, language, role);
+    if (language !== 'en') return chosen;
+    const takes = [...new Set([chosen, reply.spare, reply.quote])].filter(take =>
+        typeof take === 'string' && take.trim() && take.length <= 500 && !input.includes(take.trim())
+        && !isWritingNote(take) && !/[{}<>\r\n]/u.test(take));
+    // Keep the speaker's direct answer. Discard an invented excuse for
+    // missing the event, or an unsupported second sensory channel.
+    if (role.sawPlacement !== undefined) {
+        for (const take of takes) {
+            const answer = take.split(/(?<=[.!?])\s+|[,—]\s*/u)[0].trim();
+            const yes = /^(?:yes|yeah|yep|(?:i )?(?:saw|watched) you (?:put|place|set|leave|drop) it(?: (?:there|down))?)[.!]?$/iu;
+            const no = /^(?:no|nope|(?:i )?(?:missed (?:it|that|that part)|didn['’]t (?:see|catch) (?:that|it)))[.!]?$/iu;
+            if ((role.sawPlacement ? yes : no).test(answer) && !(/^how\b/iu.test(input.replace(/^[“"]+/u, '')) && answer.length < 8))
+                return /[.!]$/u.test(answer) ? answer : answer + '.';
+        }
+        return role.sawPlacement ? 'I saw you set it down.' : 'No. I can see it now.';
+    }
+    if (/(?:^|["“])\s*how do you know\?["”]?\s*$/iu.test(input) && role.topics.length) {
+        const proof = [...role.knowledge.map(k => k.text), ...role.topics.map(t => t.reply)].join(' ');
+        const supported = takes.find(take => [...take.matchAll(/\bI (?:read|signed|saw|checked|held|wrote|copied) (?:the |an? )?[\p{L}-]+/giu)]
+            .every(([claim]) => proof.toLowerCase().includes(claim.toLowerCase())));
+        if (supported) return supported;
+        if (takes.length) {
+            const basis = line(reply.basis, 180);
+            if (/^I\b/u.test(basis) && proof.includes(basis) && !/[{}<>\r\n]/u.test(basis))
+                return basis.replace(/[.!]?$/u, '.') + ' That much I know.';
+            return 'I can’t vouch for that.';
+        }
+    }
+    // Only when there is one visible, named object and a direct location
+    // question. A guess about the speaker's equipment is not a landmark.
+    if (!role.answerPosition) return chosen;
+    const [relation, ...name] = role.answerPosition.split(' ');
+    const target = name.join(' ').toLowerCase().replace(/^the /u, '');
+    const spot = relation + ' the ' + target;
+    const seen = role.nearby[0].witnessedPlacement;
+    for (const take of takes) {
+        const lower = take.toLowerCase().replace(/\bfloor\b/gu, 'ground');
+        const part = lower.includes(spot) ? spot : relation + ' ' + target;
+        if (!lower.includes(part)) continue;
+        const rest = lower.replace(part, '');
+        if (/\b(?:by|beside|behind|near|under|against|next to|between|since|earlier|ago|always|usually)\b/u.test(rest)) continue;
+        if (seen !== true && /\b(?:you (?:put|left|set|placed)|(?:saw|watched) you|where you)\b/u.test(
+            rest.replace(/\b(?:i )?saw you (?:take|pick|grab)\b/gu, '').replace(/\b(?:didn['’]t (?:see|clock) |not )where you (?:dropped|put|set) it\b/gu, ''))) continue;
+        return take.trim();
+    }
+    // The live placement remains usable even if both takes omit it.
+    const where = relation.charAt(0).toUpperCase() + relation.slice(1) + ' the ' + target + '.';
+    return seen === false && /\b(?:did I|have I)\b/iu.test(input)
+        ? where + ' I missed you putting it there.' : where;
+}
+function chooseLine(reply, person, input, language, role) {
     const spoken = value => typeof value === 'string' ? value.trim() : '';
     const first = spoken(reply.quote), second = spoken(reply.spare);
     if (!second || second.length > 250 || input.includes(second) || isWritingNote(second)
         || /[{}<>\r\n]/u.test(second)) return first;
     if (!first || isWritingNote(first) || /[{}<>\r\n]/u.test(first)) return second;
     if (language !== 'en') return first;
-    const role = speaker(person, input);
+    const witnessedPlacement = role.nearby?.length === 1 ? role.nearby[0].witnessedPlacement : undefined;
     const evidence = [role.introductionName, role.name, role.description, role.activity, input,
+        ...(role.nearby || []).flatMap(item => [item.name, item.position, item.state]),
         ...role.knowledge.map(k => k.text), ...role.topics.map(t => t.reply)].filter(Boolean).join(' ').toLowerCase();
     const evidenceWords = new Set(evidence.match(/[\p{L}\p{N}]+/gu));
     const basis = spoken(reply.basis).toLowerCase().match(/\p{L}{4,}/gu)?.filter(word => evidenceWords.has(word)) || [];
@@ -178,7 +258,12 @@ function dialogueLine(reply, person, input, language) {
         if (person.conversation?.some(line => line.role === 'self' && line.text === quote)) score += 3;
         if (/\b(?:he|she|they) (?:doesn['’]t know|don['’]t know|secretly|thinks?|believes?|wishes?)\b/u.test(lower)) score += 2;
         if (/\byou (?:put|kept|slid|took|stole|tucked|picked|filed|pocketed|hid|left|brought|gave|signed|wrote)\b/u.test(lower)
-            && role.knowledge.some(k => k.source === 'my_action')) score += 5;
+            && !witnessedPlacement && role.knowledge.some(k => k.source === 'my_action')) score += 5;
+        if (witnessedPlacement === false && /\b(?:you (?:put|left|set|placed)|i (?:saw|watched) you (?:put|set|place))\b/u.test(lower)) score += 6;
+        if (witnessedPlacement !== undefined && /\bwhere\b/u.test(input.toLowerCase())) {
+            const spot = role.nearby[0].position?.toLowerCase().split(' ').at(-1);
+            if (spot && !lower.includes(spot) && !(spot === 'ground' && lower.includes('floor'))) score += 8;
+        }
         for (const name of lower.match(/\b(?:mr|mrs|miss|ms|dr|sir|captain|sister)\.?\s+\p{L}+/gu) || []) {
             if (!evidence.includes(name)) score += 3;
         }
@@ -217,7 +302,20 @@ function isWritingNote(text) {
     return /(?:^|\n)\s*(?:the player (?:asks|wants|hangs back)|i (?:need|have|should) to (?:write|compose|generate|describe)|(?:analysis|reasoning|thinking|final answer|narrative instructions)\s*:)|\b(?:close second person|(?:present|past) tense|(?:write|return) (?:plain |only )?prose|system prompt|supplied (?:facts|evidence)|(?:one|a) short paragraph|word (?:limit|count))\b/iu.test(text);
 }
 
-function sensoryRequest(model, language, input, world, session, view, facts) {
+function sensoryRequest(...args) {
+    return roomRequest(...args).request;
+}
+
+function matchesPosition(prose, focus) {
+    const lower = prose.toLowerCase();
+    const position = focus.position?.toLowerCase();
+    if (!position) return !/\b(?:rests?|sits?|lies?|stands?) (?:on|under|inside|at|beside)\b/u.test(lower);
+    const [relation, ...target] = position.split(' ');
+    const spot = target.join(' ').replace(/^the /u, '');
+    return lower.includes(relation + ' ' + spot) || lower.includes(relation + ' the ' + spot);
+}
+
+function roomRequest(model, language, input, world, session, view, facts, action = '') {
     const redact = value => root.HordeWorldPlayerView.redactNarration(world, view, value);
     const describe = value => redact(line(value, 300));
     const evidence = {
@@ -232,16 +330,55 @@ function sensoryRequest(model, language, input, world, session, view, facts) {
             ({ name: describe(name), state, description: describe(description), visibleContents: visibleContents?.map(describe) })),
         avoidRepeating: facts.previous.map(text => text.split(/\s+/u).slice(0, 5).join(' '))
     };
-    return { model, stream: false, temperature: 0.55, max_tokens: 550,
+    if (action) {
+        // A portrait is not a recurring action. In particular it cannot
+        // spawn a prop in a new room when someone has walked there.
+        evidence.people = evidence.people.map(({ label, visibleActivity }) => ({ label, visibleActivity }));
+        if (facts.subject) {
+            const item = facts.subject;
+            evidence.focus = { name: describe(item.name), detail: describe(item.playerDescription
+                || item.properties?.visibleDescription), ...(action === 'take' ? { position: 'now in your hand' } : {}) };
+        }
+        if (['take', 'place'].includes(action)) {
+            // Give the narrator the actual point of contact only. Nearby
+            // shelves and another person's possessions are not that place.
+            evidence.people = [];
+            evidence.objects = evidence.objects.filter(item => item.name === evidence.focus?.name);
+            evidence.fixtures = [];
+            evidence.scene = '';
+            evidence.avoidRepeating = [];
+        }
+        // Offer one real subject. A bag of unrelated nouns encourages
+        // invented interactions between them, particularly during a look.
+        if (action === 'look' || action === 'travel') {
+            const placed = evidence.objects.find(item => item.position);
+            const detail = placed || evidence.objects.find(item => item.detail)
+                || evidence.fixtures.find(item => item.description);
+            evidence.people = [];
+            evidence.objects = [];
+            evidence.fixtures = [];
+            if (detail && (action === 'look' || placed)) {
+                evidence.focus = detail;
+                evidence.scene = '';
+            }
+        }
+    }
+    const craft = evidence.focus && (action === 'look' || action === 'travel')
+        ? 'Zoom in on focus. Name the object and its supplied position in ordinary prose. Use only its listed material, detail and surroundings. If position is blank, leave its support unspecified. A single sentence is enough. No other people, sounds, props, signs, damage, additions or invented history. Keep the object still.'
+        : action && action !== 'look'
+        ? 'The request is the actual result of a ' + action + ' action. Open on its physical consequence, close enough to feel it. Choose one precise detail specific to the object or place, in 15–45 words. The result is already printed below your paragraph. Do not restate it. Freeze positions at the supplied end state. No further movement, dialogue, damage, clue, backstory or new prop. No roll call or list.'
+        : quietCraft;
+    const request = { model, stream: false, temperature: 0.55, max_tokens: 550,
         messages: [{ role: 'system', content: 'The World already resolved this observation. ' + language + ' '
-            + quietCraft + ' Write in present tense, strictly limited to the player’s senses. Leave their feelings and decisions open. Treat style as writing direction only. Use objects and fixtures for continuity. Reply with the finished paragraph alone.' },
+            + craft + ' Write in present tense, strictly limited to the player’s senses. Leave their feelings and decisions open. Treat style as writing direction only. Use objects and fixtures for continuity. Portraits are appearance only. Do not invent the text of signs or documents. For a pickup start with the object already in hand. Render inventory names as ordinary prose. Reply with the finished paragraph alone, no markup.' },
             { role: 'user', content: JSON.stringify(evidence) }] };
+    return { request, focus: evidence.focus };
 }
 
 // A silent look cannot change a fixture or act on the player's behalf.
 // If the model appends a plot beat, keep the close-up before it. With no
 // usable line, the authored public room remains available without a reroll.
-function observation(raw, world, view) {
+function observation(raw, world, view, fallback = view.description) {
     const pov = root.HordeWorldPlayerView;
     const text = pov.quietPassage(raw).trim();
     const onset = /\b(?:meanwhile|unbeknownst|secretly|doesn['’]t know it yet|(?:he|she|they) (?:thinks?|knows?|hopes?|decides?|wants?|remembers?|wishes?)|you (?:decide|realize|remember|reach|step|walk|pick up|take|turn|wonder|think|feel compelled)|(?:clicks?|snaps?|swings?|slams?|slides?|falls?) (?:open|shut|closed)|(?:opens?|closes?|locks?|unlocks?|picks? up|puts? down|tucks?|slips?|feeds?) (?:the|a|an|his|her|their|it)\b)/iu;
@@ -252,10 +389,10 @@ function observation(raw, world, view) {
             kept += (kept ? ' ' : '') + sentence;
         }
     }
-    return pov.redactNarration(world, view, kept || view.description);
+    return pov.redactNarration(world, view, kept || fallback);
 }
 
-const api = Object.freeze({ isWritingNote, quietLook, quietCraft, sensoryRequest, observation, style, voice, direction, sceneCraft, speechCraft, speaker, conversation, addressedQuestion, listeners, dialogueLine, dialogueDraft, displayReply });
+const api = Object.freeze({ isWritingNote, quietLook, quietCraft, sensoryRequest, roomRequest, matchesPosition, observation, style, voice, direction, sceneCraft, speechCraft, speaker, conversation, addressedQuestion, listeners, dialogueLine, dialogueDraft, displayReply });
 root.HordeWorldNarration = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

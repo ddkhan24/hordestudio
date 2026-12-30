@@ -2265,6 +2265,14 @@ function executeLinkedActions(plan, world, session, context = {}) {
             const eventIndices = events.flatMap((event, index) => event.action_id === action.action_id
                 && (operation.origin !== 'reducer' || event.id === operation.proof_event_id)
                 && witnessed(operation, [event], actionMoves) ? [index] : []);
+            if (context.captureTransfer && itemEffectBefore && resolvedItemId && operation.result === 'changed'
+                && operation.type === 'item_transfer' && eventIndices.length === 1
+                && !executedOperations.some(entry => entry.type === 'actor_move')) {
+                const index = eventIndices[0];
+                const record = context.captureTransfer(itemEffectBefore.world, itemEffectBefore.session,
+                    events[index], operation.payload, resolvedItemId);
+                if (record) events[index] = record;
+            }
             confirmedEffects.push({ action_id: action.action_id,
                 source: (context.worldActionIds || []).includes(action.action_id) ? 'reaction'
                     : operation.payload?.actor_id && operation.payload.actor_id !== 'player'

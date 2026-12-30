@@ -83,11 +83,43 @@ assert.deepEqual(draft.events, []);
 assert.deepEqual(draft.speech.map(s => [s.speaker,s.listeners]), [['player',['priest']],['priest',['player']]]);
 const look = 'I hang back in silence. What catches my eye from here?';
 assert(writing.quietLook(look));
+assert(writing.quietLook('I take a moment. What catches my eye?'));
+assert(!writing.quietLook('I wait for someone to arrive. What catches my eye?'));
 assert(!writing.quietLook('I look around and take the key.'));
 const facts = pov.narrationContext(world, session, () => null, []);
 const evidence = writing.sensoryRequest('model', 'English', look, world, session, view, facts).messages.at(-1).content;
 assert.doesNotMatch(evidence, /Hidden key|Rowena|Secret killer|lying/);
 assert.match(evidence, /on Box/);
+const closeUp = action => JSON.parse(writing.sensoryRequest('model', 'English', look, world, session, view, facts, action)
+    .messages.at(-1).content);
+for (const action of ['look', 'travel']) {
+    const evidence = closeUp(action);
+    assert.equal(evidence.focus.name, 'Blue card');
+    assert.equal(evidence.focus.position, 'on Box');
+    assert(writing.matchesPosition('The card lies on the box.', evidence.focus));
+    assert(!writing.matchesPosition('A card peeks out from under the box.', evidence.focus));
+    assert.doesNotMatch(JSON.stringify(evidence), /Rowena|Hidden key|Secret killer/);
+}
+const finding = { ...person, nearby: [{ name: 'Blue card', position: 'on the ground', witnessedPlacement: false },
+    { name: 'Box' }], conversation: [{ role: 'player', text: 'Where did I put the card?' }] };
+const where = 'Where did I put the card?';
+const query = writing.speaker(finding, where);
+assert.equal(query.answerPosition, 'on the ground');
+assert.equal(query.nearby.length, 1);
+assert.equal(writing.speaker(finding, 'Did you see me put it there?').nearby[0].witnessedPlacement, false);
+assert.equal(writing.speaker(finding, 'Where is the card from?').answerPosition, undefined);
+assert.equal(writing.speaker({ ...finding, nearby: [...finding.nearby, { name: 'Red card' }] }, where).answerPosition, undefined);
+const hallucination = { quote: 'On the floor by the kick drum case.', spare: 'I watched you put it on the ground.' };
+assert.equal(writing.dialogueLine(hallucination, finding, where, 'en'), 'On the ground. I missed you putting it there.');
+assert.equal(writing.dialogueLine({ ...hallucination, spare: 'On the floor. Mind your step.' }, finding, where, 'en'), 'On the floor. Mind your step.');
+assert.equal(writing.dialogueLine({ quote: 'Sur le sol.' }, finding, where, 'fr'), 'Sur le sol.');
+const excuse = { quote: 'No. Heard it fall.', spare: 'I was checking levels.' };
+assert.equal(writing.dialogueLine(excuse, finding, 'Did you see me put it there?', 'en'), 'No.');
+const witness = { ...finding, nearby: [{ ...finding.nearby[0], witnessedPlacement: true }] };
+assert.equal(writing.dialogueLine(excuse, witness, 'How do you know?', 'en'), 'I saw you set it down.');
+const clerk = { ...person, topics: [{ topic: 'notice', reply: 'I struck out WEATHER. The space is blank.' }] };
+const invented = { basis: 'I struck out WEATHER.', quote: 'I read the original.', spare: 'I signed the order.' };
+assert.equal(writing.dialogueLine(invented, clerk, 'How do you know?', 'en'), 'I struck out WEATHER. That much I know.');
 const observe = value => writing.observation(value, world, view);
 assert.equal(observe('Light on the glass. The lid clicks shut.'), 'Light on the glass.');
 assert.equal(observe('She secretly hopes you leave.'), room.description);

@@ -1,0 +1,142 @@
+{
+  "runs": [
+    {
+      "name": "mug",
+      "worldId": "cedar_station",
+      "focus": "cs_samira",
+      "start": "cs_lobby",
+      "steps": [
+        "look around",
+        "take the mug",
+        "put the mug on the table",
+        "@reload",
+        "I ask @speaker, “Where did I put the mug?”",
+        "“How do you know?”"
+      ],
+      "narrateActions": true,
+      "expect": {
+        "2": {
+          "inventory": [
+            "cs_mug"
+          ]
+        },
+        "4": {
+          "at": "cs_lobby",
+          "inventory": [],
+          "placements.cs_mug": [
+            "cs_lobby",
+            "cs_table",
+            "",
+            "on"
+          ],
+          "witnesses.cs_mug": [
+            "player",
+            "cs_samira"
+          ]
+        },
+        "5": {
+          "at": "cs_lobby"
+        }
+      }
+    },
+    {
+      "name": "late",
+      "worldId": "cedar_station",
+      "focus": "cs_samira",
+      "start": "cs_lobby",
+      "steps": [
+        "take the mug",
+        "go upstairs",
+        "drop the mug",
+        "wait 8 minutes",
+        "wait 2 minutes",
+        "@reload",
+        "I ask @speaker, “Where did I put the mug?”",
+        "“Did you see me put it there?”"
+      ],
+      "expect": {
+        "6": {
+          "at": "cs_landing",
+          "minute": 1032,
+          "placements.cs_mug": [
+            "cs_landing",
+            "",
+            "",
+            ""
+          ],
+          "actorStates.cs_samira.0": "cs_landing",
+          "witnesses.cs_mug": [
+            "player"
+          ]
+        }
+      }
+    },
+    {
+      "name": "tea",
+      "worldId": "linnet_reach",
+      "focus": "lr_jun",
+      "start": "lr_tea",
+      "narrateActions": true,
+      "steps": [
+        "look around",
+        "take the cup",
+        "put the cup on the table",
+        "@reload",
+        "east",
+        "north",
+        "north",
+        "look around"
+      ],
+      "expect": {
+        "4": {
+          "at": "lr_tea",
+          "placements.lr_green_cup": [
+            "lr_tea",
+            "lr_tea_table",
+            "",
+            "on"
+          ]
+        },
+        "8": {
+          "at": "lr_clinic",
+          "minute": 1025,
+          "placements.lr_green_cup": [
+            "lr_tea",
+            "lr_tea_table",
+            "",
+            "on"
+          ],
+          "placements.lr_gauze": [
+            "lr_clinic",
+            "lr_clinic_bench",
+            "",
+            "on"
+          ],
+          "actorStates.lr_jun.0": "lr_clinic",
+          "actorStates.lr_jun.2": "completed"
+        }
+      }
+    },
+    {
+      "name": "first-day",
+      "worldId": "linnet_reach",
+      "focus": "lr_mara",
+      "start": "lr_square",
+      "steps": [
+        "I ask @speaker, “What did they get wrong on that notice?”",
+        "“How do you know?”",
+        "I take a moment. What catches my eye?"
+      ],
+      "expect": {
+        "1": {
+          "at": "lr_square"
+        },
+        "3": {
+          "at": "lr_square",
+          "minute": 1023
+        }
+      }
+    }
+  ],
+  "concurrentPairs": 2
+}

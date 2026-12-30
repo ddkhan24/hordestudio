@@ -585,6 +585,10 @@ function advanceNpcJourney(world, sess, npc, absoluteMinute) {
     const actor = sess.entityStates?.[npc.id];
     const journey = actor?.journey;
     if (!journey) return false;
+    // Planned legs finish through the same checked effect as instant
+    // movement. Schedule sync must not award an early or duplicate arrival.
+    if (journey.source === 'goal_leg' && actor.location == null
+        && (0, __hordeExtractPorts__.isNpcActive)(actor)) return false;
     // A newer explicit placement or status change interrupts this journey.
     if (actor.location != null || !(0, __hordeExtractPorts__.isNpcActive)(actor)) {
         (0, __hordeExtractPorts__.worldDebugActivity)(world, sess, 'npc_movement_interrupted', {

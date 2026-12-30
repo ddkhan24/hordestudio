@@ -111,7 +111,7 @@ async function play(browser, scenario) {
         fs.rmSync(config,{recursive:true,force:true});
     }
 }
-async function visit(browser, {model, steps, name, expect = {}, worldId, start, focus}, origin) {
+async function visit(browser, {model, steps, name, expect = {}, worldId, start, focus, narrateActions}, origin) {
     assert(Object.hasOwn(prices,model) && Array.isArray(steps));
     const run = {model, name, turns:[], errors:[]};
     runs.push(run);record();
@@ -156,8 +156,9 @@ async function visit(browser, {model, steps, name, expect = {}, worldId, start, 
     const boot=async initial=>{
         await page.goto(origin);
         await page.waitForFunction(()=>!!companionAgencyTimer && state.worlds.some(w=>w.id==='linnet_reach'));
-        await page.evaluate(({model, worldId, start, focus, initial})=>{
+        await page.evaluate(({model, worldId, start, focus, initial, narrateActions})=>{
             clearInterval(companionAgencyTimer); clearInterval(companionAlwaysOnTimer); hideGlobalSettings();
+            state.globalSettings.companionAgencyPaused = true;
             Object.assign(state.globalSettings,{apiProvider:'openrouter',defaultModel:model,structuredModel:model,rememberApiKey:false});
             state.apiKey='isolated-live-test';
             const w=state.worlds.find(w=>w.id===(worldId||'linnet_reach'));
@@ -169,6 +170,7 @@ async function visit(browser, {model, steps, name, expect = {}, worldId, start, 
                 const s=prepareCurrentWorldSession();
                 if(initial) {
                     s.setupComplete=true;
+                    if (narrateActions) s.storyPrefs = { ...s.storyPrefs, narrateActions: true };
                     const room=start || (focus && s.entityStates[focus]?.location) || s.playerLocation;
                     if (!getLocationRef(w,room)) throw Error('Unknown start '+room);
                     s.playerLocation=room;
@@ -176,7 +178,7 @@ async function visit(browser, {model, steps, name, expect = {}, worldId, start, 
                 switchView('worldPlay');
                 renderWorldPlayState();
             }
-        },{model, worldId, start, focus, initial});
+        },{model, worldId, start, focus, initial, narrateActions});
         if (worldId) {
             await page.waitForFunction(()=>getCurrentWorldSession()?.setupComplete && !worldTurnInProgress && !worldMutationInProgress);
             return;
@@ -206,7 +208,8 @@ async function visit(browser, {model, steps, name, expect = {}, worldId, start, 
             else {
                 await page.locator('#world-user-input').fill(input);
                 await page.locator('#world-send-btn').click();
-                await page.waitForFunction(()=>!worldTurnInProgress && !worldMutationInProgress,null,{timeout:315000});
+                await page.waitForFunction(()=>!worldTurnInProgress && !worldMutationInProgress
+                    && !document.querySelector('.world-room-impression[aria-busy="true"]'),null,{timeout:315000});
             }
             await Promise.allSettled([...pending]);
             Object.assign(current,await page.evaluate(async count=>{
@@ -219,11 +222,22 @@ async function visit(browser, {model, steps, name, expect = {}, worldId, start, 
                     return [e.id,[a.location,a.goalActionIndex,a.goalStatus,a.goalBlockedReason]];
                 }));
                 const allowed=HordeWorldPlayerView.scene(w,s).people.map(e=>e.name);
+                const placements=Object.fromEntries(w.entities.filter(e=>e.type==='item').map(e=>{
+                    const a=s.entityStates[e.id]||{};
+                    const field=key=>Object.hasOwn(a,key)?a[key]:e.properties?.[key];
+                    return [e.id,[Object.hasOwn(a,'location')?a.location:e.locationId||e.startLocation||null,
+                        field('anchorId')||'',field('containerId')||'',field('spatialRelation')||'']];
+                }));
                 const messages=[...document.querySelectorAll('#world-messages-container .msg-text')];
+                const handlers=(s.turnEvents||[]).filter(e=>e.committed&&e.actor_id==='player'&&e.type==='inventory'&&e.item_id);
+                const witnesses=Object.fromEntries(handlers.map(e=>[e.item_id,e.witnessed_by||[]]));
                 return {at:s.playerLocation,minute:getWorldTimeData(w,s).currentTotalMinutes,turn:s.turnCount,
                     version:s.worldStateVersion,added:s.history.length-count,source:last?.roomAction||last?.stateSource||s.lastTurnStateSource,
+                    impression:document.querySelector(s.history.length === count
+                        ? '#world-room-action-feedback .world-room-impression'
+                        : '#world-messages-container .msg:last-child .world-room-impression')?.textContent,
                     text:s.history.length>count?messages.at(-1)?.innerText||'':'',raw:last?.text,role:last?.role,speech:last?.speechAttributions,feedback:get('world-room-action-feedback'),
-                    error:get('world-turn-error-text'),cast:allowed,names:Object.fromEntries(view.names),actorStates,
+                    error:get('world-turn-error-text'),cast:allowed,names:Object.fromEntries(view.names),actorStates,placements,witnesses,
                     inventory:s.inventory.map(item=>item.id||item.name||item),ledger:s.entityStates.lr_flood_ledger,press:s.entityStates.lr_press?.interactableState || 'ready',
                     door:s.unlockedExits?.lr_registry_door,quest:s.quests?.[0]?.status,exits:get('world-exits-list'),
                     audit:last?.callAudit,rejected:s.lastTurnAudit?.rejected,receipt:s.worldTurnReceipts?.at(-1)?.receipt,
@@ -245,12 +259,12 @@ async function visit(browser, {model, steps, name, expect = {}, worldId, start, 
             }
             if (input === '@reload' && run.turns.length > 1) {
                 const prior = run.turns.at(-2);
-                for (const field of ['at','minute','turn','press','quest','door','inventory','names','actorStates'])
+                for (const field of ['at','minute','turn','press','quest','door','inventory','names','actorStates','placements','witnesses'])
                     try { assert.deepEqual(current[field],prior[field]); }
                     catch { fail('Reload changed ' + field); }
             }
             for (const [field,value] of Object.entries(expect[run.turns.length] || {}))
-                try { assert.deepEqual(current[field],value); }
+                try { assert.deepEqual(field.split('.').reduce((o,k)=>o?.[k],current),value); }
                 catch { fail('Unexpected ' + field); }
             if (run.errors.length) break;
         }

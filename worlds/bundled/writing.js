@@ -62,10 +62,10 @@ const notes = {
     },
     cedar_station: {
         style: 'Close, quiet sound design. Attend to distance, interruption and materials the player can actually hear or touch. Leave unexplained sounds unexplained.',
-        cs_samira: 'A working sound engineer. Gives you a small listening test instead of a lecture. Clips a sentence to keep an ear free. Dry when somebody mishandles gear. Start with an actual sound or a mark on the sheet. Leave the source open.'
+        cs_samira: 'A working sound engineer. Clips a sentence to keep an ear free. Dry when somebody mishandles gear. If asked about sound, give a small listening test instead of a lecture. Leave unexplained sounds open.'
     },
     linnet_reach: {
-        lr_mara: 'Proofreader’s ear. Picks out the one word that changes who is responsible. Careful about what she can personally vouch for.',
+        lr_mara: 'Proofreader’s ear. Picks out the one word that changes who is responsible. She struck out WEATHER and left a blank. Pressed for proof, defend the blank. She has yet to see a signature.',
         lr_dax: 'Measures trouble in routes and minutes. Has somewhere to be. Saves explanations for when pressed.',
         lr_ivo: 'Careful with procedural verbs. When something matters, translates them into plain consequences.',
         lr_tessa: 'Asks what actually failed. Amused by the distance between a theory and a working repair.',

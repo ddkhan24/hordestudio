@@ -77,3 +77,47 @@ assert(!pov.project(world, savedSession, { beforeMessage: intro }).names.has('gu
 assert.equal(pov.project(world, savedSession, { beforeMessage: next }).names.get('guide'), 'Lou Lane');
 pov.project(world, savedSession);
 assert.deepEqual(savedSession.playerKnowledge.evidence.guide, ['first'], 'Reading the view does not modify stored evidence');
+
+const perception = globalThis.HordeWorldPerception;
+const controls = globalThis.HordeWorldSceneControls;
+const cup = { ...object('cup', 'item'), name: 'Green Cup' };
+world.entities.push({ ...cup, id: 'foreign_cup', sessionOrigin: 'foreign' },
+    { ...cup, id: 'invisible_cup', invisible: true });
+const table = { ...object('table', 'object', { supportsItems: true }), name: 'Cafe Table' };
+world.entities.push(cup, table);
+assert.equal(command('take the cup').id, 'cup');
+world.entities.push({ ...cup, id: 'another', name: 'Blue Cup' });
+assert.equal(command('take cup').kind, 'blocked');
+world.entities.pop();
+const drop = { type: 'inventory', status: 'completed', actor_id: 'player', action: 'drop', id: 'placed',
+    location_id: 'lobby', item_id: 'cup', to_id: 'lobby', from_id: 'player', anchor_id: 'table', relation: 'on' };
+for (const [id, extra] of Object.entries({ guide: {}, outside: { location: 'roof' },
+    blind: { senses: { sight: false } }, sleeper: { status: 'asleep' },
+    hiding: { hidden: true }, walking: { journey: {} }, dead: { status: 'dead' }, foreign: {} })) {
+    if (id !== 'guide') world.entities.push({ ...person, id, ...(id === 'foreign' ? { sessionOrigin: 'other' } : {}) });
+    session.entityStates[id] = { location: 'lobby', ...extra };
+}
+assert.deepEqual(perception.localWitnesses(world, session, drop), ['guide']);
+assert.deepEqual(perception.localWitnesses({ ...world, perceptionRules: [{ on: { item_id: 'cup' }, stimuli: [] }] }, session, drop), []);
+assert.deepEqual(perception.localWitnesses(world, { ...session, playerState: { hidden: true } }, drop), []);
+assert.equal(perception.observableAction(world, session, drop), 'put the Green Cup on the Cafe Table.');
+const transfer = perception.transferRecord(world, session, drop, drop, 'cup');
+assert.deepEqual(transfer.witnessed_by, ['player', 'guide']);
+session.turnEvents = [{ ...transfer, committed: true }];
+session.entityStates.cup = { location: 'lobby', anchorId: 'table', spatialRelation: 'on' };
+session.entityStates.outside.location = 'lobby';
+const facts = controls.visibleObjects(world, session, pov.scene(world, session), 'Where is the cup?');
+const seen = id => controls.speakerObjects(facts, { id }, session);
+assert.equal(seen('guide')[0].position, 'on Cafe Table');
+assert.equal(seen('guide')[0].witnessedPlacement, true);
+assert.equal(seen('outside')[0].witnessedPlacement, false);
+session.entityStates.cup.anchorId = '';
+session.entityStates.cup.containerId = '';
+assert.equal(controls.speakerObjects(controls.visibleObjects(world, session, pov.scene(world, session), 'cup'),
+    person, session)[0].witnessedPlacement, undefined);
+session.entityStates.cup.anchorId = 'table';
+assert.doesNotMatch(JSON.stringify(seen('outside')), /lastTransfer|witnessed_by|secret|ring|hidden|unreachable/);
+session.turnEvents.push({ ...transfer, id: 'replaced', committed: true, actor_id: 'outside', action: 'place' });
+const now = controls.visibleObjects(world, session, pov.scene(world, session), 'cup');
+assert.equal(controls.speakerObjects(now, person, session)[0].witnessedPlacement, false);
+console.log('PASS local object references, witness eligibility, provenance, visibility and subsequent replacement.');
