@@ -187,6 +187,7 @@ function setupCompanionStudioTabs() {
 
 function activateCompanionStudioTab(tabName) {
     if (tabName === 'cs-builder') tabName = 'cs-identity';
+    if (tabName === 'cs-overview') document.getElementById('human-guide')?.refresh?.();
     document.querySelectorAll('.companion-studio-tab').forEach(tab => {
         tab.classList.toggle('active', tab.dataset.tab === tabName);
     });

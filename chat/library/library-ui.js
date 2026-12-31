@@ -87,7 +87,7 @@ function renderLibrary() {
         const avatarInitials = displayInitials(char.name);
 
         card.innerHTML = `
-            <div class="char-card-banner${char.bg ? '' : ' character-cover'}" style="${char.bg ? `background-image:url('${cssUrl(char.bg)}')` : ''}">
+            <div class="char-card-banner${char.bg ? '' : ' character-cover'}" ${!char.bg && char.id === 'char_aris_adv' ? 'data-art="aris"' : ''} style="${char.bg ? `background-image:url('${cssUrl(char.bg)}')` : ''}">
                 <button class="char-card-fav-btn ${isFav ? 'active' : ''}" type="button" data-id="${escapeHTML(char.id)}" aria-label="${isFav ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${isFav}">${isFav ? '❤️' : '🤍'}</button>
                 <div class="char-card-avatar-wrap">
                     <div class="char-card-avatar${char.avatar ? ' has-image' : ''}" style="${char.avatar ? `background-image:url('${cssUrl(char.avatar)}')` : ''}" aria-hidden="true">${char.avatar ? '' : escapeHTML(avatarInitials)}</div>

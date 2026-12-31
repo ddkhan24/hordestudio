@@ -29,6 +29,12 @@ async function installBundledHumans(){
             const file=await fetch(entry.path);if(!file.ok)throw Error('Included character could not be loaded: '+entry.name);
             const raw=await file.json();if(raw._kind!=='character-template')throw Error('Included characters must start fresh conversations.');
             const archive=validateCompanionArchiveData(raw);archive.companion.bundledId=entry.id;
+            // An included template must not opt a new library into background requests.
+            archive.companion.alwaysOnEnabled = false;
+            archive.companion.initiativeMode = 'off';
+            archive.companion.socialPostFrequency = 'manual';
+            const agent = archive.companion.lifeProfile?.world?.socialAgent;
+            if (agent) agent.enabled = false;
             const previousEditing=state.editingCompanionId;
             const installed=restoreCompanionArchive(archive,Date.now(),entry.characterId);
             state.editingCompanionId=previousEditing;

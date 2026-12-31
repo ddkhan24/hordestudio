@@ -1,6 +1,7 @@
 /* Living Worlds: controller. Existing implementation relocated; application bindings are live ports. */
 (function (root) {
 function create(ports) {
+const guide = root.HordeWorldGuide?.create(ports);
 function setupWorldsLogic() {
     const createBtn = document.getElementById('create-new-world-btn');
     if (createBtn) {
@@ -73,6 +74,7 @@ function createNewWorld() {
         }
     };
     (0, ports.applyWorldRuleProfile)(ports.state.editingWorld, 'adventure');
+    guide?.begin(ports.state.editingWorld);
     openWorldStudio();
     // A new world gets its AI place index without a model call.
     (0, ports.queueWorldStructureSync)(ports.state.editingWorld);
@@ -110,6 +112,8 @@ function setupWorldStudioTabs() {
             tab.classList.add('active');
             const target = tab.dataset.tab;
             picker.value = target;
+            const content = document.querySelector('#world-studio-view .studio-content-wrap');
+            if (content) content.scrollTop = 0;
 
             panels.forEach(p => {
                 p.classList.add('hidden');
@@ -131,6 +135,7 @@ function setupWorldStudioTabs() {
 
 function renderWorldStudioPanel(target) {
     if (!ports.state.editingWorld) return;
+    if (target === 'w-overview') guide?.show(ports.state.editingWorld);
     const renderers = {
         'w-overview': (0, ports.renderWorldStructureStatus),
         'w-visuals': renderWorldVisuals,
@@ -1541,7 +1546,7 @@ function renderWorlds() {
         const hue = Array.from(String(world.name || world.id)).reduce((n, c) => (n * 31 + c.codePointAt(0)) % 360, 0);
         const bannerStyle = world.banner ? `background-image: url('${(0, ports.cssUrl)(world.banner)}'); background-size: cover; background-position: center;` : `--cover-hue:${hue};`;
         card.innerHTML = `
-            <div class="char-card-banner${world.banner ? '' : ' world-cover'}" style="${bannerStyle}">
+            <div class="char-card-banner${world.banner ? '' : ' world-cover'}" ${!world.banner ? (root.HordeStudioUI?.worldArt(world.id) || '') : ''} style="${bannerStyle}">
                 ${!world.banner && places ? `<span>${places} ${places === 1 ? 'place' : 'places'}</span>` : ''}
             </div>
             <div class="char-card-body">

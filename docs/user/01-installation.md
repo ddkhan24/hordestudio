@@ -5,7 +5,7 @@
 ## How to use this manual
 
 
-This manual follows the Horde Studio this checkout interface. Use the linked contents to open a task, the PDF bookmarks to move between sections, and the alphabetical index to find a setting. Search with Ctrl+F on Windows/Linux or Command+F on macOS. Screenshots are real application screens captured in an isolated demonstration library; Maya Chen and Harbour Museum Mystery are teaching examples, not included character packs.
+This manual follows the current Horde Studio interface. Use the linked contents to open a task, the PDF bookmarks to move between sections, and the alphabetical index to find a setting. Search with Ctrl+F on Windows/Linux or Command+F on macOS. Screenshots are real application screens captured in an isolated demonstration library; Maya Chen and Harbour Museum Mystery are teaching examples, not included character packs.
 For your first session, follow Installation, Connect a text model, and Choose your experience. Then take either the Virtual Human first conversation route or the World first playable scene route. You can finish both without generating any images or video.
 Each topic explains where to go, what to enter, and what to check. The example boxes contain suggested authored text; they are not model responses. Screenshots show the relevant part of the interface and can be enlarged in your PDF reader. Advanced controls belong after the basic route works.
 The app saves different kinds of data in different places. Character templates define starting content. Timelines contain played history. A text transcript is useful for reading but cannot restore a playable campaign. The backup chapters explain which export to choose.
@@ -13,7 +13,7 @@ The app saves different kinds of data in different places. Character templates d
 ## Installation and first launch
 
 
-1. Download the this checkout portable ZIP from the official GitHub release. Extract the entire archive into a normal writable folder. Keep the app folder beside the launchers; do not move one launcher away from the rest of the package.
+1. Download the Horde Studio portable ZIP. Extract the entire archive into a normal writable folder. Keep the app folder beside the launchers; do not move one launcher away from the rest of the package.
 2. Install Python 3 if it is not available. The portable package includes the Node runtime for supported macOS, Windows and glibc Linux architectures. A source checkout, older package, or Alpine/musl system needs Node 18 or newer.
 3. Run the launcher for your operating system. Leave its terminal running while using the app. Open the local address shown by the launcher; the default is http://127.0.0.1:43127. Opening index.html directly skips the local services.
 4. Use a modern desktop browser. Keep the same browser profile and local address when returning to your library. Browser data belongs to that origin.
@@ -34,6 +34,18 @@ chmod +x start-horde-studio.sh
 ![The first-run application shell and sidebar.](screens/main-navigation.webp)
 
 *The first-run application shell and sidebar.*
+
+## Start here
+
+The first time you open a fresh library, choose a path on the illustrated welcome screen. Skip to library dismisses it. To return, open Chat Library → Start here.
+
+1. Choose Chat to browse characters. Play opens a character. The first AI reply needs a configured text model.
+2. Choose Virtual Humans to create a person in three steps. Try an example fills only blank fields.
+3. Choose Worlds to build a starting scene. Explore Worlds opens the library of finished Worlds instead.
+4. Choose Set up a model to open Settings. Select a provider, use the shortcut beneath it to reach its key or server address, then return to AI & Models and select a model. Save changes and try a short conversation. An entered key doesn’t confirm a successful connection.
+5. On a phone, use the section selector beneath the Settings search field. Search for a field such as Default Text Model to jump to it directly.
+
+![The welcome choices on a new installation.](screens/start-here.png)
 
 ## Connect a text model
 

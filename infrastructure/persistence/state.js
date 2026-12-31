@@ -386,6 +386,10 @@ async function loadState() {
         (0, __hordeExtractPorts_________.state).systemPresets = await (0, __hordeExtractPorts_________.HordeDB).get('systemPresets') || [];
         (0, __hordeExtractPorts_________.state).regexScripts = await (0, __hordeExtractPorts_________.HordeDB).get('regexScripts') || [];
         (0, __hordeExtractPorts_________.state).worlds = await (0, __hordeExtractPorts_________.HordeDB).get('worlds') || [];
+        // Check the library before installing starter content. This flag is never exported.
+        const library = (0, __hordeExtractPorts_________.state);
+        library.firstVisit = !storedGlobalSettings && !mirroredGlobalSettings &&
+            !library.characters.length && !library.worlds.length && !Object.keys(library.chats).length;
         __hordeExtractPorts_________.lastPersistedWorldManifests = (0, __hordeExtractPorts_________.safeJsonClone)((0, __hordeExtractPorts_________.state).worlds);
         (0, __hordeExtractPorts_________.state).worldRecoverySnapshots = await (0, __hordeExtractPorts_________.HordeDB).get('worldRecoverySnapshots') || {};
         if (!isPlainObject((0, __hordeExtractPorts_________.state).worldRecoverySnapshots)) (0, __hordeExtractPorts_________.state).worldRecoverySnapshots = {};

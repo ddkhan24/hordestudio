@@ -59,7 +59,9 @@ function enhanceAccessibility(rootElement = root.document, document = rootElemen
     [...includeRoot('.modal-bg, .modal-overlay'), ...(scope.querySelectorAll?.('.modal-bg, .modal-overlay') || [])].forEach(overlay => {
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-modal', 'true');
-        const title = overlay.querySelector('h1, h2, h3, .modal-title-sm');
+        const title = overlay.id === 'modal-overlay' && !overlay.classList.contains('show-welcome')
+            ? overlay.querySelector('#settings-modal-title')
+            : overlay.querySelector('h1, h2, h3, .modal-title-sm');
         if (title) {
             if (!title.id) title.id = `${overlay.id || 'dialog'}-title`;
             overlay.setAttribute('aria-labelledby', title.id);

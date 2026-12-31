@@ -98,6 +98,18 @@ memory_topic=topics['memory-hud-meters-and-group-rooms']
 memory_topic['body']=world_section('15-memory.md','## Memory, HUD meters and group rooms','![Character memory controls')
 memory_topic['terms']+=['Fresh memory','Copy memory','Share memory','Pin for recall','Find related','Last reply',
                         'Trust','Closeness','Tension','Mystery','Suspicion','Survival','Stamina','Why it changed']
+# Keep existing bookmarks and add a guided topic next to each full workflow.
+for anchor, topic_id, title, source_file, shot, terms in [
+    ('installation-and-first-launch', 'start-here', 'Start here', '01-installation.md', 'start-here',
+        ['Welcome', 'Start here', 'Skip to library', 'Set up a model', 'Settings search']),
+    ('first-conversation-the-shortest-setup', 'human-quick-setup', 'Create a human with Quick setup',
+        '10-virtual-humans-studio.md', 'human-quick-setup', ['New human', 'Identity', 'Voice', 'Opening', 'Mina', 'Try an example']),
+    ('first-playable-scene-build-a-small-world', 'world-guided-setup', 'Guided setup in World Studio',
+        '06-worlds.md', 'world-guided-setup', ['The Last Signal', 'Side B', 'The Borrowed Gate', 'Write my own', 'Playtest', 'Cast'])
+]:
+    topic = play_topic(topic_id, title, terms, world_section(source_file, '## ' + title, '!['), shot)
+    topic['ch'] = topics[anchor]['ch']
+    pages.insert(pages.index(topics[anchor]) + int(topic_id == 'start-here'), topic)
 for page in pages:
     page['body']=page['body'].replace('v18.3.5', 'v18.3.6')
 used={Path(p['image']).name for p in pages if p.get('image')}

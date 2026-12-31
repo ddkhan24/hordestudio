@@ -17,6 +17,18 @@ Think of the template as the starting dossier and the timeline as what happened 
 
 *Virtual Humans 2.0 library and entry point.*
 
+## Create a human with Quick setup
+
+1. Choose Virtual Humans → New human. In Identity, enter a name, an adult age from 18 to 120 and a sentence about their personality. A concrete habit and a contradiction give you a useful first draft. Pronouns are optional.
+2. To use a sample instead, start with empty fields and select Try an example. Mina works nights at a radio station. Change her name or rewrite her habits to make the character your own.
+3. Choose Voice for how they write and how you meet. You can leave either field blank. Spoken audio lives in Appearance, photos & voice.
+4. In Opening, choose who starts. If the human sends the first message, write the exact text. It appears once in a new conversation. The player can also start.
+5. Save human keeps the profile. Save & open chat opens a conversation. A model is required for AI replies. You can add a full history, life schedule, speech or image generation later in the corresponding editor.
+
+New copies of the included example start with proactive messages, automatic social posting, supporting-person planning and always-on mode switched off. Existing templates keep their settings.
+
+![The three creation steps and optional full editor.](screens/human-quick-setup.png)
+
 ## First conversation: the shortest setup
 
 

@@ -2,7 +2,8 @@
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-for (const file of ['worlds/rpg-simulation.js','worlds/npc-social.js','worlds/bundled/social.js','worlds/scene-draft.js','worlds/bundled/writing.js','worlds/narration.js','worlds/turn-context.js']) {
+for (const file of ['ui/studio.js', 'worlds/app/editor/world-guide.js', 'virtual_humans/frontend/human-guide.js',
+    'worlds/rpg-simulation.js','worlds/npc-social.js','worlds/bundled/social.js','worlds/scene-draft.js','worlds/bundled/writing.js','worlds/narration.js','worlds/turn-context.js']) {
     if (spawnSync(process.execPath,['--check',file],{cwd:root,stdio:'inherit'}).status !== 0) process.exit(1);
 }
 const suites = [

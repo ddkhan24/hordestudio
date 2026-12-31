@@ -10,9 +10,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link id="horde-fonts" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800&display=swap" rel="preload" as="style">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="style.css?v=20261231-chat-ease">
+    <link rel="stylesheet" href="style.css?v=20261231-guide">
     <link rel="stylesheet" href="virtual_humans/frontend/vh-workspace.css?v=20261009-chat-diagnostics">
 <link rel="stylesheet" href="horde-support.css?v=20261010-pip-rag">
+<link rel="stylesheet" href="ui/studio.css?v=1">
 </head>
 <body>
 <div id="app">
@@ -90,6 +91,7 @@
                     <p class="page-subtitle">Start a conversation, return to an existing cast, or build a shared room.</p>
                 </div>
                 <div class="header-actions landing-actions">
+                    <button class="btn btn-ghost" id="welcome-open" type="button">Start here</button>
                     <button id="import-nexus-btn" class="btn btn-ghost" title="Import a .horde, .nexus or SillyTavern .png file">Import Archive</button>
                     <button id="create-new-char-btn" class="btn btn-primary">+ New Character</button>
                     <button id="create-new-room-btn" class="btn btn-primary hidden">+ New Room</button>
@@ -215,6 +217,7 @@
                         <button id="create-video-world-btn" class="btn btn-primary">+ Create Video Adventure</button>
                     </div>
                 </header>
+                <div class="hs-art hs-film" data-art="film" aria-hidden="true"></div>
                 <div class="video-world-alpha-note"><strong>Rendering</strong><span>The Director plans the story in text. Only the opening and the branches you choose use video credits.</span></div>
                 <div id="video-world-grid" class="char-grid"></div>
             </div>
@@ -228,6 +231,7 @@
                 </header>
                 <div class="video-world-studio-grid">
                     <section class="video-world-form-card">
+                        <div class="hs-art hs-film" data-art="film" aria-hidden="true"></div>
                         <span class="vh-eyebrow">1 · STORY</span>
                         <label class="form-field"><span>Name</span><input id="video-world-name" class="form-input" maxlength="120" placeholder="The Last Train to Meridian"></label>
                         <label class="form-field"><span>Tagline</span><input id="video-world-tagline" class="form-input" maxlength="240" placeholder="A playable film about one impossible journey."></label>
@@ -925,6 +929,7 @@
                     <div id="tab-w-overview" class="studio-panel">
                         <div class="panel-header"><h2>Build your world</h2><p>Start with the essentials. Open advanced systems only when the world needs them.</p></div>
                         <div class="form-body creator-overview-grid">
+                            <div id="world-guide" hidden></div>
                             <button type="button" class="creator-overview-card primary" data-world-studio-target="w-basics"><span>01</span><strong>Identity &amp; opening</strong><small>Name the world, define its narrator and write the opening scene.</small></button>
                             <button type="button" class="creator-overview-card" data-world-studio-target="w-locations"><span>02</span><strong>Places</strong><small>Create locations, exits, homes and the physical shape of play.</small></button>
                             <button type="button" class="creator-overview-card" data-world-studio-target="w-entities"><span>03</span><strong>People &amp; cast</strong><small>Add persistent characters with identities, knowledge, relationships and schedules.</small></button>
@@ -1463,7 +1468,7 @@
                         </div>
                         <div class="form-body">
                             <div class="form-section">
-                                <label class="form-label">HUD Modules (Toggle Visibility)</label>
+                                <label class="form-label">What players see</label>
                                 <div style="display:grid; grid-template-columns: 1fr 1fr; gap:15px; background:var(--surface2); padding:15px; border-radius:8px;">
                                     <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
                                         <input type="checkbox" id="w-hud-show-clock" checked> World Clock & Turn
@@ -1493,7 +1498,7 @@
                             </div>
 
                             <div class="form-section">
-                                <label class="form-label">Clock Engine Settings</label>
+                                <label class="form-label">Time and calendar</label>
                                 <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:15px; background:var(--surface2); padding:15px; border-radius:8px;">
                                     <div>
                                         <label style="font-size:0.7rem; opacity:0.6;">Start Time (Hour 0-23)</label>
@@ -1523,7 +1528,7 @@
 
                             <div class="form-section">
                                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                                    <label class="form-label" style="margin:0;">Custom Player Stats (HP, Gold, Reputation, etc.)</label>
+                                    <label class="form-label" style="margin:0;">Player stats</label>
                                     <button id="add-world-stat-btn" class="tool-btn" style="padding:4px 10px;">+ Add Stat</button>
                                 </div>
                                 <div id="w-hud-stats-list" style="display:flex; flex-direction:column; gap:10px;">
@@ -1546,7 +1551,7 @@
                             </div>
 
                             <div class="form-section">
-                                <label class="form-label">Authoritative Game Rules</label>
+                                <label class="form-label">Rules and difficulty</label>
                                 <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:15px; margin-bottom:15px;">
                                     <div>
                                         <label style="font-size:0.7rem; opacity:0.7;">Mechanical depth / rule pack</label>
@@ -2285,11 +2290,11 @@
                     <div id="tab-memory" class="studio-panel hidden">
                         <div class="panel-header">
                             <h2>Long-Term Memory</h2>
-                            <p>Semantic memory blocks retrieved by vector similarity during chat.</p>
+                            <p>Facts you add here follow the character across chats. For a memory that belongs to one conversation, use Memory inside that chat.</p>
                         </div>
                         <div class="form-body">
                             <div class="lore-creator">
-                                <textarea id="memory-block-text" class="form-textarea" rows="5" placeholder="Add a historical event, background lore, or important fact as a memory block..."></textarea>
+                                <textarea id="memory-block-text" class="form-textarea" rows="5" placeholder="Example: She repairs old radios and hates throwing away spare parts."></textarea>
                                 <div class="memory-actions">
                                     <button id="add-memory-btn" class="btn btn-ghost">Embed & Add</button>
                                     <button id="summarize-memory-btn" class="btn btn-primary">✨ Auto-Summarize Story</button>
@@ -3325,7 +3330,7 @@
                     <!-- Video & Clips -->
                     <div id="tab-cs-video" class="studio-panel hidden">
                         <div class="panel-header">
-                            <div><span class="vh-eyebrow">Short-form video</span><h2>Video &amp; Clips</h2><p>A provider-independent 9:16 clip pipeline. The human approves the concept first; generation only starts when the player confirms it.</p></div>
+                            <div><span class="vh-eyebrow">Short-form video</span><h2>Video &amp; Clips</h2><p>Create vertical video clips for this person. The human approves the concept first; generation only starts when the player confirms it.</p></div>
                         </div>
                         <div class="form-body vh-video-studio">
                             <section class="vh-video-hero-card">
@@ -3344,7 +3349,7 @@
                                 <label class="vh-test-check"><input id="cs-video-audio" type="checkbox" checked><span>Request native audio when supported</span></label>
                             </div>
                             <label class="form-field"><span>Clip style &amp; boundaries</span><textarea id="cs-video-style-rules" class="form-textarea" rows="5" placeholder="What they will film, refuse, wear, say, reveal, and how polished or casual their videos feel..."></textarea></label>
-                            <div class="vh-video-safety-note"><strong>Hard format contract</strong><span>Every clip is vertical 9:16, phone-native, one coherent scene, with a physically plausible selfie, handheld or fixed camera. The model can refine the idea, but cannot bypass the human’s authored boundaries.</span></div>
+                            <div class="vh-video-safety-note"><strong>Video format</strong><span>Every clip is vertical 9:16, phone-native, one coherent scene, with a physically plausible selfie, handheld or fixed camera. The model can refine the idea, but cannot bypass the human’s authored boundaries.</span></div>
                         </div>
                     </div>
 
@@ -4078,6 +4083,16 @@
 
 <!-- Settings Modal -->
 <div id="modal-overlay" class="modal-bg hidden">
+    <section id="welcome" hidden>
+        <header><div class="hs-wordmark"><svg width="28" height="30" viewBox="0 0 28 30" aria-hidden="true"><path fill="currentColor" d="M1 0l10 4v8l6-2V4l10-4v22l-10 8V17l-6 2v11L1 22Z"/></svg> Horde Studio</div><button type="button" class="btn btn-ghost" id="welcome-skip">Skip to library</button></header>
+        <h2 id="welcome-title" tabindex="-1">Where will your story start?</h2>
+        <div class="hs-paths">
+            <button type="button" data-start="chat"><span class="hs-art" data-art="aris"></span><strong>Chat</strong><small>Meet Aris, try a character card or start a group conversation.</small><b>Browse characters →</b></button>
+            <button type="button" data-start="human"><span class="hs-art" data-art="train"></span><strong>Virtual Humans</strong><small>Create a person with a voice, memories and a life between chats.</small><b>Create a human →</b></button>
+            <button type="button" data-start="world"><span class="hs-art" data-art="castle"></span><strong>Worlds</strong><small>Build a playable place, connect rooms and write the first scene.</small><b>Build a world →</b></button>
+        </div>
+        <footer><p><strong>Ready to play?</strong> Explore and create offline. AI replies need a text model.</p><button type="button" class="btn btn-ghost" data-start="play">Explore Worlds</button><button type="button" class="btn btn-primary" data-start="model">Set up a model</button></footer>
+    </section>
     <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
         <div class="modal-hd settings-modal-head">
             <div>
@@ -4095,6 +4110,7 @@
             </div>
         </div>
         <div class="settings-layout">
+            <select id="settings-section-picker" class="form-select" aria-label="Settings section"></select>
             <aside class="settings-nav" aria-label="Settings sections">
                 <button class="settings-nav-item active" type="button" data-settings-target="models"><span class="settings-nav-icon">◈</span><span><strong>AI &amp; Models</strong><small>Default text setup</small></span></button>
                 <button class="settings-nav-item" type="button" data-settings-target="accounts"><span class="settings-nav-icon">⌁</span><span><strong>Connections</strong><small>Keys and cloud APIs</small></span></button>
@@ -4106,11 +4122,12 @@
                 <button class="settings-nav-item" type="button" data-settings-target="data"><span class="settings-nav-icon">◇</span><span><strong>Data &amp; Backup</strong><small>Export and reset</small></span></button>
             </aside>
             <main class="modal-body settings-content" id="settings-content">
+            <nav id="settings-jumps" aria-label="Matching settings"></nav>
             <div id="settings-search-empty" class="settings-search-empty hidden"><strong>No matching settings</strong><span>Try a provider name, “memory”, “backup” or “ComfyUI”.</span></div>
             <section class="settings-section active" data-settings-section="models" data-settings-keywords="provider model text chat worlds virtual humans default local self hosted speech tts audio kokoro vibevoice openedai">
                 <div class="settings-section-head"><span class="settings-section-kicker">Core setup</span><h3>AI &amp; Models</h3><p>Choose the text provider and model inherited across Horde Studio.</p></div>
                 <div class="settings-card">
-            <label class="form-label">Default Text Provider</label>
+            <label class="form-label" for="global-api-provider">Default Text Provider</label>
             <select id="global-api-provider" class="form-select">
                 <option value="openrouter">☁️ OpenRouter (cloud)</option>
                 <option value="gptproto">☁️ GPTProto (cloud · text, images &amp; speech)</option>
@@ -4121,8 +4138,8 @@
                 <option value="custom">🔧 Custom OpenAI-compatible API</option>
                 <option value="local">💻 Local / Self-hosted (offline, OpenAI-compatible)</option>
             </select>
-            <p class="form-hint">This is the default for Chat, Worlds and Virtual Humans set to <strong>Use default</strong>. It does not lock image generation to the same company: each Virtual Human and World can use GPTProto or NanoGPT for images while text remains on OpenRouter.</p>
-            <label class="form-label" style="margin-top:16px">Default Text Model</label>
+            <div class="hs-connect"><p class="form-hint">Chat, Worlds and Virtual Humans inherit this model unless you choose another. Image settings are separate.</p><button type="button" class="btn btn-ghost" id="settings-connect">Connection details</button></div>
+            <label class="form-label" for="global-default-model" style="margin-top:16px">Default Text Model</label>
             <div class="searchable-dropdown-wrap">
                 <input type="search" id="global-default-model" class="form-input" value="deepseek/deepseek-v4-flash" autocomplete="off" role="combobox" aria-controls="global-default-model-results" aria-expanded="false" placeholder="Click to browse or type an exact model ID">
                 <div id="global-default-model-results" class="searchable-dropdown-results hidden" role="listbox"></div>
@@ -4187,7 +4204,7 @@
             </section>
 
             <section class="settings-section" data-settings-section="accounts" data-settings-keywords="connections credentials api keys openrouter gptproto nanogpt nvidia nim aws bedrock custom headers security remember maps google places geography">
-                <div class="settings-section-head"><span class="settings-section-kicker">Cloud access</span><h3>Connections</h3><p>Connect only what you use. Your active text provider opens first; image providers stay independent.</p></div>
+                <div class="settings-section-head"><span class="settings-section-kicker">Cloud access</span><h3>Connections</h3><p>The selected text provider opens first. An entered key still needs a connection test.</p></div>
                 <div class="settings-provider-grid">
             <details id="openrouter-key-block" class="settings-provider-card" data-provider="openrouter">
                 <summary><span class="settings-provider-mark">OR</span><span><strong>OpenRouter</strong><small>Text · broad model catalog</small></span><span class="settings-provider-state">Configure</span></summary>
@@ -5667,12 +5684,12 @@
 <script src="labs-embedded.js?v=20260810-pip-conversation-v2"></script>
 <script src="labs-core.js?v=tb3-2"></script>
 <script src="labs-tasks.js?v=20260822-v161"></script>
-<script src="horde-handbook.js?v=tb3-2"></script>
+<script src="horde-handbook.js?v=20261231-guide"></script>
 <script src="horde-manual.js?v=20261010"></script>
 <script src="pip-knowledge.js?v=20261010-rag"></script>
 <script src="pip-assistant.js?v=tb3-2"></script>
 <script src="labs-guide.js?v=20261010-rag"></script>
-    <script src="help-system.js?v=20261231-chat-ease"></script>
+    <script src="help-system.js?v=20261231-guide"></script>
 <script src="infrastructure/labs/tinybrain/service.js?v=tb3-2"></script>
 <script src="labs-ui.js?v=tb3-2"></script>
 <script src="rpg-mechanics.js?v=20260823-v166-rpg-release"></script>
@@ -5694,11 +5711,13 @@
     <script src="virtual_humans/frontend/kokoro-voice-designer.js?v=20261231-vh-layout"></script>
     <script src="virtual_humans/frontend/kokoro-world-bridge.js?v=20261017-54voices"></script>
     <script src="virtual_humans/frontend/ming-world-bridge.js?v=20261029"></script>
-    <script src="virtual_humans/frontend/vh-workspace.js?v=20261017-54voices"></script>
+    <script src="ui/studio.js?v=1"></script>
+    <script src="virtual_humans/frontend/human-guide.js?v=1"></script>
+    <script src="virtual_humans/frontend/vh-workspace.js?v=20261231-guide"></script>
     <script src="virtual_humans/frontend/vh-assistant-ui.js?v=20260925-v182"></script>
     <script src="virtual_humans/frontend/vh-setup-ui.js?v=20261009-clock-recovery"></script>
     <script src="virtual_humans/frontend/vh-page-builder.js?v=20260925-v182"></script>
-    <script src="bundled-humans.js?v=20260913-v18-storage"></script>
+    <script src="bundled-humans.js?v=20261231-guide"></script>
     <script src="human-package.js?v=20260913-v18-storage"></script>
     <script src="large-archive.js?v=20261008-worlds-release"></script>
     <script src="assets/worlds/world-lore.js?v=20261013-map-lock-config"></script>
@@ -5736,7 +5755,8 @@
     <script src="worlds/bundled/cedar-station.js"></script>
     <script src="worlds/bundled/linnet-reach.js"></script>
     <script src="assets/worlds/bundled-content.js"></script>
-    <script src="worlds/app/editor/controller.js"></script>
+    <script src="worlds/app/editor/world-guide.js?v=1"></script>
+    <script src="worlds/app/editor/controller.js?v=20261231-guide"></script>
     <script src="worlds/app/editor/definition.js"></script>
     <script src="worlds/app/editor/locations-ui.js"></script>
     <script src="worlds/app/editor/entities-ui.js"></script>
@@ -5753,21 +5773,21 @@
     <script src="infrastructure/transfer/shape-validation.js"></script>
     <script src="chat/transfer/validation.js"></script>
     <script src="chat/transfer/archive.js"></script>
-    <script src="chat/library/library-ui.js"></script>
+    <script src="chat/library/library-ui.js?v=20261231-guide"></script>
     <script src="chat/personas/personas.js"></script>
     <script src="chat/rooms/rooms.js"></script>
     <script src="chat/application/sessions.js"></script>
     <script src="chat/application/runtime.js"></script>
     <script src="chat/presets/preset-model.js"></script>
     <script src="chat/characters/editor-ui.js"></script>
-    <script src="ui/settings-ui.js"></script>
+    <script src="ui/settings-ui.js?v=20261231-guide"></script>
     <script src="ui/formatting.js"></script>
     <script src="chat/presentation/markdown.js"></script>
     <script src="ui/context-controls.js"></script>
     <script src="ui/notifications.js"></script>
     <script src="ui/dialogs.js"></script>
     <script src="ui/theme.js"></script>
-    <script src="ui/accessibility.js"></script>
+    <script src="ui/accessibility.js?v=20261231-guide"></script>
     <script src="worlds/app/travel.js"></script>
     <script src="worlds/app/weather.js"></script>
     <script src="worlds/app/economy.js"></script>
@@ -5799,14 +5819,14 @@
     <script src="virtual_humans/frontend/companion-transfer.js"></script>
     <script src="virtual_humans/frontend/companion-storage.js"></script>
     <script src="virtual_humans/engine/companion-context.js"></script>
-    <script src="virtual_humans/engine/companion-agency.js"></script>
+    <script src="virtual_humans/engine/companion-agency.js?v=20261231-guide"></script>
     <script src="virtual_humans/engine/companion-memory.js"></script>
     <script src="virtual_humans/engine/companion-tool-contract.js"></script>
     <script src="virtual_humans/engine/companion-conversation.js"></script>
     <script src="virtual_humans/engine/companion-turn.js"></script>
     <script src="virtual_humans/frontend/companion-image-provider.js"></script>
     <script src="virtual_humans/frontend/companion-photo-service.js"></script>
-    <script src="virtual_humans/frontend/companion-studio.js"></script>
+    <script src="virtual_humans/frontend/companion-studio.js?v=20261231-guide"></script>
     <script src="virtual_humans/frontend/companion-model-settings.js"></script>
     <script src="virtual_humans/frontend/companion-audio.js"></script>
     <script src="virtual_humans/frontend/call-voice.js"></script>
@@ -5833,7 +5853,7 @@
     <script src="chat/application/impersonation.js"></script>
     <script src="infrastructure/multiplayer/application.js"></script>
     <script src="worlds/app/persistence.js"></script>
-    <script src="infrastructure/persistence/state.js"></script>
+    <script src="infrastructure/persistence/state.js?v=20261231-guide"></script>
     <script src="infrastructure/transfer/full-backup.js"></script>
     <script src="ui/storage-recovery.js"></script>
     <script src="ui/memory-viewer.js"></script>
@@ -5865,7 +5885,7 @@
     <script src="worlds/composition/turn.js"></script>
     <script src="virtual_humans/composition/engine.js"></script>
     <script src="worlds/composition/editor.js"></script>
-    <script src="app.js?v=20261231-chat-ease"></script>
+    <script src="app.js?v=20261231-guide"></script>
 <dialog id="manual-image-dialog" class="manual-dialog"><button class="btn btn-ghost" data-close-manual-dialog type="button">Close</button><div><img id="manual-large-image" alt=""></div></dialog>
 <dialog id="manual-index-dialog" class="manual-dialog"><button class="btn btn-ghost" data-close-manual-dialog type="button">Close</button><h2>Alphabetical index</h2><div id="manual-index-list" class="manual-index-list"></div></dialog>
 <div id="manual-print" class="manual-print"></div>

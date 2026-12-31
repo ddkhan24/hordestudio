@@ -24,6 +24,7 @@ const suites = [
     'world_mobile_play_browser_audit',
     'world_insights_browser_audit',
     'world_draft_actions_browser_audit',
+    'studio_onboarding_browser_audit',
     'linnet_reach_browser_audit',
     'bundled_world_content_browser_audit',
     'world_conversation_recovery_browser_audit',

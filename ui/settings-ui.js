@@ -71,6 +71,12 @@ function activateSettingsSection(sectionId, options = {}) {
     const search = document.getElementById('settings-search-input');
     const validId = SETTINGS_SECTION_LABELS[sectionId] ? sectionId : 'models';
     activeSettingsSection = validId;
+    const picker = document.getElementById('settings-section-picker');
+    if (picker) {
+        picker.querySelector('option[value="search"]')?.remove();
+        picker.value = validId;
+    }
+    document.getElementById('settings-jumps')?.replaceChildren();
     if (options.clearSearch !== false && search) search.value = '';
     if (content) content.classList.remove('is-searching');
     document.querySelectorAll('[data-settings-section]').forEach(section => {
@@ -88,6 +94,16 @@ function activateSettingsSection(sectionId, options = {}) {
     if (options.scroll !== false && content) content.scrollTop = 0;
 }
 
+function jumpToSetting(target) {
+    if (!target) return;
+    activateSettingsSection(target.closest('[data-settings-section]')?.dataset.settingsSection);
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+        if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    target.scrollIntoView({ block: 'center' });
+    target.focus({ preventScroll: true });
+}
+
 function searchSettings(query) {
     const content = document.getElementById('settings-content');
     if (!content) return;
@@ -97,7 +113,18 @@ function searchSettings(query) {
         return;
     }
     content.classList.add('is-searching');
+    const picker = document.getElementById('settings-section-picker');
+    if (picker) {
+        if (!picker.querySelector('option[value="search"]')) {
+            const option = new Option('Search results', 'search');
+            option.disabled = true;
+            picker.prepend(option);
+        }
+        picker.value = 'search';
+    }
     document.querySelectorAll('[data-settings-target]').forEach(button => button.classList.remove('active'));
+    const jumps = document.getElementById('settings-jumps');
+    jumps?.replaceChildren();
     let matches = 0;
     document.querySelectorAll('[data-settings-section]').forEach(section => {
         const fieldWords = [...section.querySelectorAll('input, select, textarea, button')]
@@ -107,7 +134,25 @@ function searchSettings(query) {
         const match = normalized.split(/\s+/).every(term => haystack.includes(term));
         section.classList.toggle('search-match', match);
         section.classList.remove('active');
-        if (match) matches += 1;
+        if (!match) return;
+        matches += 1;
+        if (!jumps) return;
+        // Only use static labels here. Never index passwords or the player's form values.
+        for (const label of section.querySelectorAll('label.form-label')) {
+            if (jumps.childElementCount >= 6) break;
+            const provider = label.closest('.settings-provider-card')?.querySelector('summary strong')?.textContent;
+            const title = (provider ? provider + ' · ' : '') + label.textContent.trim();
+            if (!normalized.split(/\s+/).every(word => title.toLowerCase().includes(word))) continue;
+            const next = label.nextElementSibling;
+            const field = label.control || (next?.matches('input, textarea, select') ? next : next?.querySelector('input, textarea, select'));
+            if (!field || field.disabled || field.closest('.hidden,[hidden]') ||
+                (!field.getClientRects().length && !field.closest('details:not([open])'))) continue;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = SETTINGS_SECTION_LABELS[section.dataset.settingsSection] + ' · ' + title;
+            button.onclick = () => jumpToSetting(field);
+            jumps.append(button);
+        }
     });
     document.getElementById('settings-search-empty')?.classList.toggle('hidden', matches > 0);
     const footer = document.getElementById('settings-footer-context');
@@ -116,6 +161,17 @@ function searchSettings(query) {
 }
 
 function setupSettingsNavigation() {
+    const picker = document.getElementById('settings-section-picker');
+    if (picker) {
+        picker.replaceChildren(...Object.entries(SETTINGS_SECTION_LABELS).map(([id, label]) => new Option(label, id)));
+        picker.onchange = () => activateSettingsSection(picker.value);
+    }
+    const connect = document.getElementById('settings-connect');
+    if (connect) connect.onclick = () => {
+        const provider = document.getElementById('global-api-provider').value;
+        const target = { openrouter: 'api-key', custom: 'custom-base-url', local: 'local-url' }[provider] || provider + '-key';
+        jumpToSetting(document.getElementById('global-' + target));
+    };
     document.querySelectorAll('[data-settings-target]').forEach(button => {
         button.onclick = () => activateSettingsSection(button.dataset.settingsTarget);
     });
@@ -126,6 +182,7 @@ function setupSettingsNavigation() {
     document.addEventListener('keydown', event => {
         const modal = document.getElementById('modal-overlay');
         if (!modal || modal.classList.contains('hidden')) return;
+        if (modal.classList.contains('show-welcome') && event.key !== 'Escape') return;
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
             search?.focus();
@@ -139,25 +196,26 @@ function setupSettingsNavigation() {
 }
 
 function refreshSettingsProviderCards(activeProvider = state.globalSettings.apiProvider) {
-    const keys = {
-        openrouter: document.getElementById('global-api-key')?.value || state.apiKey,
-        gptproto: document.getElementById('global-gptproto-key')?.value || state.gptprotoApiKey,
-        fal: document.getElementById('global-fal-key')?.value || state.falApiKey,
-        hotapi: document.getElementById('global-hotapi-key')?.value || state.hotapiApiKey,
-        nanogpt: document.getElementById('global-nanogpt-key')?.value || state.nanogptApiKey,
-        nvidia: document.getElementById('global-nvidia-key')?.value || state.nvidiaApiKey,
-        bedrock: document.getElementById('global-bedrock-key')?.value || state.bedrockApiKey,
-        custom: document.getElementById('global-custom-api-key')?.value || state.customApiKey
-    };
+    // A value in the form is not proof that a provider accepted it.
+    const hasValue = id => !!document.getElementById(id)?.value?.trim();
+    const connectButton = document.getElementById('settings-connect');
+    if (connectButton) connectButton.textContent = activeProvider === 'local' ? 'Server settings'
+        : activeProvider === 'horde' ? 'Optional key' : 'Connection details';
     document.querySelectorAll('.settings-provider-card[data-provider]').forEach(card => {
         const providerId = card.dataset.provider;
-        const configured = !!String(keys[providerId] || '').trim();
+        const configured = providerId === 'custom' ? hasValue('global-custom-base-url')
+            : hasValue(providerId === 'openrouter' ? 'global-api-key' : 'global-' + providerId + '-key');
         const selected = providerId === activeProvider;
         card.classList.toggle('has-key', configured);
         card.classList.toggle('is-active', selected);
         if (selected) card.open = true;
         const status = card.querySelector('.settings-provider-state');
-        if (status) status.textContent = selected ? 'Active' : configured ? 'Connected' : providerId === 'custom' ? 'Advanced' : 'Configure';
+        const kind = providerId === 'custom' ? 'URL' : 'Key';
+        if (status) status.textContent = configured ? (selected ? 'Selected' : kind + ' entered')
+            : selected ? kind + ' needed' : 'Configure';
+        if (selected && connectButton && !configured) {
+            connectButton.textContent = providerId === 'custom' ? 'Add server URL' : 'Add API key';
+        }
     });
 }
 
@@ -427,12 +485,13 @@ function setupGlobalSettings() {
         setModelCatalogSource(null);
         applyGlobalStyles();
         hideGlobalSettings();
+        if (state.view === 'companionStudio') document.getElementById('human-guide')?.refresh?.();
         syncCompanionAlwaysOnRuntime({ announce: true }).catch(() => {});
         const enteredCloudKey = !!(state.apiKey || state.gptprotoApiKey || state.nanogptApiKey
             || state.nvidiaApiKey || state.bedrockApiKey || state.customApiKey
             || state.hordeApiKey || state.evolinkApiKey || state.wavespeedApiKey || state.falApiKey || state.hotapiApiKey);
         showToast(enteredCloudKey && !state.globalSettings.rememberApiKey
-            ? 'Settings saved. API keys remain in this tab only; enable “Remember API keys” to keep them after closing the browser.'
+            ? 'Settings saved. API keys remain in this tab only. Enable “Remember API keys” to keep them after closing the browser.'
             : 'Settings saved for future sessions.', 'success');
     };
     
@@ -504,7 +563,8 @@ function setupGlobalSettings() {
         };
     }
     ['global-api-key', 'global-gptproto-key', 'global-fal-key', 'global-hotapi-key', 'global-nanogpt-key', 'global-nvidia-key',
-        'global-bedrock-key', 'global-horde-key', 'global-custom-api-key'].forEach(inputId => {
+        'global-bedrock-key', 'global-horde-key', 'global-custom-api-key', 'global-evolink-key', 'global-wavespeed-key',
+        'global-custom-base-url'].forEach(inputId => {
         document.getElementById(inputId)?.addEventListener('input', () => refreshSettingsProviderCards(providerSel?.value));
     });
 
@@ -1080,6 +1140,10 @@ function setupGlobalSettings() {
 
 function showGlobalSettings() {
     const modal = document.getElementById('modal-overlay');
+    modal?.classList.remove('show-welcome');
+    modal?.setAttribute('aria-labelledby', 'settings-modal-title');
+    const welcome = document.getElementById('welcome');
+    if (welcome) welcome.hidden = true;
     if (modal) {
         modal.classList.remove('hidden');
         const settingsSearch = document.getElementById('settings-search-input');

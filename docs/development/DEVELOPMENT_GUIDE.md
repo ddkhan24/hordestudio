@@ -71,3 +71,13 @@ The ZIP uses `scripts/portable/README.md` as the offline getting-started page. K
 ## Conventions and commits
 
 Write developer documentation and source comments in English. Keep public interfaces and data formats stable unless the task calls for a change. Prefer an owning module and explicit port over another global dependency. Document new boundaries, route registration, storage behavior, and packaging requirements here. Before a production commit, inspect `git status`, review the diff and staged paths, run relevant existing checks, and keep scratch files, local databases, secrets, and generated reports out of the commit. The commit message should describe the actual behavior or documentation change; do not mix unrelated work.
+
+## Guided creation
+
+The persistence loader checks for existing settings, characters, chats and Worlds before installing starters. The boot path skips the welcome screen for manual links and configured libraries. The welcome action, Settings and keyboard dismissal share a dialog lifecycle. Reopen through Chat Library → Start here.
+
+Register the shared field helpers before the guides in `index.html`. The guides mirror existing form controls and dispatch the native events. Keep validation, model selection, save and playtest in their existing owners. A World guide is registered only for a fresh editor object. It tracks generated place and NPC IDs in a WeakMap, adds no exported fields and never re-seeds an existing World. The human guide edits the same inputs as the full authoring pages. The starter person installer disables background generation only for new installations of the bundled template.
+
+The CSS references the two-column, four-row original art sheet in `ui/art/`. Preserve custom banners and existing user content. Runtime assets use the existing UI, Worlds and Virtual Humans package trees. Update the three guided topics in `docs/user/` and regenerate the handbook using `scripts/build-html-handbook.py`. The three illustrated topics also appear in Pip.
+
+Run `node scratch/studio_onboarding_browser_audit.js` using the project browser runtime. It creates isolated origins and checks setup, provider field navigation, session reload, starter rules, movement and preview cleanup without generation requests.

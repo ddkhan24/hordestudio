@@ -1728,7 +1728,10 @@ async function init() {
         showToast(error.message + ' Open Virtual Humans to retry.', 'error');
     }));
     const fonts=document.getElementById("horde-fonts");if(fonts)fonts.rel="stylesheet";
-    if (!hasApiCredentials() && !state.falApiKey && !location.hash.startsWith('#manual/')) showGlobalSettings();
+    window.HordeStudioUI?.setup({
+        firstVisit: state.firstVisit && !hasApiCredentials() && !state.falApiKey && !location.hash.startsWith('#manual/'),
+        settings: () => showGlobalSettings()
+    });
     applyGlobalStyles();
     applyTheme();
     setupCustomizeModal();
@@ -1882,6 +1885,11 @@ function setupNavigation() {
 
 function switchView(viewName) {
     const previousView = state.view;
+    // A direct route (for example a shared manual link) supersedes the first-run prompt.
+    const welcomeOverlay = document.getElementById('modal-overlay');
+    if (viewName !== 'library' && welcomeOverlay?.classList.contains('show-welcome')) {
+        welcomeOverlay.classList.add('hidden');
+    }
     const memory = document.getElementById('vector-memory-modal-overlay');
     if (previousView !== viewName && memory && !memory.classList.contains('hidden'))
         document.getElementById('close-vector-memory-btn').click();

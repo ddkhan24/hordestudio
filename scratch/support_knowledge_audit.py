@@ -8,6 +8,9 @@ pages=book['pages']
 assert len(pages) >= 80
 topics = {page['id']: page for page in pages}
 assert {'tinybrain-3', 'cedar-station-room-actions', 'linnet-reach', 'world-social-life', 'world-practice-bouts'} <= topics.keys()
+for topic_id, action in [('start-here', 'Skip to library'), ('human-quick-setup', 'Try an example'),
+                         ('world-guided-setup', 'The Last Signal')]:
+    assert action in topics[topic_id]['body'] and topics[topic_id]['image']
 memory = topics['memory-hud-meters-and-group-rooms']
 for term in ('Pin for recall', 'Find related', 'Last reply', 'Why it changed', 'Trust', 'Fresh memory'):
     assert term in memory['terms'] and term in memory['body'], term
