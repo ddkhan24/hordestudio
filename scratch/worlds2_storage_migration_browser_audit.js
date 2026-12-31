@@ -47,6 +47,9 @@ const root = path.resolve(__dirname, '..');
         page.on('pageerror', error => errors.push(error.message));
         await page.goto('https://worlds2-migration.test/');
         await page.waitForFunction(() => state.worldInstances?.legacy_a?.sessions?.[0]?.history?.length === 1, { timeout: 30000 });
+        // The first two paints can be idle before starter installation triggers
+        // its own full save. Finish it before replacing storage under the app.
+        await page.waitForFunction(() => Number.isFinite(window.__hordeStartup?.background?.bundledHumans), null, { timeout: 30000 });
         await page.waitForFunction(() => !saveStateInFlight && !worldSaveInFlight, { timeout: 30000 });
         const result = await page.evaluate(async () => {
             clearInterval(companionAgencyTimer);
