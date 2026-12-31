@@ -280,6 +280,12 @@ function setupWorldPlayLogic() {
     document.getElementById('close-map-modal').onclick = () => {
         const map = document.getElementById('map-modal');
         map.classList.add('hidden');
+        const surface = document.getElementById('map-container');
+        surface._mapDispose?.();
+        surface.replaceChildren();
+        delete surface._roomView;
+        document.getElementById('world-map-route-preview').replaceChildren();
+        document.getElementById('world-player-map-title').textContent = 'Known places';
         map._previousFocus?.focus?.();
     };
     
@@ -818,6 +824,9 @@ function renderWorldPlayState() {
         || (0, __hordeExtractPorts.worldSpeechRun).worldId !== sourceWorld?.id || (0, __hordeExtractPorts.worldSpeechRun).sessionId !== sourceSess?.id))
         (0, __hordeExtractPorts.stopWorldSpeech)();
     if (!sourceWorld || !inst || !sourceSess) return;
+    const openMap = document.getElementById('map-modal');
+    if (openMap && !openMap.classList.contains('hidden') && document.getElementById('map-container')?._roomView)
+        void renderWorldMap(true);
     const { world, sess } = (0, __hordeExtractPorts.worldPlayReadProjection)(sourceWorld, sourceSess);
     const ruleModules = (0, __hordeExtractPorts.normalizeWorldGameRules)(world).modules;
 
@@ -957,7 +966,14 @@ function renderWorldPlayState() {
     const playWorldView = (0, __hordeExtractPorts.worldForSession)(world, sess);
     const loc = playWorldView.locations.find(l => l.id === sess.playerLocation); // session-scoped geography
     document.getElementById('world-loc-name').textContent = loc ? loc.name : 'Unknown Realm';
-    document.getElementById('world-loc-desc').textContent = loc ? (loc.playerDescription || loc.description) : 'The surroundings are indistinct.';
+    const address = document.getElementById('world-loc-address');
+    if (address) {
+        const path = globalThis.HordeWorldPlayerView.scene(playWorldView,sess).address || [];
+        address.hidden = !path.length;
+        address.textContent = path.join(' › ');
+    }
+    const trip = globalThis.HordeWorldTransport?.status(playWorldView,sess);
+    document.getElementById('world-loc-desc').textContent = trip ? (trip.mode==='car' ? 'At the wheel' : 'Passenger') : loc ? (loc.playerDescription || loc.description) : 'The surroundings are indistinct.';
     document.getElementById('world-mobile-loc-name').textContent = loc ? loc.name : 'Unknown Realm';
 
     const exitList = document.getElementById('world-exits-list');
@@ -967,7 +983,7 @@ function renderWorldPlayState() {
     const knownExits = globalThis.HordeWorldPlayerView.allowedExits(playWorldView, sess, loc,
         (0, __hordeExtractPorts.resolveWorldExitTarget));
     const exitCount = knownExits.length;
-    document.getElementById('world-mobile-exit-count').textContent = `${exitCount} exit${exitCount === 1 ? '' : 's'}${exitCount > 4 ? ' · scroll for more' : ''}`;
+    document.getElementById('world-mobile-exit-count').textContent = trip ? (trip.atStop?'At stop':'In transit') : `${exitCount} exit${exitCount === 1 ? '' : 's'}${exitCount > 4 ? ' · scroll for more' : ''}`;
     if (loc) {
         knownExits.forEach(({ exit, index: exitIndex, target: destination }) => {
             const isObj = typeof exit === 'object';
@@ -983,6 +999,8 @@ function renderWorldPlayState() {
             btn.style.textAlign = 'left'; btn.style.fontSize = '0.8rem';
             btn.textContent = '→ ' + exitText + (oneWay ? ' [One-Way]' : '');
             const exitDetails = [];
+            const transport=globalThis.HordeWorldTransport?.label(exit);
+            if(transport)btn.textContent=transport+' → '+destination.name+(oneWay?' [One-Way]':'');
             if (requirement.unlocked) exitDetails.push('🔓');
             else if (requirement.requiredItem) exitDetails.push(requirement.ok
                 ? `${requirement.requiredItem} ready — door opens when you enter`
@@ -1047,7 +1065,7 @@ function renderWorldPlayState() {
     if (!exitCount) {
         const emptyExits = document.createElement('span');
         emptyExits.className = 'world-mobile-exits-empty';
-        emptyExits.textContent = 'No connected exits';
+        emptyExits.textContent = trip ? (trip.atStop?'Use the ride controls below.':'Doors closed') : 'No connected exits';
         mobileExits.appendChild(emptyExits);
     }
     if (loc && !playView.classList.contains('multiplayer-guest-view')) {
@@ -1055,6 +1073,8 @@ function renderWorldPlayState() {
             playWorldView, sess, ruleModules);
     } else {
         document.getElementById('world-room-objects').hidden = true;
+        const ride=document.getElementById('world-ride');
+        if(ride){ride.hidden=true;ride.textContent='';}
         document.getElementById('world-room-quick-actions').replaceChildren();
         document.getElementById('world-room-action-feedback').textContent = '';
     }
@@ -1519,27 +1539,74 @@ function renderWorldPlayState() {
     }
 }
 
-async function renderWorldMap() {
+async function renderWorldMap(refresh = false) {
     const world = (0, __hordeExtractPorts.state).worlds.find(w => w.id === (0, __hordeExtractPorts.state).activeWorldId);
     if (!world) return;
 
     const modal = document.getElementById('map-modal');
     const container = document.getElementById('map-container');
     const routePreview = document.getElementById('world-map-route-preview');
-    if (modal.classList.contains('hidden')) modal._previousFocus = document.activeElement;
+    const opening = modal.classList.contains('hidden');
+    if (opening && refresh === true) return;
+    if (opening) modal._previousFocus = document.activeElement;
     modal.classList.remove('hidden');
-    document.getElementById('close-map-modal').focus();
+    if (opening || refresh !== true) document.getElementById('close-map-modal').focus();
 
     try {
         const sess = (0, __hordeExtractPorts.getCurrentWorldSession)();
         const view = (0, __hordeExtractPorts.worldForSession)(world, sess);
         const resolveExit = (0, __hordeExtractPorts.resolveWorldExitTarget);
         const known = globalThis.HordeWorldPlayerView.map(view, sess, resolveExit);
-        routePreview.textContent = 'Choose a place to preview travel.';
-        (0, __hordeExtractPorts.renderSemanticWorldMap)(container, known, {
+        const guest = () => document.getElementById('world-play-view')?.classList.contains('multiplayer-guest-view');
+        const current = () => !modal.classList.contains('hidden') && __hordeExtractPorts.getCurrentWorldSession() === sess
+            && __hordeExtractPorts.state.activeWorldId === world.id;
+        const identity = JSON.stringify([world.id, sess.id]);
+        if (opening || container._roomView?.identity !== identity || guest())
+            container._roomView = { identity, director:false };
+        const mapState = container._roomView;
+        const director = mapState.director && !guest();
+        const clock = __hordeExtractPorts.getWorldTimeData(view, sess);
+        const trip=globalThis.HordeWorldTransport?.status(view,sess);
+        mapState.time = clock.currentTotalMinutes;
+        const people = director ? __hordeExtractPorts.sessionNpcs(view,sess).flatMap(person => {
+            const actor = sess.entityStates?.[person.id];
+            if (!actor || !__hordeExtractPorts.isNpcActive(actor)) return [];
+            return globalThis.HordeRoomPlan.actorMark(person, actor, clock.currentTotalMinutes) || [];
+        }) : globalThis.HordeWorldPlayerView.scene(view,sess).people.map(person => ({
+            id:person.id, name:person.name, at:sess.playerLocation
+        }));
+        people.unshift({ id:'@player', name:'You', at:sess.playerLocation, player:true });
+        const switchView = guest() ? null : () => {
+            if (!current() || guest()) return;
+            container._roomView = {identity, director:!director};
+            container.dataset.mapMode = 'rooms';
+            void renderWorldMap(true);
+        };
+        document.getElementById('world-player-map-title').textContent = director ? 'Director · full world' : 'Known places';
+        routePreview.textContent = director ? 'Director shows hidden places and people. Return to player view to travel.'
+            : trip ? (trip.atStop?'Close the map to choose how to leave the stop.':'You can talk to a passenger or wait for the next stop.') : 'Choose a place to preview travel.';
+        (0, __hordeExtractPorts.renderSemanticWorldMap)(container, director ? view : known, {
             currentLocationId: sess?.playerLocation || '',
+            live: {
+                people, director, switchView, state:mapState, trip,
+                time: String(clock.hours24).padStart(2,'0') + ':' + String(clock.mins).padStart(2,'0'),
+                requirement: entry => __hordeExtractPorts.worldExitRequirement(sess,entry.exit,entry.from.id,'',view),
+                wait: guest() || !globalThis.HordeWorldSceneControls?.execute ? null : async () => {
+                    if (!current() || guest() || mapState.waiting) return;
+                    mapState.waiting = true;
+                    try {
+                        const result = await globalThis.HordeWorldSceneControls.execute(__hordeExtractPorts, world, sess,
+                            {kind:'wait', minutes:1, source:sess.playerLocation});
+                        if (!current()) return;
+                        if (result?.ok && mapState.time === clock.currentTotalMinutes) void renderWorldMap(true);
+                        else if (!result?.ok) routePreview.textContent = result?.message || 'Unable to advance the clock.';
+                    } finally { mapState.waiting = false; }
+                }
+            },
             onNodeSelect: node => {
+                if (director || !current()) return;
                 routePreview.replaceChildren();
+                if(trip){routePreview.textContent=trip.direction;return;}
                 if (node.id === sess.playerLocation) {
                     routePreview.textContent = 'You are here.';
                     return;
@@ -1563,7 +1630,8 @@ async function renderWorldMap() {
                 const travel = document.createElement('button');
                 travel.type = 'button';
                 travel.className = 'tool-btn';
-                travel.textContent = `Travel to ${places[1].name}`;
+                const mode=globalThis.HordeWorldTransport?.label(exit.exit);
+                travel.textContent = mode ? mode+' → '+places[1].name : `Travel to ${places[1].name}`;
                 travel.onclick = async () => {
                     if ((0, __hordeExtractPorts.getCurrentWorldSession)() !== sess
                         || sess.playerLocation !== path[0]) return;

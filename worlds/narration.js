@@ -543,6 +543,8 @@ function roomRequest(model, language, input, world, session, view, facts, action
     const describe = value => redact(line(value, 300));
     const evidence = {
         request: input, style: style(world, session), place: redact(view.locationName),
+        ...(view.address?.length ? { inside: view.address.slice(-8).map(redact) } : {}),
+        vehicle:root.HordeWorldTransport?.status(world,session)?.instruction,
         scene: redact(view.description).slice(0, 900),
         people: view.people.slice(0, 10).map(p => ({ label: p.name, detail: describe(p.description),
             visibleActivity: describe(p.activity) })),

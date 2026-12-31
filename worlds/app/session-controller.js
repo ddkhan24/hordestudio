@@ -865,7 +865,7 @@ function enterWorld(worldId) {
 }
 
 async function travelThroughWorldExit(world, sess, exit, selectedExitIndex = null) {
-    if ((world?.actionRules?.unified || globalThis.HordeWorldSceneControls?.activeBout?.(sess)) && sess?.setupComplete) {
+    if ((world?.actionRules?.unified || globalThis.HordeWorldTransport?.mode(exit) || globalThis.HordeWorldSceneControls?.activeBout?.(sess)) && sess?.setupComplete) {
         const target = __hordeExtractPorts__.resolveWorldExitTarget(__hordeExtractPorts__.worldForSession(world, sess), exit);
         return __hordeExtractPorts__.executeSceneAction(world, sess, { kind: 'travel',
             source: sess.playerLocation, exitIndex: selectedExitIndex, exit, locationId: target?.id });
@@ -989,7 +989,9 @@ function recordEngineWorldTravel(world, sess, movement) {
     const followers = (movement.followersMoved || []).filter(id => sess.entityStates?.[id]?.location === toId);
     const witnesses = ['player', ...followers];
     const version = Math.max(0, Number(sess.worldStateVersion) || 0) + 1;
-    const evidence = `The player travelled from ${(0, __hordeExtractPorts__.getLocationRef)(world, fromId)?.name || fromId} to ${(0, __hordeExtractPorts__.getLocationRef)(world, toId)?.name || toId} through a mapped exit.`;
+    const evidence = movement.boarding ? 'The player boarded. '+globalThis.HordeWorldTransport.status(world,sess).direction
+        : movement.disembarked ? 'The player got out at '+__hordeExtractPorts__.getLocationRef(world,toId)?.name+'.'
+        : `The player travelled from ${(0, __hordeExtractPorts__.getLocationRef)(world, fromId)?.name || fromId} to ${(0, __hordeExtractPorts__.getLocationRef)(world, toId)?.name || toId} through a mapped exit.`;
     const events = [{
         id: `engine_travel_${version}_player`, type: 'movement', actor_id: 'player', status: 'completed',
         from_location_id: fromId, to_location_id: toId, movement_mode: 'voluntary',
@@ -1094,7 +1096,19 @@ async function correctWorldState(world, sess, correction) {
     try {
         const from = correction.actor === 'player' ? sess.playerLocation : sess.entityStates[correction.actor].location;
         const oldTime = (0, __hordeExtractPorts__.getWorldTimeData)(world, sess).currentTotalMinutes;
-        if (correction.actor === 'player') sess.playerLocation = correction.location;
+        if (correction.actor === 'player') {
+            if(view.locations.find(p=>p.id===correction.location)?.vehicleLine && correction.location!==sess.vehicleTrip?.cabinId)
+                throw Error('Select an ordinary stop, then board from its exits.');
+            if(sess.vehicleTrip && correction.location!==sess.vehicleTrip.cabinId){
+                const cabin=world.locations.find(p=>p.id===sess.vehicleTrip.cabinId);
+                if(cabin && sess.vehicleTrip.mode==='car') cabin.parkedAt=sess.vehicleTrip.fromId;
+                for(const [id,actor] of Object.entries(sess.entityStates||{}))
+                    if(id!==sess.vehicleTrip.driverId && actor?.followingPlayer&&actor.location===sess.vehicleTrip.cabinId)
+                        actor.location=correction.location;
+                delete sess.vehicleTrip;
+            }
+            sess.playerLocation = correction.location;
+        }
         else {
             delete sess.entityStates[correction.actor].journey;
             sess.entityStates[correction.actor].location = correction.location;

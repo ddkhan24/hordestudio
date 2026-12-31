@@ -44,7 +44,7 @@ const WORLD_SCHEMA_VERSION = 4;
 const WORLD_SCHEMA_LABEL = 'Roles, knowledge provenance & consequence lifecycle';
 
 const WORLD_TRAVEL_MODES = Object.freeze({
-    walk: 'Walk', road: 'Road', bus: 'Bus', train: 'Train', boat: 'Boat',
+    walk: 'Walk', road: 'Road', bus: 'Bus', taxi: 'Taxi', car: 'Drive', ferry: 'Ferry', train: 'Train', boat: 'Boat',
     horse: 'Horse', carriage: 'Carriage', caravan: 'Caravan', air: 'Air',
     dragon: 'Dragon', portal: 'Portal', custom: 'Custom'
 });

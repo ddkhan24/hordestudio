@@ -199,8 +199,21 @@ const transitionAction = step => ({ kind: 'transition', id: step.object.id, to: 
 const topicAction = entry => ({ kind: 'ask', id: entry.person.id, topic: entry.topic });
 
 function parse(ports, world, session, text) {
-    if (!session || (!world?.actionRules?.unified && !activeBout(session)) || !text) return null;
+    if (!session || !text) return null;
+    if(!activeBout(session)) {
+        const transport=root.HordeWorldTransport?.parse(ports,world,session,text)
+            || root.HordeWorldTransport?.withSpeech(ports,world,session,text);
+        if(transport)return transport;
+    }
     const line = String(text).trim().replace(/^I\s+/i, '').replace(/[.!]$/, '').trim();
+    if(!activeBout(session)&&/^(?:buy|sell) /i.test(line)&&!/[\n?!;"“”*]/.test(line)){
+        const [verb,...words]=line.split(' ');
+        const stock=world.locations.find(p=>p.id===session.playerLocation)?.shop||[];
+        const matches=stock.filter(x=>key(x.item)===key(words.join(' ')));
+        if(matches.length===1)return {kind:'trade',source:session.playerLocation,verb:verb.toLowerCase(),item:matches[0].item};
+    }
+    if (!world?.actionRules?.unified && !activeBout(session) && !session.vehicleTrip
+        && !world?.locations?.some(p=>p.discoveryFrom===session.playerLocation)) return null;
     if (/^(?:ask|tell|say to|hold up|raise|show)\s+/iu.test(line)) {
         const target = root.HordeRpgSimulation?.addressee(world, session, line);
         if (target && !target.here) return blocked('You can’t speak to that person here. Look around or wait for them.');
@@ -220,6 +233,9 @@ function parse(ports, world, session, text) {
         if (option) return { kind: 'bout', verb: option.verb, source };
         if (!/^(inspect|examine|read|look at) /i.test(line)) return blocked(boutHint);
     }
+    if (/^(?:search|search here|search the cave|look for a passage|search for (?:a )?(?:hidden |secret )?passage)$/i.test(line)
+        && world.locations.some(p=>p.discoveryFrom===source && (!p.sessionOrigin||p.sessionOrigin===session.id)))
+        return {kind:'search',source};
     let m = /^wait(?: for)?(?: (\d+|five)(?: ?(?:m|mins?|minutes?))?)?$/i.exec(line);
     if (m) return { kind: 'wait', minutes: !m[1] || /^five$/i.test(m[1]) ? 5 : Number(m[1]), source };
     const view = ports.worldForSession(world, session);
@@ -241,7 +257,10 @@ function parse(ports, world, session, text) {
         const routes = o.routes.filter(({ exit, target }) => matches(target, query)
             || key(exit.text || exit) === query || key(ports.getExitDirection(exit)) === query);
         const mapped = view.locations.some(place => matches(place, query));
-        return choose(routes, r => ({ kind: 'travel', locationId: r.target.id, exitIndex: r.exitIndex }),
+        const walking=/^walk /i.test(line);
+        const paths=walking ? routes.filter(r=>!root.HordeWorldTransport?.mode(r.exit)) : routes;
+        return choose(paths.length?paths:routes, r => ({kind:'travel', locationId:r.target.id, exitIndex:r.exitIndex,
+            ...(walking && !paths.length ? {onFoot:true} : {})}),
             mapped || /^(north|east|south|west|up|down)$/.test(query) ? 'There is no direct exit that way. Choose a connected route.' : '');
     }
     m = /^(?:inspect|examine|read|look at) (.+)$/i.exec(line);
@@ -353,7 +372,9 @@ function reason(result, requiredItem) {
     if (result.requiredItem || requiredItem && result.reason === 'required_item')
         return 'Requires ' + (result.requiredItem || requiredItem) + '.';
     if (result.blockedLabel) return 'Route closed: ' + result.blockedLabel;
-    return { access_denied: 'Access restricted.', insufficient_resource: 'You cannot afford the fare.',
+    return { no_driver:'There is no available driver for this vehicle.', car_elsewhere:'Your car is parked elsewhere.', world_full:'This World has no room for a vehicle interior.',
+        boarding_required:'Choose the transport route in Exits.', aboard:'Get out at the stop first.',
+        access_denied: 'Access restricted.', insufficient_resource: 'You cannot afford the fare.',
         unpriced_route_cost: 'This fare has no payment rule.', locked_exit: 'This exit is locked.',
         door_locked: 'The door is locked.', actor_cannot_manipulate_items: 'You cannot handle items right now.',
         item_support_in_use: 'Move the objects on or inside it first.',
@@ -489,17 +510,63 @@ function applyRoomAction(ports, world, session, view, o, action, stop) {
         message = outcome.text;
         Object.assign(event, { type: 'sparring', action: starting ? 'start' : action.verb,
             target_id: outcome.state.npcId, round: outcome.state.round, outcome: outcome.state.status });
+    } else if (action.kind==='continueRide') {
+        const target=view.locations.find(p=>p.id===action.locationId);
+        const result=ports.movePlayerAlongWorldPath(world,session,target,
+            {exit:action.exit,board:true,continueRide:action,showTravelToast:false});
+        if(!result.ok||!result.continuing)return stop(reason(result),result.reason);
+        minutes=0;
+        message=(session.vehicleTrip.mode==='car'?'You drive on. ':'You stay aboard. ')+root.HordeWorldTransport.status(world,session).direction;
+        Object.assign(event,{type:'time',minutes_elapsed:0});
+    } else if (action.kind==='disembark'||action.kind==='returnTrip') {
+        const result=root.HordeWorldTransport.disembark(ports,world,session,action.kind==='returnTrip');
+        if(result.error)return stop(result.error,'not_at_stop');
+        minutes=0;
+        if(result.returning){
+            message='You stay aboard for the return trip. '+root.HordeWorldTransport.status(world,session).direction;
+            Object.assign(event,{type:'time',minutes_elapsed:0});
+        }else{
+            movement=result;
+            ports.rollForScenePopulation(session.playerLocation,false);
+            message='You get out at '+ports.getLocationRef(world,session.playerLocation).name+'.';
+        }
+    } else if (action.kind === 'trade') {
+        if(!o.location?.shop?.some(stock=>stock.item===action.item))return stop('Check what this counter sells.');
+        const sale=ports.executeCommerceTransactions(world,session,[{type:action.verb,item:action.item,quantity:1}],{silent:true})[0];
+        if(!sale?.success)return stop(({cannot_afford:'You cannot afford that.',vendor_away:'The counter is unattended.',
+            module_disabled:'Commerce is off in this World.',currency_not_configured:'Choose a currency in World Studio.',
+            insufficient_stock:'Sold out.',inventory_full:'Your pack is full.',merchant_stock_full:'The shop has enough of that.'})[sale?.reason]
+            || 'The trade could not be completed.',sale?.reason);
+        source='engine_trade';
+        message='You '+action.verb+' '+sale.item+' for '+sale.total+' '+ports.worldGameRulesForDisplay(world).currencyName+'.';
+        Object.assign(event,{type:'inventory',action:action.verb==='buy'?'add':'remove',item:sale.item,quantity:1,evidence:message});
+    } else if (action.kind === 'search') {
+        const found=view.locations.filter(p=>p.discoveryFrom===session.playerLocation && p.hidden
+            && !session.discoveredPassages?.includes(p.id)
+            && o.location.exits.some(e=>ports.resolveWorldExitTarget(view,e)?.id===p.id));
+        if(!found.length)return stop('No new passage here.');
+        (session.discoveredPassages ||= []).push(...found.map(p=>p.id));
+        message='You find a passage to '+found.map(p=>p.name).join(', ')+'.';
+        Object.assign(event,{type:'environment',action:'discover',evidence:message});
     } else if (action.kind === 'travel') {
         const routes = o.routes.filter(route => route.target.id === action.locationId
             && (action.exitIndex == null || route.exitIndex === action.exitIndex)
             && (action.exit == null || JSON.stringify(action.exit) === JSON.stringify(route.exit)));
         if (routes.length !== 1) return stop('Choose a single connected exit.', 'invalid_exit');
+        if (root.HordeWorldTransport?.mode(routes[0].exit)&&action.onFoot)
+            return stop('This route requires transport. Choose it in Exits to board.', 'boarding_required');
         const { target, exit } = routes[0];
-        movement = ports.movePlayerAlongWorldPath(world, session, target, { exit, showTravelToast: false });
+        movement = ports.movePlayerAlongWorldPath(world, session, target, { exit, board:true, showTravelToast: false });
         if (!movement.ok || !movement.moved) return stop(reason(movement), movement.reason);
         minutes = movement.travelMinutes;
-        ports.rollForScenePopulation(target.id, false);
-        message = 'You move to ' + target.name + '.';
+        if(movement.boarding){
+            const trip=session.vehicleTrip;
+            message=(trip.mode==='car'?'You start driving toward ':'You board the '+trip.mode+' for ')+trip.to+'.';
+        }
+        else {
+            ports.rollForScenePopulation(target.id, false);
+            message = 'You move to ' + target.name + '.';
+        }
     } else if (action.kind === 'wear' || action.kind === 'remove') {
         if (!root.HordeWorldActionBinding.applyClothing(session, o.modules, action))
             return stop('Your outfit or equipment changed. Check it before trying again.');
@@ -594,6 +661,8 @@ function applyRoomAction(ports, world, session, view, o, action, stop) {
             if (notes.length) message += '\n' + notes.join(' ');
         }
     }
+    if (minutes && session.vehicleTrip && before < session.vehicleTrip.arrival && before+minutes >= session.vehicleTrip.arrival)
+        message+=' The '+session.vehicleTrip.mode+' stops at '+session.vehicleTrip.to+'.';
     if (source === 'engine_sparring') {
         if (minutes && activeBout(session)
             && !partnerPresent(optionsFor(ports, ports.worldForSession(world, session), session), session.encounter)) {
@@ -607,7 +676,7 @@ function applyRoomAction(ports, world, session, view, o, action, stop) {
     if (movement) {
         ports.recordEngineWorldTravel(world, session, movement);
         const after = optionsFor(ports, ports.worldForSession(world, session), session);
-        message += '\n' + look(after, view, session, false);
+        if(!movement.boarding) message += '\n' + look(after, view, session, false);
     } else {
         const scene = { ...ports.buildWorldSceneFrame(world, session), player_location_changed: false };
         const receipt = { version: 1, turn_id: 'engine_room_' + event.id, summary: message, scene,
@@ -746,7 +815,7 @@ async function execute(ports, world, session, action) {
     // Keep the complete result in the transcript. The composer only needs a
     // short confirmation on travel, even on a very crowded platform.
     report(['spar', 'bout'].includes(action.kind) ? message : message.split('\n')[0]);
-    void describeRoomResult(ports, world, session, action, message);
+    if(!action.speech)void describeRoomResult(ports, world, session, action, message);
     return { ...movement, ok: true, linkedTurn: true, text: message };
 }
 
@@ -756,6 +825,12 @@ function render(ports, sourceWorld, sourceSession, world, session) {
     const list = document.getElementById('world-room-object-list');
     const quick = document.getElementById('world-room-quick-actions');
     const o = optionsFor(ports, world, session);
+    const trip=root.HordeWorldTransport?.status(world,session);
+    const banner=document.getElementById('world-ride');
+    if(banner){
+        banner.hidden=!trip;
+        banner.textContent=trip ? (trip.mode==='car'?'Driving':trip.mode)+' · '+trip.heading : '';
+    }
     list.replaceChildren();
     quick.replaceChildren();
     document.getElementById('world-room-action-feedback').textContent = '';
@@ -775,8 +850,31 @@ function render(ports, sourceWorld, sourceSession, world, session) {
         return control;
     };
     button(quick, 'Look around', { kind: 'look' });
+    if(!fighting && world.locations.some(p=>p.discoveryFrom===session.playerLocation&&!session.discoveredPassages?.includes(p.id)))
+        button(quick,'Search here',{kind:'search'});
     if (fighting) button(quick, 'Withdraw', { kind: 'bout', verb: 'withdraw' });
-    else button(quick, 'Wait 5 min', { kind: 'wait', minutes: 5 });
+    else if(trip) {
+        if(trip.atStop){
+            const t=session.vehicleTrip;
+            const stop=root.HordeWorldTransport.stopAccess(ports,world,session);
+            if(stop.open(t.toId)){
+                button(quick,'Get out',{kind:'disembark'});
+                for(const {target,action,exit} of root.HordeWorldTransport.continuations(ports,world,session)){
+                    const fare=exit.fare?' · '+exit.fare.amount+' '+exit.fare.resourceId:'';
+                    button(quick,(t.mode==='car'?'Drive on':'Stay aboard')+' · '+target.name+' · '+Math.ceil(exit.travelTime)+' min'+fare,action);
+                }
+            }
+            else{
+                if(banner)banner.textContent='Stop closed · '+t.to;
+                if(stop.open(t.fromId))button(quick,'Return to '+t.from,{kind:'returnTrip'});
+                button(quick,'Wait 5 min',{kind:'wait',minutes:5});
+            }
+        } else {
+            button(quick,'+1 min',{kind:'wait',minutes:1});
+            if(trip.remaining>1)button(quick,trip.remaining>1440?'Ride 24 hours':'To stop · '+trip.remaining+' min',
+                {kind:'wait',minutes:Math.min(1440,trip.remaining)});
+        }
+    }else button(quick, 'Wait 5 min', { kind: 'wait', minutes: 5 });
     const row = (title, detail = '') => {
         const element = document.createElement('div');
         element.className = 'world-room-object';
@@ -791,6 +889,19 @@ function render(ports, sourceWorld, sourceSession, world, session) {
         list.append(element);
         return element;
     };
+    if(!fighting&&o.location?.shop?.length&&o.modules.commerce){
+        const available=!o.location.staffedCounter || root.HordeRpgSimulation.counterStaff(world,session,o.location.id).length;
+        if(!available)row('Counter','Unattended');
+        else {
+            const market=session.economy?.markets?.[o.location.id];
+            for(const stock of o.location.shop){
+                const offer=Object.values(market||{}).find(item=>item.item===stock.item)||stock;
+                const group=row(offer.item,offer.price+' '+ports.worldGameRulesForDisplay(world).currencyName+' · '+offer.quantity+' left');
+                const buy=button(group,'Buy '+offer.item,{kind:'trade',verb:'buy',item:offer.item});
+                if(!offer.quantity)buy.disabled=true;
+            }
+        }
+    }
     if (fighting) {
         const bout = session.encounter;
         const group = row('Practice with ' + bout.name, root.HordeWorldEncounters.summary(bout));
@@ -1050,7 +1161,10 @@ function submit(ports) {
     if (!text?.trim()) return false;
     const brain = root.HordeTinyBrain3;
     const active = allowsLocalReading(world) && brain?.enabled('world') && root.HordeWorldActionBinding && !activeBout(session);
-    if (!active && !world.actionRules?.unified && !activeBout(session)) return false;
+    if (!active && !world.actionRules?.unified && !activeBout(session) && !session.vehicleTrip
+        && !root.HordeWorldTransport?.parse(ports,world,session,text)
+        && !root.HordeWorldTransport?.withSpeech(ports,world,session,text)
+        && !world.locations.some(p=>p.discoveryFrom===session.playerLocation || p.id===session.playerLocation&&p.shop?.length)) return false;
     if (reading?.session === session && reading.text === text) return Promise.resolve({ ok:false, reason:'busy' });
     clearReview();
     const action = parse(ports, world, session, text) || (activeBout(session) ? blocked(boutHint) : null);
@@ -1068,6 +1182,11 @@ function submit(ports) {
     if (!action) return false;
     return execute(ports, world, session, action).then(result => {
         if (result.ok && input.value === text && ports.getCurrentWorldSession() === session) {
+            // Boarding is already durable. Retry only the dialogue on a provider failure.
+            if (action.speech && ports.state.activeWorldId===world.id) {
+                input.value=action.speech;
+                return {continueTurn:true};
+            }
             input.value = '';
             input.style.height = '';
         }

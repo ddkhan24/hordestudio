@@ -292,6 +292,7 @@ STATIC_FILES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
+    "/worlds/transport.js": ("worlds/transport.js", "text/javascript"),
     "/worlds/app/travel.js": ("worlds/app/travel.js", "text/javascript"),
     "/worlds/app/weather.js": ("worlds/app/weather.js", "text/javascript"),
     "/worlds/app/economy.js": ("worlds/app/economy.js", "text/javascript"),

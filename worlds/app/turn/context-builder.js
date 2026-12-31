@@ -63,19 +63,24 @@ function buildWorldSceneFrame(world, sess) {
 
 function buildKernelLocationManifest(world, sess, userInput, useMovementParser = true) {
     const view = typeof (0, __hordeExtractPorts_.worldForSession) === 'function' ? (0, __hordeExtractPorts_.worldForSession)(world, sess) : world;
-    const locations = view.locations;
+    const disclosed=location=>location && (!location.discoveryFrom || location.id===sess?.playerLocation
+        || sess?.discoveredPassages?.includes(location.id)) && (!location.vehicleLine || location.id===sess?.playerLocation);
+    const locations = view.locations.filter(disclosed);
     const kernel = (0, __hordeExtractPorts_.normalizeWorldKernelConfig)(world);
     if (!kernel.enabled || locations.length <= kernel.sceneLocationLimit) {
         return locations.map(location => `  - "${location.name}" → id: "${location.id}"`).join('\n');
     }
     const selected = new Map();
     const add = (location, priority, reason) => {
-        if (!location?.id) return;
+        if (!location?.id || !disclosed(location)) return;
         const prior = selected.get(location.id);
         if (!prior || priority > prior.priority) selected.set(location.id, { location, priority, reason });
     };
     const current = (0, __hordeExtractPorts_.getLocationRef)(view, sess?.playerLocation);
     add(current, 1000, 'current');
+    const chain = globalThis.HordeWorldLore?.locationChain?.(view,current?.id,sess) || [];
+    for (const p of chain.slice(1,9)) if (p.kind==='location')
+        add(locations.find(loc=>loc.id===p.id),830,'container');
 
     // Two-hop graph neighborhood: enough for sensible movement without shipping
     // a 300-place town bible on a conversation inside one kitchen.
@@ -86,7 +91,7 @@ function buildKernelLocationManifest(world, sess, userInput, useMovementParser =
         frontier.forEach(location => {
             (location.exits || []).forEach(exit => {
                 const target = (0, __hordeExtractPorts_.resolveWorldExitTarget)(view, exit);
-                if (!target) return;
+                if (!disclosed(target)) return;
                 add(target, 850 - depth * 100, `hop_${depth}`);
                 if (!visited.has(target.id)) { visited.add(target.id); next.push(target); }
             });

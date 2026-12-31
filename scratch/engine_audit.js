@@ -281,10 +281,12 @@ test('semantic world map is native SVG with text-only labels', () => {
     assert(functionSource('renderWorldArchitectMap').includes('renderSemanticWorldMap'));
 });
 
-test('world map defaults to cartographic routing with graph fallback', () => {
+test('world map opens in Rooms with cartographic and graph fallbacks', () => {
     const source = functionSource('renderSemanticWorldMap');
     assert(functionSource('routeSemanticMapEdges').includes('function routeSemanticMapEdges'));
-    assert(source.includes("container.dataset.mapMode || 'map'"));
+    assert(source.includes("container.dataset.mapMode || (rooms ? 'rooms' : 'map')"));
+    assert(source.includes('HordeRoomMap.create(ports).render'));
+    assert(source.includes("['rooms', 'Rooms']"));
     assert(source.includes("['map', 'Map']"));
     assert(source.includes("['graph', 'Graph']"));
     assert(source.includes('routeSemanticMapEdges(graph, layout)'));

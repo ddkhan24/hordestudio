@@ -269,6 +269,7 @@ let getWorldEditorMapUiInstance;
 function getWorldEditorMapUi() {
     if (!getWorldEditorMapUiInstance) getWorldEditorMapUiInstance = HordeWorldEditorMapUi.create({
         get WORLD_MAP_TYPES() { return WORLD_MAP_TYPES; },
+        get openWorldRecordInspector() { return openWorldRecordInspector; },
         get createWorldLocationRecord() { return createWorldLocationRecord; },
         get cssUrl() { return cssUrl; },
         get ensureWorldDoorIds() { return ensureWorldDoorIds; },

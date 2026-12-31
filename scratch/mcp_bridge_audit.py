@@ -501,7 +501,8 @@ class McpBridgeAudit(unittest.TestCase):
                      "worlds/npc-personality.js", "worlds/npc-needs-environment.js",
                      "worlds/background-sim.js", "worlds/horde-client.js", "worlds/bgm-player.js",
                      "assets/worlds/world-lore.js", "assets/worlds/world-lore-ui.js",
-                     "assets/worlds/map-editor.js"):
+                     "worlds/transport.js", "assets/worlds/room-plan.js",
+                     "assets/worlds/room-map.js", "assets/worlds/map-editor.js"):
             with self.subTest(name=name):
                 handler = bridge.BridgeHandler.__new__(bridge.BridgeHandler)
                 handler.serve_cached_app_file = mock.Mock()

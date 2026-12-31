@@ -2,6 +2,21 @@
 
 [← Manual contents](README.md)
 
+## Build a place
+
+Open **World Studio → Room builder → + Build a place**. Choose a preset and name the place. Check the proposed connection at the top before you press **Build**. A new plan can replace the starting Void. In an existing plan the selected address determines where the new place connects. **Undo** removes the generated places and their new vendors together.
+
+1. For a two-storey home, choose **House**. Rename rooms, set each count and use **+ Room** or **+ Floor** to change the plan. The builder sizes the hall and connects floors by stairs. For a ship, try **Spaceship**. It starts with a main deck and two crew quarters.
+2. To add one room yourself, select its neighbour, set the connection type and minutes, give the new place a name and select a room button. For a locked door, supply a key item and make the key obtainable. **Connect existing places** adds a second route. The room’s parent determines its address. Movement follows the exits, so an upstairs bedroom still needs a way downstairs.
+3. To build a neighbourhood, use **Village**, **City block** or **Commercial district**. Pick a street to change its curve. Select a building to inspect its rooms. Add vendors and stock when you want working counters. Set a currency and enable commerce in the World rules. If a counter needs a vendor, the assigned NPC must be there to trade.
+4. For open country, choose a **Field** and leave its landmark list empty for one open space. Add stops along a **Trail** or **Road** in travel order. Set **Minutes per leg** and the travel mode. A lake has a shoreline loop. Connect two banks by boat or ferry for a crossing.
+
+For a bus or taxi, set a **Route name** so neighbouring legs belong to the same service. Leave the ride free or select **Fare currency** and a positive amount per leg. The list uses existing player stats. In **Locations** you can edit a fare as an amount and stat, such as **3 gold**. On a return route, check that the price matches what you intended.
+
+**Rural school** links a boarding school to a village through the countryside. The bus takes ten minutes per leg by default. Pick walking instead for a footpath. **Summer camp** combines a lakeside loop, cabins, a mess hall and a woodland trail. Try searching at the cave mouth in a playtest.
+
+**Rooms** arranges the local area for you. Use search, the floor controls and the exit list to explore larger plans. A symbol describes how a space is used. Add a real bed, key or other movable object in **Items & objects** when it needs its own state. **Layout** and **Graph** remain available for manual work. Run **Playtest draft** to check both directions, locks and the starting position before saving.
+
 ## Locations, regions and connected exits
 
 

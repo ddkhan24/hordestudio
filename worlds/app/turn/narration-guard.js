@@ -133,8 +133,10 @@ function worldConversationDraft(input, narrative, command, world, session) {
     if (/\b(?:you|we)\s+(?:have\s+)?(?:hand(?:ed)?|give|gave|open(?:ed)?|unlock(?:ed)?|lock(?:ed)?|close[ds]?|drop(?:ped)?|put|plac(?:e|ed)|wear|wore)\b/i.test(account)) return null;
     const view = __hordeExtractPorts____.worldForSession(world, session);
     const current = __hordeExtractPorts____.getLocationRef(view, session.playerLocation);
+    const here = new Set((globalThis.HordeWorldLore?.locationChain?.(view,current?.id,session,true) || [])
+        .filter(row=>row.kind==='location').map(row=>row.id));
     const claimsOtherLocation = __hordeExtractPorts____.sessionLocations(world, session).some(place => {
-        if (place.id === session.playerLocation || place.id === current?.parentLocationId) return false;
+        if (place.id === session.playerLocation || here.has(place.id)) return false;
         const name = String(place.name || '').trim();
         if (name.length < 4) return false;
         const escaped = name.replace(/[.*+?^{}()|[\]\\]/g, '\\$&');
@@ -865,7 +867,9 @@ function worldFinalNarrativeConflicts(world, beforeSession, afterSession, narrat
     if (completedTravel && !/\b(?:try|attempt|could|would|might|but|before|stop|halt|blocked|refused)\b/i.test(completedTravel[0])) {
         const phrase = String(completedTravel[1] || '').split(/\s+(?:and|then|while|as|where)\s+/i)[0].trim();
         const destination = (0, __hordeExtractPorts____.findFuzzyLocation)(phrase, (0, __hordeExtractPorts____.sessionLocations)(world, afterSession));
-        if (destination && destination.id !== afterSession.playerLocation) {
+        if (destination && destination.id !== afterSession.playerLocation
+            && !(globalThis.HordeWorldLore?.within(world,afterSession,afterSession.playerLocation,destination.id)
+                && !globalThis.HordeWorldLore.within(world,beforeSession,beforeSession.playerLocation,destination.id))) {
             conflicts.push({ reason: 'uncommitted_player_location_claim', detail: destination.id });
         }
     }

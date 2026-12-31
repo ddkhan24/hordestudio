@@ -125,6 +125,10 @@ try:
                            ('/worlds/narration.js', b'HordeWorldNarration'),
                            ('/worlds/turn-context.js', b'HordeWorldTurnContext'),
                            ('/assets/worlds/map-editor.js', b'HordeMapEditor'),
+                           ('/worlds/transport.js', b'HordeWorldTransport'),
+                           ('/assets/worlds/room-plan.js', b'HordeRoomPlan'),
+                           ('/assets/worlds/room-map.js', b'HordeRoomMap'),
+                           ('/assets/worlds/room-map.css', b'.rm-board'),
                            ('/virtual_humans/frontend/vh-page-builder.js', b'vhOpenPageBuilder'),
                            ('/health', b'Horde Studio')]:
         with opener.open('http://127.0.0.1:%s%s' % (server.server_port, path), timeout=10) as response:

@@ -288,7 +288,7 @@ function household(world,session,npc) {
         const found=rooms.filter(r=>belongs(r) && (pattern.test(r.roomType) || pattern.test(r.name)));
         return found.length===1 ? found[0].id : '';
     };
-    const bedroom=unique(/^(bedroom|bedchamber|sleeping quarters)$/i);
+    const bedroom=/^(bedroom|bedchamber|sleeping quarters)$/i.test(home.roomType || home.name) ? home.id : unique(/^(bedroom|bedchamber|sleeping quarters)$/i);
     const kitchen=unique(/^(kitchen|dining room)$/i);
     if (!bedroom && !kitchen) return null;
     return { homeId:home.id, household:true, kitchen, useSupplies:true,
@@ -460,7 +460,17 @@ function advance(world, session, npc, minute, path, inventoryEnabled, routine = 
     state.currentActivitySource = 'rpg';
     return step;
 }
-const api = Object.freeze({ household, acceptedErrand, errandStep, reachable, ledger, notebook, objectMemory, displayedItem, addressee, shownQuestion, heldReading, profile, validate, choose, advance });
+function counterStaff(world,session,placeId) {
+    return (world.entities||[]).filter(person=>{
+        if(person.type!=='npc'||person.vendorFor!==placeId||person.id===session.playerEntityId
+            ||person.sessionOrigin&&person.sessionOrigin!==session.id)return false;
+        const state=session.entityStates?.[person.id];
+        return state?.location===placeId&&!state.journey&&!state.asleep
+            && !['dead','gone','departed','sleeping','asleep','unconscious'].includes(state.status)
+            && [person,state].every(v=>v.hidden!==true&&v.secret!==true&&v.visible!==false&&v.reachable!==false);
+    });
+}
+const api = Object.freeze({ counterStaff, household, acceptedErrand, errandStep, reachable, ledger, notebook, objectMemory, displayedItem, addressee, shownQuestion, heldReading, profile, validate, choose, advance });
 root.HordeRpgSimulation = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

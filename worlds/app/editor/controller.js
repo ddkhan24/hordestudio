@@ -1283,7 +1283,10 @@ function closeWorldRecordInspector() {
     overlay.classList.add('hidden');
     overlay.setAttribute('aria-hidden', 'true');
     document.getElementById('world-record-body').innerHTML = '';
-    if (kind === 'location' || kind === 'region') (0, ports.renderWorldLocations)();
+    if (kind === 'location' || kind === 'region') {
+        (0, ports.renderWorldLocations)();
+        if (document.querySelector('.world-studio-tab[data-tab="w-visual-map"].active')) ports.renderWorldArchitectMap();
+    }
     if (kind === 'entity' && directory === 'items') (0, ports.renderWorldItems)();
     else if (kind === 'entity') (0, ports.renderWorldEntities)();
 }

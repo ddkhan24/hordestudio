@@ -469,7 +469,9 @@ function worldActorTravelLeg(world, sess, actorId, fromId, toId, options = {}) {
         && !__hordeExtractPorts__.worldActorEntryPermission(world, sess, actorId, toId).allowed) return null;
     const npcId = actorId === 'player' || options.accompanyingPlayer ? '' : actorId;
     const leg = (0, __hordeExtractPorts__.getWorldTravelLeg)(world, fromId, toId, sess, npcId, options);
-    if (!leg) return null;
+    if (!leg || from.vehicleLine || target.vehicleLine) return null;
+    if (actorId==='player' && (globalThis.HordeWorldTransport?.mode(leg)
+        || target.discoveryFrom && !sess.discoveredPassages?.includes(target.id)))return null;
     if (actorId !== 'player') {
         if (!options.accompanyingPlayer && globalThis.HordeWorldLore
             && !globalThis.HordeWorldLore.placeAwareness(world, actorId, toId, sess).known
@@ -517,6 +519,8 @@ function worldLinkedMovementVerdict(world, sess, actorId, fromId, toId,
     const view = (0, __hordeExtractPorts__.worldForSession)(world, sess);
     const from = (0, __hordeExtractPorts__.getLocationRef)(view, fromId), to = (0, __hordeExtractPorts__.getLocationRef)(view, toId);
     if (!from || !to) return { ok: false, reason: 'unknown_destination' };
+    if (from.vehicleLine || to.vehicleLine || (actorId==='player'&&to.discoveryFrom&&!sess.discoveredPassages?.includes(to.id)))
+        return {ok:false,reason:'unreachable_or_denied',travelTime:0,elapsedMinutes:0};
     if (options.mode === 'teleport') {
         const magicEnabled = view.gameRules?.magic?.enabled === true
             || view.magic?.enabled === true || view.movement?.allowTeleport === true;
@@ -581,7 +585,7 @@ function startLinkedNpcJourney(workingState, actorId, toId, explore = false) {
     });
 }
 
-function advanceNpcJourney(world, sess, npc, absoluteMinute) {
+function advanceNpcJourney(world, sess, npc, absoluteMinute, schedule = null) {
     const actor = sess.entityStates?.[npc.id];
     const journey = actor?.journey;
     if (!journey) return false;
@@ -600,7 +604,7 @@ function advanceNpcJourney(world, sess, npc, absoluteMinute) {
         delete actor.journey;
         return false;
     }
-    const view = (0, __hordeExtractPorts__.worldForSession)(world, sess);
+    const view = schedule?.view || (0, __hordeExtractPorts__.worldForSession)(world, sess);
     const path = Array.isArray(journey.path) && journey.path.length ? journey.path : [journey.originId, journey.destinationId];
     let index = Math.max(0, Math.min(path.length - 1, Number(journey.progressIndex) || 0));
     let reachedAt = Number.isFinite(Number(journey.segmentStartMinute))
@@ -660,8 +664,9 @@ function startNpcJourney(world, sess, npc, destination, activity, absoluteMinute
     if (!npc || npc.id === sess.playerEntityId) return false;
     const actor = sess.entityStates[npc.id];
     if (actor.journey) return false;
-    const view = (0, __hordeExtractPorts__.worldForSession)(world, sess);
-    const path = (0, __hordeExtractPorts__.findWorldTravelPath)(view, actor.location, destination.id, { npcId: npc.id, session: sess, explore: options.explore === true });
+    const view = options.scheduleBatch?.view || (0, __hordeExtractPorts__.worldForSession)(world, sess);
+    const path = (0, __hordeExtractPorts__.findWorldTravelPath)(view, actor.location, destination.id, {
+        npcId: npc.id, session: sess, explore: options.explore === true, scheduleBatch: options.scheduleBatch });
     if (!path) {
         actor.scheduleBlockedReason = `No route from ${actor.location || 'unknown position'} to ${destination.id}.`;
         (0, __hordeExtractPorts__.worldDebugActivity)(world, sess, 'npc_movement_blocked', {
@@ -696,7 +701,7 @@ function startNpcJourney(world, sess, npc, destination, activity, absoluteMinute
     }
     // Untimed legacy edges remain immediate; authored durations now persist
     // across turns/reloads instead of teleporting at an appointment boundary.
-    (0, __hordeExtractPorts__.advanceNpcJourney)(world, sess, npc, absoluteMinute);
+    (0, __hordeExtractPorts__.advanceNpcJourney)(world, sess, npc, absoluteMinute, options.scheduleBatch);
     return true;
 }
 
@@ -713,17 +718,22 @@ function syncNPCSchedules(world, sess, options = {}) {
     const now = time.currentTotalMinutes;
     const from = Number.isSafeInteger(sess.lastScheduleMinute) ? sess.lastScheduleMinute
         : Number.isSafeInteger(options.fromMinute) ? options.fromMinute : now;
+    // This synchronous pass only moves actors. Share one session-filtered
+    // view of the geography after due events, never the result of an access
+    // check or the next tick's view. This also pairs legacy doors only once.
+    const batch = {view:(0, __hordeExtractPorts__.worldForSession)(world, sess)};
     const arrived = (npc, minute) => {
-        if ((0, __hordeExtractPorts__.advanceNpcJourney)(world, sess, npc, minute)) moveCount++;
+        if ((0, __hordeExtractPorts__.advanceNpcJourney)(world, sess, npc, minute, batch)) moveCount++;
     };
     let moveCount = 0;
     let activeCount = 0;
 
-    world.entities.forEach(ent => {
-        if (ent.type !== 'npc' || !(0, __hordeExtractPorts__.isVisibleToSession)(ent, sess)) return;
+    const advanceSchedules = () => world.entities.forEach(ent => {
+        if (ent.type !== 'npc' || ent.id === sess.playerEntityId || !(0, __hordeExtractPorts__.isVisibleToSession)(ent, sess)) return;
         const override = Object.hasOwn(sess.npcScheduleOverrides || {}, ent.id);
         const schedule = override ? sess.npcScheduleOverrides[ent.id] : ent.schedule;
         const actor = sess.entityStates[ent.id];
+        if (sess.vehicleTrip && actor?.location===sess.vehicleTrip.cabinId) return;
         // Finishing a journey is independent of schedule and autonomy settings.
         // Never double-dispatch residents that have their own physical planner.
         if (!schedulesEnabled || !world.hudConfig?.enableSchedules && !override
@@ -755,13 +765,13 @@ function syncNPCSchedules(world, sess, options = {}) {
         const dispatch = (block,minute,final) => {
             if (state.errand && (minute < state.errand.dutyAt || minute >= state.errand.deferUntil)) return;
             if (state.journey || state.followingPlayer || (0, __hordeExtractPorts__.isNpcPinned)(sess, state)) return;
-            const loc = (0, __hordeExtractPorts__.getLocationRef)((0, __hordeExtractPorts__.worldForSession)(world, sess), block.locationId);
+            const loc = (0, __hordeExtractPorts__.getLocationRef)(batch.view, block.locationId);
             if (!loc) return;
             if (final) activeCount++;
             if (state.location !== loc.id) {
                 if (options.deferNpcDepartureIds?.has(ent.id) && state.location === sess.playerLocation) return;
                 if ((0, __hordeExtractPorts__.startNpcJourney)(world, sess, ent, loc, block.activity,
-                    minute, {source:'schedule'})) moveCount++;
+                    minute, {source:'schedule',scheduleBatch:batch})) moveCount++;
             } else {
                 delete state.scheduleBlockedReason;
                 if (['receipt','goal'].includes(state.currentActivitySource)
@@ -779,6 +789,8 @@ function syncNPCSchedules(world, sess, options = {}) {
         arrived(ent,now);
         if (blocks.length) dispatch(blocks.at(-1).block,now,true);
     });
+    if (globalThis.HordeWorldLore?.withIndex) globalThis.HordeWorldLore.withIndex(batch.view,advanceSchedules);
+    else advanceSchedules();
     sess.lastScheduleMinute = now;
     Object.assign(sess.livingWorldActivity, {
         turn: Math.max(sess.livingWorldActivity.turn || 0, Math.max(1, parseInt(sess.turnCount) || 1)),

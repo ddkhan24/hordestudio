@@ -452,6 +452,8 @@ async function executeWorldTurn(commandOrReroll = null) {
         const view = (0, __hordeExtractPorts_____.worldForSession)(canonicalWorld, canonicalSess);
         const current = (0, __hordeExtractPorts_____.getLocationRef)(view, canonicalSess.playerLocation);
         if (!current) return null;
+        const disclosed=location=>!location?.discoveryFrom || location.id===current.id
+            || canonicalSess.discoveredPassages?.includes(location.id);
         // Present the same authored stock that the linked executor will seed
         // at commit. A first player action must not resolve against raw prose
         // while later actions resolve against materialized object IDs.
@@ -520,18 +522,21 @@ async function executeWorldTurn(commandOrReroll = null) {
             currentOutfit: String(canonicalSess.outfit || '').slice(0,240),
             removedClothing: globalThis.HordeWorldActionBinding?.setAside(canonicalSess) || [],
             currentLocation: { id: current.id, name: current.name,
+                inside: globalThis.HordeWorldPlayerView?.scene(view,canonicalSess)?.address?.slice(-8),
+                vehicle:globalThis.HordeWorldTransport?.status(view,canonicalSess)?.instruction,
                 description: String(current.description || '').slice(0, 1800),
                 items: [...sceneItems, ...authoredReferences.map(item => ({
                     name: typeof item === 'string' ? item : item?.name || '' }))].slice(0, 40),
                 exits: (current.exits || []).map((exit, exitIndex) => {
                     const target = (0, __hordeExtractPorts_____.resolveWorldExitTarget)(view, exit);
+                    if(!disclosed(target))return null;
                     return { exitIndex, label: typeof exit === 'string' ? exit
                         : exit.text || exit.label || exit.name || '',
                         mode: typeof exit === 'object' ? exit.mode || exit.transport || '' : '',
                         targetId: target?.id || '', targetName: target?.name || '',
                         doorId: exit?.physicalDoor === false ? '' : exit?.doorId || '', requiredItem: exit?.requiredItem || '',
                         costText: exit?.cost || '', fare: exit?.fare || null };
-                }).slice(0, 40), people },
+                }).filter(Boolean).slice(0, 40), people },
             doors: view.locations.flatMap(place =>
                 (place.exits || []).filter(exit => exit?.doorId && exit.physicalDoor !== false)
                     .map(exit => ({ doorId: exit.doorId, from: place.id,
@@ -539,7 +544,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             playerInventory: (canonicalSess.inventory || []).map(item => typeof item === 'string'
                 ? item : { id: item.id || '', name: item.name || item.id || '', quantity: item.quantity ?? 1,
                     equipped: !!item.equipped || !!item.id && Object.values(canonicalSess.equipment || {}).includes(item.id) }).slice(0, 60),
-            locations: (view.locations || []).map(location => ({ id: location.id,
+            locations: (view.locations || []).filter(place=>disclosed(place)&&(!place.vehicleLine||place===current)).map(location => ({ id: location.id,
                 name: location.name })).slice(0, 160),
             npcs: (0, __hordeExtractPorts_____.sessionNpcs)(view, canonicalSess).map(npc => ({ id: npc.id,
                 name: npc.name, aliases: Array.isArray(npc.aliases) ? npc.aliases : [],
@@ -1622,6 +1627,7 @@ async function executeWorldTurn(commandOrReroll = null) {
                 && !witnessedMovement.length ? sceneFacts.previous : [],
             currentLocation: arrival.locationId,
             currentLocationName: arrival.locationName,
+            vehicle:globalThis.HordeWorldTransport?.status(sceneView,afterSession)?.instruction,
             clock: worldSceneClock(canonicalWorld, afterSession),
             currentOutfit: String(afterSession.outfit || '').slice(0,240),
             removedClothing: globalThis.HordeWorldActionBinding?.setAside(afterSession) || [],
@@ -2754,7 +2760,8 @@ ${relevantLore || "No specific lore triggered."}${ledgerPrompt}
 ${memoryContext}
 
 CURRENT WORLD STATE:
-Location: ${locName} (id: "${sess.playerLocation}")
+${globalThis.HordeWorldTransport?.status(world,sess)?.instruction || ''}
+Location: ${locName} (id: "${sess.playerLocation}")${perceivedScene?.address?.length ? '\nInside ' + perceivedScene.address.slice(-8).join(' / ') + '. Only the exact room determines who and what is here. Follow actual exits and stairs to change rooms.' : ''}
 Canonical Scene Frame (authoritative): ${JSON.stringify(canonicalSceneFrame)}
 Recent Committed/Tracked Events: ${recentCanonicalEvents.length ? JSON.stringify(recentCanonicalEvents) : 'None yet'}
 Time: ${exactTimeStr} (${period}, ${weekdayName}, Day ${days})${dated ? ' · ' + dated.date : ''}

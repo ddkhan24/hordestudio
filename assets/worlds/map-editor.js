@@ -170,25 +170,26 @@
     }
     function history(world, notify) {
         const undo = [], redo = [];
-        function capture(structural) { return { layout: clone(world.mapLayout), ...(structural ? { locations: clone(world.locations) } : {}) }; }
+        function capture(structural,people=false) { return { layout: clone(world.mapLayout), ...(people?{entities:clone(world.entities || [])}:{}), ...(structural ? { locations: clone(world.locations) } : {}) }; }
         function restore(snapshot) {
             if (snapshot.layout === undefined) delete world.mapLayout; else world.mapLayout = clone(snapshot.layout);
+            if (snapshot.entities) world.entities = clone(snapshot.entities);
             if (snapshot.locations) world.locations = clone(snapshot.locations);
         }
         function commit(before, structural) {
             notify(structural);
-            const after = capture(structural);
+            const after = capture(structural,!!before.entities);
             if (same(before, after)) return;
             undo.push({ before, after, structural }); if (undo.length > 50) undo.shift(); redo.length = 0;
         }
         function step(from, to, side, expected) {
             const item = from.at(-1); if (!item) return false;
-            if (!same(capture(item.structural), item[expected])) {
+            if (!same(capture(item.structural,!!item.before.entities), item[expected])) {
                 undo.length = redo.length = 0;
                 throw new Error('The world changed outside the map. Map history has been reset.');
             }
             restore(item[side]); from.pop(); to.push(item); notify(item.structural);
-            item[side] = capture(item.structural);
+            item[side] = capture(item.structural,!!item.before.entities);
             return true;
         }
         return { capture, restore, commit, undo: () => step(undo, redo, 'before', 'after'), redo: () => step(redo, undo, 'after', 'before'),
@@ -221,6 +222,7 @@
         const controls = el('div', 'world-map-tools');
         const button = (label, handler, parent = controls) => { const b = el('button', 'tool-btn', label); b.type = 'button'; b.onclick = handler; parent.append(b); return b; };
         const mapButton = button('Map', () => {}, toolbar); mapButton.setAttribute('aria-pressed', 'true');
+        if (root.HordeRoomMap) button('Rooms', () => { cancel(); api.onMode('rooms'); }, toolbar);
         button('Graph', () => { cancel(); api.onMode('graph'); }, toolbar);
         if (!editable) {
             const markerToggle = el('label', 'world-map-marker-toggle');

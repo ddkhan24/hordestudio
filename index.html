@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="virtual_humans/frontend/vh-workspace.css?v=20261009-chat-diagnostics">
 <link rel="stylesheet" href="horde-support.css?v=20261010-pip-rag">
 <link rel="stylesheet" href="ui/studio.css?v=3">
+<link rel="stylesheet" href="assets/worlds/room-map.css">
 </head>
 <body>
 <div id="app">
@@ -652,6 +653,7 @@
                     </div>
                     <div class="input-wrap">
                         <div id="world-brain-review" class="world-room-quick-actions" role="group" aria-label="Review World action" hidden></div>
+                        <div id="world-ride" role="status" hidden></div>
                         <div id="world-room-quick-actions" class="world-room-quick-actions"></div>
                         <div class="world-action-notice">
                             <p id="world-room-action-feedback" role="status" aria-live="polite"></p>
@@ -696,6 +698,7 @@
                         <h3>Current Location</h3>
                         <div id="world-loc-card" class="world-card">
                             <h4 id="world-loc-name" style="margin-bottom:8px; font-family:'Outfit',sans-serif;">Unknown</h4>
+                            <div id="world-loc-address" hidden></div>
                             <p id="world-loc-desc" style="font-size:0.85rem; color:var(--text-2); line-height:1.4;">Waiting to enter...</p>
                         </div>
                     </section>
@@ -893,6 +896,7 @@
                         <button class="world-studio-tab" data-tab="w-visuals">Visuals</button>
                         <span class="world-studio-group">Places and people</span>
                         <button class="world-studio-tab" data-tab="w-locations">Locations</button>
+                        <button class="world-studio-tab" data-tab="w-visual-map">Room builder</button>
                         <button class="world-studio-tab" data-tab="w-entities">People</button>
                         <button class="world-studio-tab" data-tab="w-items">Items</button>
                         <button class="world-studio-tab" data-tab="w-factions">Factions</button>
@@ -903,7 +907,6 @@
                         <button class="world-studio-tab" data-tab="w-ai">AI Config</button>
                         <button class="world-studio-tab" data-tab="w-hud">Systems, Stats &amp; Quests</button>
                         <span class="world-studio-group">Creation tools</span>
-                        <button class="world-studio-tab" data-tab="w-visual-map">World Architect</button>
                         <button class="world-studio-tab" data-tab="w-architect-agent" style="color:var(--accent); font-weight:700;">✦ Architect Agent</button>
                         <button class="world-studio-tab" data-tab="w-builder" style="color:var(--accent); font-weight:700;">✨ AI Builder</button>
                     </div>
@@ -938,7 +941,7 @@
                             <button type="button" class="creator-overview-card" data-world-studio-target="w-visuals"><span>06</span><strong>Presentation</strong><small>Add optional banners, room art, portraits and visual styling.</small></button>
                             <details class="creator-advanced-card">
                                 <summary>Advanced world systems</summary>
-                                <div><button type="button" data-world-studio-target="w-items">Items &amp; objects</button><button type="button" data-world-studio-target="w-factions">Factions</button><button type="button" data-world-studio-target="w-lore">Lore</button><button type="button" data-world-studio-target="w-note">Author's Note</button><button type="button" data-world-studio-target="w-hud">HUD &amp; Stats</button><button type="button" data-world-studio-target="w-visual-map">World Architect</button><button type="button" data-world-studio-target="w-architect-agent">Architect Agent</button><button type="button" data-world-studio-target="w-builder">AI Builder</button></div>
+                                <div><button type="button" data-world-studio-target="w-items">Items &amp; objects</button><button type="button" data-world-studio-target="w-factions">Factions</button><button type="button" data-world-studio-target="w-lore">Lore</button><button type="button" data-world-studio-target="w-note">Author's Note</button><button type="button" data-world-studio-target="w-hud">HUD &amp; Stats</button><button type="button" data-world-studio-target="w-visual-map">Room builder</button><button type="button" data-world-studio-target="w-architect-agent">Architect Agent</button><button type="button" data-world-studio-target="w-builder">AI Builder</button></div>
                             </details>
                         </div>
                     </div>
@@ -1116,7 +1119,7 @@
                     <div id="tab-w-locations" class="studio-panel hidden">
                         <div class="panel-header">
                             <h2>Locations & Map</h2>
-                            <p>Browse regions and compact location cards. Open a place only when you need its full map, simulation or visual record.</p>
+                            <button type="button" class="tool-btn" data-world-studio-target="w-visual-map">Build rooms</button>
                         </div>
                         <div class="form-body" id="w-locations-list" style="display:flex; flex-direction:column; gap:16px;">
                             <!-- Locations rendered here -->
@@ -1687,8 +1690,8 @@
                     <!-- Visual Map -->
                     <div id="tab-w-visual-map" class="studio-panel hidden">
                         <div class="panel-header">
-                            <h2>World Architect</h2>
-                            <p>Map: Räume auf dem Grundriss verschieben und skalieren, Connections mit Wegpunkten und Sperren bearbeiten. Graph: automatische Übersicht. Die Arbeitsfläche lässt sich unten rechts vergrößern und verkleinern.</p>
+                            <h2>Room builder</h2>
+                            <p>Select a place, then attach a room. Use Layout to move walls and edit locks.</p>
                         </div>
                         <div class="form-body">
                             <div id="world-visual-canvas" class="world-visual-canvas"></div>
@@ -5801,7 +5804,9 @@
     <script src="worlds/app/calibration-ui.js"></script>
     <script src="worlds/app/editor/migration-ui.js"></script>
     <script src="worlds/app/editor/builder-ui.js"></script>
-    <script src="assets/worlds/map-editor.js?v=20261014-map-markers"></script>
+    <script src="assets/worlds/map-editor.js?v=rooms"></script>
+    <script src="assets/worlds/room-plan.js"></script>
+    <script src="assets/worlds/room-map.js"></script>
     <script src="infrastructure/transfer/shape-validation.js"></script>
     <script src="chat/transfer/validation.js"></script>
     <script src="chat/transfer/archive.js"></script>
@@ -5820,6 +5825,7 @@
     <script src="ui/dialogs.js"></script>
     <script src="ui/theme.js"></script>
     <script src="ui/accessibility.js?v=20261231-guide"></script>
+    <script src="worlds/transport.js"></script>
     <script src="worlds/app/travel.js"></script>
     <script src="worlds/app/weather.js"></script>
     <script src="worlds/app/economy.js"></script>

@@ -741,7 +741,15 @@ function renderSemanticWorldMap(container, world, options = {}) {
     if (!container || !world) return null;
     container._mapDispose?.();
     const ns = 'http://www.w3.org/2000/svg';
-    const mode = options.mode || container.dataset.mapMode || 'map';
+    const rooms = globalThis.HordeRoomMap && (options.architect || options.live);
+    const mode = options.mode || container.dataset.mapMode || (rooms ? 'rooms' : 'map');
+    if (rooms && mode === 'rooms') {
+        return globalThis.HordeRoomMap.create(ports).render(container, world, {
+            ...options,
+            onOpen: id => ports.openWorldRecordInspector('location',id),
+            onMode: next => renderSemanticWorldMap(container, world, { ...options, mode: next })
+        });
+    }
     const graph = buildSemanticWorldGraph(world);
     const layout = layoutSemanticWorldGraph(graph, options.currentLocationId || '');
     if (mode === 'map' && globalThis.HordeMapEditor && (options.architect || world.mapLayout?.version === 1)) {
@@ -815,7 +823,9 @@ function renderSemanticWorldMap(container, world, options = {}) {
     controls.className = 'semantic-map-toolbar-controls';
     const modeControls = document.createElement('div');
     modeControls.className = 'semantic-map-modes';
-    [['map', 'Map'], ['graph', 'Graph']].forEach(([targetMode, label]) => {
+    const modes = [['map', 'Map'], ['graph', 'Graph']];
+    if (rooms) modes.unshift(['rooms', 'Rooms']);
+    modes.forEach(([targetMode, label]) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'tool-btn semantic-map-mode-btn';

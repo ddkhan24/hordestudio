@@ -50,6 +50,20 @@ Begin a fresh Linnet Reach timeline. Stay in Ferry Square and wait five minutes.
 
 *The authored Aldenmere opening, World controls and current state panel.*
 
+## Ride a vehicle
+
+Start at a stop with a timed bus, taxi, train, car, ferry or boat exit. Choose the exit, or type “I take the bus to Lower field.” For a car, try “I drive to Village green.” Pick the next stop on the route. If more than one bus leaves here, use the exit list to choose.
+
+Boarding checks the route, entry permissions and fare. Companions who are here, following and allowed through can come with you. You are now inside the vehicle. Talk to a passenger or look out the window. On a bus or in a taxi, try asking the driver about the route. You can also say “I board the bus and ask the driver, ‘Where do I change?’” Boarding saves first, so a failed reply cannot charge you twice. **Map** shows progress. **+1 min** advances the World clock and **To stop** finishes the current leg. You can also type “wait 3 minutes” or “finish the ride.” Saving during a ride keeps the time left and the occupants.
+
+At a stop you are still aboard. Use **Get out** to enter the destination or **Stay aboard** for an available onward leg. Each paid leg charges its own fare. To change lines, get out and choose the new route. If a stop closes during travel, wait for it to reopen or return to the previous stop when available. A car stays where you get out.
+
+Try the **Rural school** preset. From School gate, take the bus to Lower field. Finish the ride and stay aboard to Country bend, then continue to Village green. With the default times the three legs take 30 minutes. Get out to meet the people in the village.
+
+Unmarked travel in story text does not create a route. If the World lacks the connection, add it with a positive travel time in the Room builder. For older Worlds, check the exit’s travel mode and destination. You can keep walking paths alongside vehicle routes.
+
+At a staffed shop, open **Room actions** and use **Buy**, or type “buy” followed by the item name. Check the stock and your balance. A closed or unattended counter cannot complete a sale.
+
 ## Map, ledger, memory and state inspection
 
 

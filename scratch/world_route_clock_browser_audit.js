@@ -35,13 +35,27 @@ server.serve_forever()
         page.setDefaultTimeout(12000);
         const base = 'http://127.0.0.1:' + port;
         const errors = [];
-        let proposal;
+        let proposal,aboard=false;
+        const riderCalls=[];
         const requests=[];
         page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
         await page.route('**/*', route => {
             if (route.request().url().includes('/chat/completions')) {
                 const body=JSON.parse(route.request().postData());
                 const system=body.messages?.[0]?.content||'';
+                if(aboard){
+                    riderCalls.push(JSON.stringify(body.messages));
+                    const step={...proposal.steps[0],source_quote:proposal.steps[0].source_quote.replace(/^I board the bus and /,'')}, quote='The other side of the bridge.';
+                    const prose='Samira says, “'+quote+'”';
+                    const draft={protocol:'scene_draft_v3',actions:[{request:step.source_quote,kind:'speech',status:'resolved',effects:[],
+                        response:[{text:prose,speech:[{speaker:'cs_samira',listeners:['player'],quote}]}]}],reactions:[]};
+                    const contract=body.response_format?.json_schema;
+                    const content=system.startsWith('Interpret the player')||contract?.name==='resolved_intent_v1'
+                        ?JSON.stringify({...proposal,steps:[step]}):body.tools?.some(t=>t.function?.name==='commit_world_turn')||contract?.schema?.properties?.reactions
+                            ?JSON.stringify(draft):prose;
+                    const data={choices:[{[body.stream?'delta':'message']:{role:'assistant',content},finish_reason:'stop'}]};
+                    return route.fulfill(body.stream?{contentType:'text/event-stream',body:'data: '+JSON.stringify(data)+'\n\ndata: [DONE]\n\n'}:{json:data});
+                }
                 if(system.startsWith('The World Engine has already'))requests.push(JSON.parse(body.messages.at(-1).content));
                 const content=system.startsWith("Interpret the player")?JSON.stringify(proposal):'You pause for a moment.';
                 return route.fulfill({status:200,json:{model:body.model,choices:[{message:{role:'assistant',content},finish_reason:'stop'}]}});
@@ -259,6 +273,70 @@ server.serve_forever()
                 if(getCurrentWorldSession().weatherOverride!==(id||null))throw Error('weather picker');
             }
         });
+        await page.setViewportSize({width:1280,height:850});
+        await setup(false,false,'scene_draft_v3');
+        const ride=await page.evaluate(async()=>{
+            const w=state.worlds.find(w=>w.id==='cedar_station'),s=getCurrentWorldSession();
+            const yard=w.locations.find(l=>l.id==='cs_yard');
+            yard.exits.push({targetLocationId:'cs_studio',text:'to Studio',mode:'bus',travelTime:30,physicalDoor:false});
+            w.locations.find(p=>p.id==='cs_studio').exits.push({targetLocationId:'cs_yard',text:'to Yard',mode:'bus',travelTime:30,physicalDoor:false});
+            Object.assign(s.entityStates.cs_samira,{location:yard.id,followingPlayer:true});
+            delete s.entityStates.cs_samira.journey;
+            w.entities.find(e=>e.id==='cs_samira').knownToPlayer=true;
+            await saveWorldsState({worldId:w.id});
+            renderWorldPlayState();
+            const cur=state.worlds.find(w=>w.id==='cedar_station');
+            if(!window.HordeWorldTransport) throw Error('Transport did not load');
+            if(!cur.locations.find(p=>p.id==='cs_yard').exits.some(e=>e.mode==='bus'))throw Error('lost route after save');
+            document.getElementById('world-user-input').value='I board the bus.';
+            const result=await executeWorldTurn();
+            return {...runView(),trip:getCurrentWorldSession().vehicleTrip,result:result?.reason,setup:s.setupComplete,source:s.playerLocation};
+        });
+        assert.equal(ride.trip?.mode,'bus',JSON.stringify(ride));
+        aboard=true;
+        const line='I think I left my keys on the other side of the bridge.';
+        const spoken=await send([{kind:'speech',source_quote:line,utterance:line,target_ids:['cs_samira']}]);
+        assert.equal(spoken.at,ride.at,JSON.stringify(spoken));
+        assert.match(spoken.text,/bridge/i,JSON.stringify(spoken));
+        assert(!/discarded|could not be verified/iu.test(spoken.text));
+        assert(riderCalls.some(v=>v.includes('Only the occupants are present')),JSON.stringify(spoken));
+        await page.reload();
+        await page.waitForFunction(()=>!!state.worldInstances.cedar_station?.sessions.length);
+        await setup(false,false,'scene_draft_v3',false);
+        const resumed=await page.evaluate(()=>{
+            const s=getCurrentWorldSession(),w=state.worlds.find(w=>w.id==='cedar_station');
+            return {...runView(),trip:HordeWorldTransport.status(w,s),aboard:s.entityStates.cs_samira.location};
+        });
+        assert.equal(resumed.at,ride.at,JSON.stringify(resumed));
+        assert.equal(resumed.aboard,resumed.at);
+        assert.equal(resumed.ui,'Bus');
+        assert.equal(resumed.trip.remaining,ride.minute+30-spoken.minute);
+        console.log('PASS persisted vehicle scene and conversation',spoken.text,resumed.trip.remaining);
+        const next=await page.evaluate(async()=>{
+            const s=getCurrentWorldSession();
+            document.getElementById('world-user-input').value='finish the ride';
+            await executeWorldTurn();
+            document.getElementById('world-user-input').value='get out';
+            await executeWorldTurn();
+            return {at:s.playerLocation,minute:runView().minute};
+        });
+        assert.equal(next.at,'cs_studio');
+        const boardAndTalk=[{kind:'speech',source_quote:'I board the bus and say “I left my keys on the other side of the bridge.”',utterance:line,target_ids:['cs_samira']}];
+        const callsBefore=riderCalls.length;
+        const flood=await send(boardAndTalk);
+        assert.equal(flood.at,'cs_studio');
+        assert.match(flood.feedback,/flood/i);
+        assert.equal(riderCalls.length,callsBefore,'speech ran despite failed boarding');
+        await page.evaluate(()=>{
+            const s=getCurrentWorldSession();
+            s.locationStates.cs_yard.conditions=s.locationStates.cs_yard.conditions.filter(c=>!/flood/i.test(c.label||c));
+            renderWorldPlayState();
+        });
+        const combined=await send(boardAndTalk);
+        assert.equal(combined.at,ride.at,JSON.stringify(combined));
+        assert.match(combined.text,/bridge/i,JSON.stringify(combined));
+        assert(!/discarded|could not be verified/iu.test(combined.text));
+        assert.equal(await page.evaluate(()=>state.worlds.find(w=>w.id==='cedar_station').entities.filter(n=>n.vehicleCrew).length),1);
         console.log('PASS clock adjustments, weather picker and all four seasons');
         console.log('PASS routes, one-way cycles, cross-timeline isolation, NPC movement, weekly shifts, weather and reload',tests);
     } finally {

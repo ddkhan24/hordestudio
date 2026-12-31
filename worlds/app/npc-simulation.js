@@ -258,7 +258,7 @@ function runLivingWorldTick(world, sess, options = {}) {
     const simulateNeeds = residents.length && time.currentTotalMinutes > start;
     // Advance needs with the actor, before each choice during a long wait.
     if (simulateNeeds) {
-        tickNpcVitals(world, sess, population.filter(npc => !residents.includes(npc)), time.currentTotalMinutes);
+        tickNpcVitals(world, sess, population.filter(npc => !routines.has(npc.id)), time.currentTotalMinutes);
     } else tickNpcVitals(world, sess, population, time.currentTotalMinutes);
     // The turn-based simulation advances exactly once per turn. The world clock,
     // however, can jump mid-turn when the DM applies time_skip_minutes (sleep,
@@ -390,6 +390,7 @@ function runLivingWorldTick(world, sess, options = {}) {
         const advanceNpc = (npc, view) => {
         const entState = sess.entityStates?.[npc.id];
         if (!entState || !(0, __hordeExtractPorts_.isNpcActive)(entState)) return;
+        if (sess.vehicleTrip && entState.location===sess.vehicleTrip.cabinId) return;
         const sleep = entState.rpgLife?.rest;
         if (sleep?.sleep) {
             if (sleep.locationId === entState.location && simulationMinute < sleep.until && routines.has(npc.id)) return;
@@ -1210,11 +1211,13 @@ function getLivingWorldPrompt(world, sess, presentNPCs = []) {
         if (stock) {
             // Name the trader when there is one, so buying happens through a
             // person rather than from thin air.
-            const vendors = (0, __hordeExtractPorts_.sessionNpcs)(world, sess)
-                .filter(entity => entity.vendorFor === sess.playerLocation
-                    && (0, __hordeExtractPorts_.isNpcActive)(sess.entityStates?.[entity.id]))
-                .map(entity => entity.name);
-            lines.push(`Local market: ${stock}.${vendors.length ? ` Traded by ${vendors.join(', ')}.` : ''} Record any purchase or sale with the transactions field so the money and goods actually move.`);
+            const staff = globalThis.HordeRpgSimulation?.counterStaff(world,sess,sess.playerLocation) || [];
+            const visitors = staff.length ? globalThis.HordeWorldPlayerView?.scene(world,sess)?.people || [] : [];
+            const vendors = staff.map(person=>visitors.find(row=>row.id===person.id)?.name || 'the vendor');
+            if (!staff.length && world.locations.find(p=>p.id===sess.playerLocation)?.staffedCounter)
+                lines.push('The counter is unattended. No purchases or sales are possible here right now.');
+            else
+                lines.push(`Local market: ${stock}.${vendors.length ? ` Traded by ${vendors.join(', ')}.` : ''} Record any purchase or sale with the transactions field so the money and goods actually move.`);
         }
     }
     const upcoming = sess.scheduledEvents.filter(event => event.status === 'scheduled')

@@ -72,6 +72,12 @@ def play_topic(topic_id, title, terms, body, shot=None, example=None):
 
 topics['labs-and-tinybrain-local-cognition']['body']=world_section('17-settings.md','## Labs and TinyBrain local cognition','## Pip, customization')
 pages[where:where]=[
+    play_topic('room-builder','Build a place',
+        ['Room builder','House','Spaceship','Floor','Stairs','Village','Commercial district','Vendors','Forest','Trail','Rural school','Summer camp','Cave'],
+        world_section('07-world-editor.md','## Build a place','## Locations, regions and connected exits')),
+    play_topic('vehicle-travel','Ride a vehicle',
+        ['Vehicles','Bus','Taxi','Drive','Car','Train','Boat','Ferry','Stay aboard','Get out','Fares','Travel','Passengers','Shop'],
+        world_section(gameplay,'## Ride a vehicle','## Map, ledger, memory and state inspection')),
     play_topic('tinybrain-3','TinyBrain 3 and World actions',
         ['TinyBrain 3','Wear','Remove','Review','Assist','Player actions','World movement','Outfit','Local interpreter','Compound actions','Ambiguous movement','Linked steps','Automatic actions','Rollback'],
         world_section('tinybrain-3.md','# TinyBrain 3 and World actions')),

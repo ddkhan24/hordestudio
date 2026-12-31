@@ -187,7 +187,12 @@ function upgradeWorldSchemaData(sourceWorld, { source = 'manual' } = {}) {
             record.mode = normalizeWorldTravelMode(record.mode || record.transport || record.travelMode);
             record.travelTime = Math.max(0, Math.min(100000, Number(record.travelTime ?? record.minutes ?? record.duration) || 0));
             record.routeName = String(record.routeName || record.route || '').slice(0, 160);
-            record.cost = String(record.cost || record.fare || '').slice(0, 120);
+            // Preserve the typed fare. Only legacy scalar prices belong in cost.
+            if(typeof record.fare==='string'||typeof record.fare==='number'){
+                record.cost=record.cost || String(record.fare);
+                delete record.fare;
+            }
+            record.cost = String(record.cost || '').slice(0, 120);
             record.requiredItem = String(record.requiredItem || '').trim().slice(0, 160);
             record.allowCheckUnlock = record.allowCheckUnlock === true;
             record.isOneWay = record.isOneWay === true || record.oneWay === true;

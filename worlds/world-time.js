@@ -83,6 +83,7 @@
         const move = (data, ...fields) => {
             for (const key of fields) if (Number.isFinite(data?.[key])) data[key] += shift;
         };
+        move(sess.vehicleTrip,'departure','arrival');
         for (const state of Object.values(sess.entityStates || {})) {
             for (const data of [state?.needState, state?.healthState, state?.personalityState])
                 if (data) data.lastMinute = target;

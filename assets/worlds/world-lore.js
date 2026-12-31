@@ -71,6 +71,32 @@ function lineage(world, row) {
     while (p && !seen.has(p.source)) { result.push(p); seen.add(p.source); p = parent(world, p); }
     return result;
 }
+// Leaf first. The chain is geographical context, never a list of exits,
+// witnesses, reachable objects or rooms the player has explored.
+function locationChain(world, id, session, publicOnly=false) {
+    if (!world || !id) return [];
+    const chain = [], seen = new Set();
+    const read = () => {
+        let row = get(world,'location',id);
+        while (row && !seen.has(row.source)) {
+            const p = row.data;
+            if (p.sessionOrigin && p.sessionOrigin !== session?.id) break;
+            if (publicOnly && chain.length && (p.hidden || p.secret || p.visible === false
+                || ['secret','hidden','assigned','narrator'].includes(p.knowledge?.visibility))) break;
+            seen.add(row.source);
+            chain.push({id:p.id, name:String(p.name || ''), kind:row.kind, type:p.mapType || '',
+                floor:String(p.mapFloor ?? '').trim()});
+            if (!p.parentLocationId && !p.parentRegionId && !p.regionId && !p.region) break;
+            row = parent(world,row);
+        }
+        return chain;
+    };
+    return withIndex(world,read);
+}
+function within(world, session, leafId, targetId) {
+    return !!leafId && !!targetId && (leafId === targetId ||
+        locationChain(world,leafId,session).some(row=>row.kind==='location' && row.id===targetId));
+}
 function factions(world, npcId) {
     const npc = get(world, 'npc', npcId)?.data;
     if (!npc) return [];
@@ -589,7 +615,7 @@ function indexed(fn) { return function (world, ...args) {
     try { return fn(world, ...args); } finally { indexes.delete(world); }
 }; }
 function withIndex(world, fn) { return indexed(() => fn())(world); }
-root.HordeWorldLore = { exitLock, VERSION, TYPES, migrate, generate, fingerprint, stageProposals, applyProposal, rewriteReferences, validateShape, rememberPlace, withIndex,
+root.HordeWorldLore = { locationChain, within, exitLock, VERSION, TYPES, migrate, generate, fingerprint, stageProposals, applyProposal, rewriteReferences, validateShape, rememberPlace, withIndex,
     ...Object.fromEntries(Object.entries({ records, get, parent, lineage, facts, knowledge, knows, access, placeAwareness, placeIndex, exitTarget, validate, context, graph, structureStatus, health }).map(([name, fn]) => [name, indexed(fn)])) };
 if (typeof module !== 'undefined') module.exports = root.HordeWorldLore;
 })(globalThis);

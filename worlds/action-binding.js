@@ -98,6 +98,14 @@ const routeHint = 'I can’t match that to a single exit here. Choose an exit or
 function commandText(text, options) {
     if (typeof text !== 'string' || text.length > 512 || /["“”?!;:\n]/.test(text)) return text;
     let line = text.trim().replace(/^(?:ok(?:ay)?|alright|right|well|fine)[ ,]+(?=i\s)/i,'');
+    // Preserve both actions. Temporal order matters more than word order.
+    const timed=/^i (take off|put on) my (shirt|coat|hat) (after|before) i (walk into|enter|go to) (?:the )?([\p{L} -]+)\.?$/iu.exec(line);
+    if(timed && !/\b(?:not|or|and|unless|if|then|maybe)\b/i.test(line)
+        && options?.routes?.filter(r=>sameName(r.target,key(timed[5]))).length===1){
+        const clothing=timed[1].toLowerCase()+' my '+timed[2];
+        const travel='walk into the '+timed[5];
+        line='I '+(/^after$/i.test(timed[3])?travel+' and '+clothing:clothing+' and '+travel)+'.';
+    }
     const rejected = /^i(?:'m|’m| am) not (?:going|heading|walking) (?:to|into|inside) (?:the )?([\p{L} ]+)\.\s+(?=i\s)/iu.exec(line);
     if (rejected) {
         // A contrast may only select a *different*, explicitly named exit.

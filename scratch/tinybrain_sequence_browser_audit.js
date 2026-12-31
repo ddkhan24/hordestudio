@@ -123,6 +123,14 @@ server.serve_forever()
         };
         const initial = await stateOf();
         const first = 'I take off my shirt and walk into the Lobby.';
+        const temporal=await page.evaluate(()=>{
+            const parse=text=>HordeWorldActionBinding.commandText(text,{routes:[{target:{name:'Lobby'}}]});
+            return [parse('I take off my shirt after I walk into the Lobby.'),
+                parse('I take off my shirt before I walk into the Lobby.'),
+                parse('I take off my shirt after I walk into the Lobby or the Yard.')];
+        });
+        assert.deepEqual(temporal,['I walk into the Lobby and take off my shirt.',first,
+            'I take off my shirt after I walk into the Lobby or the Yard.']);
         assert.equal((await send(first)).outcome,'review');
         assert.match(await review.innerText(),/Try 2 steps/);
         assert.deepEqual(await stateOf(),initial);

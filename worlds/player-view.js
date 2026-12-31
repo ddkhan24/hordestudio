@@ -148,8 +148,16 @@ function project(world, session, options = {}) {
             evidence: (entries.get(npc.id) || []).slice(-8) }];
     });
     const here = readPlace(sceneLocation);
-    return { locationId: here?.id || sceneLocation || '', locationName: text(here?.name),
-        description: text(here?.playerDescription || here?.description), visited, names, sightings: shown, people };
+    const chain = here?.parentLocationId || here?.regionId || here?.mapFloor != null
+        ? root.HordeWorldLore?.locationChain?.(world, here.id, entry, true) || [] : [];
+    const address = chain.slice(1).reverse().map(row=>row.name).filter(Boolean);
+    const trip = entry.vehicleTrip && entry.playerLocation===here?.id && root.HordeWorldTransport?.status(world,entry);
+    if(trip)address.push(trip.heading);
+    const floor = chain[0]?.floor;
+    if (floor) address.push(/^[-+]?\d+$/.test(floor) ? 'Level '+floor : floor);
+    else if (here?.explicitAccessOnly && here.parentLocationId && here.mapType === 'room') address.push('Ground');
+    return { locationId: here?.id || sceneLocation || '', locationName: text(here?.name), address,
+        description: trip ? trip.direction : text(here?.playerDescription || here?.description), visited, names, sightings: shown, people };
 }
 
 function remember(world, session, message) {
@@ -184,7 +192,7 @@ function allowedExits(world, session, location, resolveExit, visited = project(w
         const target = resolveExit(world, exit);
         if (!target || !isForTimeline(target, session || {})) return [];
         const concealed = isConcealed(exit) || isConcealed(target);
-        return !concealed || visited.has(target.id) ? [{ exit, target, index }] : [];
+        return !concealed || visited.has(target.id) || (!isConcealed(exit) && target.discoveryFrom===location.id && session?.discoveredPassages?.includes(target.id)) ? [{ exit, target, index }] : [];
     });
 }
 
@@ -200,6 +208,14 @@ function map(world, session, resolveExit) {
         exitsById.set(location.id, options);
         for (const { target } of options) known.add(target.id);
     }
+    // A public container can label the floor plan even when the player
+    // started upstairs. Its own exits and contents still require a visit.
+    if (root.HordeWorldLore?.locationChain) root.HordeWorldLore.withIndex(world, () => {
+        for (const id of visited) {
+            for (const row of root.HordeWorldLore.locationChain(world,id,session,true).slice(1))
+                if (row.kind === 'location') known.add(row.id);
+        }
+    });
     const hiddenLabels = new Set(locations.filter(place => !known.has(place.id))
         .flatMap(place => [place.id, text(place.name).toLowerCase()]));
     return { ...world, locations: locations.filter(place => known.has(place.id)).map(place => {

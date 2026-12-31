@@ -30,6 +30,19 @@ function legacyWorld() {
     };
 }
 
+test('upgrades retain structured fares without manufacturing an unpayable cost', () => {
+    const source=legacyWorld(),first=source.places[0].exits[0];
+    first.fare={resourceId:'gold',amount:2};
+    const upgraded=context.upgradeWorldSchemaData(source).world.locations[0].exits[0];
+    assert.equal(upgraded.cost,'');
+    assert.equal(upgraded.fare.amount,2);
+    assert.equal(upgraded.fare.resourceId,'gold');
+    first.fare='two tickets';
+    const unpriced=context.upgradeWorldSchemaData(source).world.locations[0].exits[0];
+    assert.equal(unpriced.cost,'two tickets');
+    assert.equal(unpriced.fare,undefined);
+});
+
 test('migration is pure and stamps the current schema', () => {
     const source = legacyWorld();
     const before = JSON.stringify(source);

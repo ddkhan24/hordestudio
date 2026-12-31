@@ -307,7 +307,9 @@ function createLinnetReachWorld() {
                 'Her coat cuffs are darned in three colors. Each line of stitches is exactly the same length.',
                 'Talks gently until someone calls a neighbor collateral. Maintains a credible account of what landed on her porch and what she did with it. Would prefer fewer affidavits and more stairs that stay dry.',
                 'lr_neighbors', {
-                    needProfile: { enabled: true, needs: { rest: { start: 66, rate: 30 } } },
+                    // She is already tired when the story opens. Keep the first
+                    // break at 17:08 without sending her back every hour.
+                    needProfile: { enabled: true, needs: { rest: { start: 69.5, rate: 3.75 } } },
                     goal: 'Take a dry route down from the porch to check the public notices.',
                     goalActionSteps: [
                         move('crossed the rooftops above the low water', 'lr_ada', 'lr_rooftop'),

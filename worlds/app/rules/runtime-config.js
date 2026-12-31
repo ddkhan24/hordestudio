@@ -632,7 +632,7 @@ function applyWorldInventoryRemovalPlan(sess, plan) {
     return removedUnits;
 }
 
-function executeCommerceTransactions(world, sess, transactions) {
+function executeCommerceTransactions(world, sess, transactions, options = {}) {
     (0, __hordeExtractPorts__.normalizeLivingWorldState)(world, sess);
     const rules = (0, __hordeExtractPorts__.normalizeWorldGameRules)(world);
     const results = [];
@@ -659,6 +659,8 @@ function executeCommerceTransactions(world, sess, transactions) {
         if (!type || !location || !itemQuery || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100)
             return results.push({ ...base, reason: 'invalid_transaction' });
         if (location.id !== sess.playerLocation) return results.push({ ...base,reason:'market_out_of_reach' });
+        if (location.staffedCounter && !globalThis.HordeRpgSimulation?.counterStaff(world,sess,location.id).length)
+            return results.push({ ...base, reason:'vendor_away' });
         if (type === 'buy' && (sess.inventory?.length || 0) + quantity > 500)
             return results.push({ ...base,reason:'inventory_full' });
         if (!currencyDef) return results.push({ ...base, reason: 'currency_not_configured' });
@@ -682,7 +684,7 @@ function executeCommerceTransactions(world, sess, transactions) {
                     { showToast: false, cause: `Purchased ${itemName}.` });
                 if (!statResult.success && total > 0) return results.push({ ...base, item: itemName, reason: 'currency_update_failed' });
                 if (rules.modules.inventory) for (let count = 0; count < quantity; count++) sess.inventory.push(itemName);
-                (0, __hordeExtractPorts__.showToast)(`Bought ${quantity} × ${itemName} for ${total} ${rules.currencyName}`, 'success');
+                if(!options.silent) (0, __hordeExtractPorts__.showToast)(`Bought ${quantity} × ${itemName} for ${total} ${rules.currencyName}`, 'success');
                 return results.push({ ...base, item: itemName, success: true, unitPrice: statedPrice, total, openMarket: true, balance: Number(sess.playerStats[currencyDef.id]) || 0 });
             }
             const removal = (0, __hordeExtractPorts__.planWorldInventoryRemoval)(sess.inventory, itemName, quantity);
@@ -701,7 +703,7 @@ function executeCommerceTransactions(world, sess, transactions) {
                 sess.equipment = equipmentBefore;
                 return results.push({ ...base, item: itemName, reason: 'currency_update_failed' });
             }
-            (0, __hordeExtractPorts__.showToast)(`Sold ${quantity} × ${itemName} for ${total} ${rules.currencyName}`, 'success');
+            if(!options.silent) (0, __hordeExtractPorts__.showToast)(`Sold ${quantity} × ${itemName} for ${total} ${rules.currencyName}`, 'success');
             return results.push({ ...base, item: itemName, success: true, unitPrice: statedPrice, total, openMarket: true, balance: Number(sess.playerStats[currencyDef.id]) || 0 });
         }
         const candidates = Object.entries(market).filter(([key, stock]) => {
@@ -724,7 +726,7 @@ function executeCommerceTransactions(world, sess, transactions) {
             stock.quantity -= quantity;
             for (let count = 0; count < quantity; count++) sess.inventory.push(stock.item);
             results.push({ ...base, item: stock.item, success: true, unitPrice, total, balance: Number(sess.playerStats[currencyDef.id]) || 0, stock: stock.quantity });
-            (0, __hordeExtractPorts__.showToast)(`Bought ${quantity} × ${stock.item} for ${total} ${rules.currencyName}`, 'success');
+            if(!options.silent) (0, __hordeExtractPorts__.showToast)(`Bought ${quantity} × ${stock.item} for ${total} ${rules.currencyName}`, 'success');
         } else {
             const removal = (0, __hordeExtractPorts__.planWorldInventoryRemoval)(sess.inventory, stock.item, quantity);
             if (!removal.ok) return results.push({ ...base, item: stock.item, reason: removal.reason, owned: removal.owned });
@@ -747,7 +749,7 @@ function executeCommerceTransactions(world, sess, transactions) {
                 return results.push({ ...base, item: stock.item, reason: 'currency_update_failed' });
             }
             results.push({ ...base, item: stock.item, success: true, unitPrice, total, balance: Number(sess.playerStats[currencyDef.id]) || 0, stock: stock.quantity });
-            (0, __hordeExtractPorts__.showToast)(`Sold ${quantity} × ${stock.item} for ${total} ${rules.currencyName}`, 'success');
+            if(!options.silent) (0, __hordeExtractPorts__.showToast)(`Sold ${quantity} × ${stock.item} for ${total} ${rules.currencyName}`, 'success');
         }
         market[stockKey] = stock;
     });

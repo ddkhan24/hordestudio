@@ -1500,11 +1500,14 @@ function getLocalSocietySettlement(world, sess) {
     if (settlements[sess?.playerLocation]) return settlements[sess.playerLocation];
     const location = (0, __hordeExtractPorts.getLocationRef)(world, sess?.playerLocation);
     if (!location) return null;
-    if (location.parentLocationId && settlements[location.parentLocationId]) {
-        return settlements[location.parentLocationId];
+    const chain = globalThis.HordeWorldLore?.locationChain?.(world,location.id,sess);
+    for (const ancestor of chain?.slice(1) || []) {
+        if (ancestor.kind === 'location' && Object.hasOwn(settlements,ancestor.id)) return settlements[ancestor.id];
     }
+    if (!location.region && !location.regionId) return null;
     const sameRegion = (world.locations || []).find(candidate =>
-        candidate.id !== location.id && candidate.region === location.region && settlements[candidate.id]);
+        candidate.id !== location.id && (location.regionId ? candidate.regionId === location.regionId
+            : candidate.region === location.region) && settlements[candidate.id]);
     return sameRegion ? settlements[sameRegion.id] : null;
 }
 

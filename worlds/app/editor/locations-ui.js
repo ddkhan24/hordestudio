@@ -59,6 +59,8 @@ function renameWorldLocationId(world, location, requestedId) {
     globalThis.HordeWorldLore?.rewriteReferences(world, 'location', oldId, newId);
     if (world.startLocationId === oldId) world.startLocationId = newId;
     (world.locations || []).forEach(candidate => {
+        if (candidate.discoveryFrom === oldId) candidate.discoveryFrom = newId;
+        if (candidate.parkedAt === oldId) candidate.parkedAt = newId;
         if (candidate.parentLocationId === oldId) candidate.parentLocationId = newId;
         candidate.exits = (candidate.exits || []).map(exit => {
             if (exit && typeof exit === 'object' && exit.targetLocationId === oldId) {
@@ -72,6 +74,7 @@ function renameWorldLocationId(world, location, requestedId) {
         });
     });
     (world.entities || []).forEach(entity => {
+        if (entity.vendorFor === oldId) entity.vendorFor = newId;
         if (entity.startLocation === oldId) entity.startLocation = newId;
         if (entity.homeLocation === oldId) entity.homeLocation = newId;
         (entity.schedule || []).forEach(block => {
@@ -107,6 +110,12 @@ function migrateWorldSessionLocationReferences(world, oldId, newId = '', oldName
         return removedKeys.has(target);
     };
     (instance?.sessions || []).forEach(session => {
+        if(session.discoveredPassages)session.discoveredPassages=session.discoveredPassages.map(replace).filter(Boolean);
+        if(session.vehicleTrip) {
+            const t=session.vehicleTrip;
+            if(t.cabinId===oldId&&!newId)delete session.vehicleTrip;
+            else for(const field of ['fromId','toId','cabinId'])if(t[field]===oldId)t[field]=newId||'';
+        }
         if (session.playerLocation === oldId) session.playerLocation = fallbackId;
         Object.values(session.entityStates || {}).forEach(entityState => {
             if (entityState?.location === oldId) entityState.location = fallbackId;
@@ -181,6 +190,8 @@ function removeWorldLocationRecord(world, locationId) {
         .map(value => String(value).trim().toLowerCase()));
     world.locations = (world.locations || []).filter(location => location.id !== locationId);
     world.locations.forEach(location => {
+        if (location.parkedAt === locationId) delete location.parkedAt;
+        if (location.discoveryFrom === locationId) delete location.discoveryFrom;
         if (location.parentLocationId === locationId) location.parentLocationId = '';
         location.exits = (location.exits || []).filter(exit => {
             const target = String(exit?.targetLocationId || (0, ports.getExitTargetName)(exit) || '').trim().toLowerCase();
@@ -188,6 +199,7 @@ function removeWorldLocationRecord(world, locationId) {
         });
     });
     (world.entities || []).forEach(entity => {
+        if (entity.vendorFor === locationId) delete entity.vendorFor;
         if (entity.startLocation === locationId) entity.startLocation = '';
         if (entity.homeLocation === locationId) entity.homeLocation = '';
         entity.schedule = (entity.schedule || []).filter(block => block.locationId !== locationId);
@@ -251,6 +263,24 @@ function worldRegionTravelLinks(world, regionId) {
     return links;
 }
 
+// Older templates may contain unpriced free text. Preserve that on load,
+// but require an executable fare for new edits to avoid trapping the player.
+function readEditorFare(world,input) {
+    input.setCustomValidity('');
+    const value=input.value.trim();
+    if(!value)return null;
+    const match=/^(\d+)(?:\s+(.+))?$/.exec(value);
+    const token=String(match?.[2]||world.gameRules?.currencyStatId||'').toLowerCase();
+    const stats=world.hudConfig?.stats||[];
+    const choices=stats.filter(stat=>String(stat.id).toLowerCase()===token || stat.name?.toLowerCase()===token);
+    const amount=Number(match?.[1]);
+    if(!Number.isSafeInteger(amount)||amount<=0||choices.length!==1){
+        input.setCustomValidity('Use a positive whole amount and a stat name, such as 3 gold. Leave blank for free travel.');
+        input.reportValidity();
+        return false;
+    }
+    return {resourceId:choices[0].id,amount};
+}
 function upsertWorldTravelConnection(world, origin, target, details = {}) {
     if (!world || !origin || !target || origin.id === target.id) return;
     const mode = (0, ports.normalizeWorldTravelMode)(details.mode);
@@ -260,7 +290,8 @@ function upsertWorldTravelConnection(world, origin, target, details = {}) {
         text: `to ${to.name || to.id}`,
         direction: '', mode, travelTime,
         routeName: String(details.routeName || '').slice(0, 160),
-        cost: String(details.cost || '').slice(0, 120),
+        cost: details.fare?'':String(details.cost || '').slice(0, 120),
+        ...(details.fare ? {fare:{...details.fare}} : {}),
         ...(details.requiredItem !== undefined
             ? { requiredItem: String(details.requiredItem || '').trim().slice(0, 160) } : {}),
         ...(details.allowCheckUnlock !== undefined
@@ -268,11 +299,17 @@ function upsertWorldTravelConnection(world, origin, target, details = {}) {
         isOneWay: details.isOneWay === true
     });
     const existing = (origin.exits || []).find(exit => (0, ports.getLocationRef)(world, exit?.targetLocationId || (0, ports.getExitTargetName)(exit))?.id === target.id);
-    if (existing && typeof existing === 'object') Object.assign(existing, makeExit(origin, target));
+    if (existing && typeof existing === 'object') {
+        if(details.fare===null)delete existing.fare;
+        Object.assign(existing, makeExit(origin, target));
+    }
     else (origin.exits ||= []).push(makeExit(origin, target));
     if (!details.isOneWay) {
         const reverse = (target.exits || []).find(exit => (0, ports.getLocationRef)(world, exit?.targetLocationId || (0, ports.getExitTargetName)(exit))?.id === origin.id);
-        if (reverse && typeof reverse === 'object') Object.assign(reverse, makeExit(target, origin), { isOneWay: false });
+        if (reverse && typeof reverse === 'object') {
+            if(details.fare===null)delete reverse.fare;
+            Object.assign(reverse, makeExit(target, origin), { isOneWay: false });
+        }
         else (target.exits ||= []).push({ ...makeExit(target, origin), isOneWay: false });
     }
     (0, ports.ensureWorldDoorIds)(world);
@@ -467,11 +504,11 @@ function renderWorldRegionInspector() {
                 <label><span>Transport</span><input class="form-input travel-mode" list="world-transport-suggestions" value="walk" placeholder="horse, dragon, train…"><datalist id="world-transport-suggestions">${Object.entries(ports.WORLD_TRAVEL_MODES).map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</datalist></label>
                 <label><span>Minutes</span><input type="number" min="0" class="form-input travel-minutes" value="15"></label>
                 <label><span>Route / service</span><input class="form-input travel-route" placeholder="A12, Red Line, Ferry 4…"></label>
-                <label><span>Cost (optional)</span><input class="form-input travel-cost" placeholder="$3, two tokens…"></label>
+                <label><span>Fare per leg</span><input class="form-input travel-cost" placeholder="3 gold or blank for free"></label>
                 <label class="travel-one-way"><input type="checkbox"> One way only</label>
                 <button type="button" class="btn btn-primary travel-connect">Connect locations</button>
             </div>
-            <div class="world-travel-list">${travelLinks.map(({ origin, target, exit, exitIndex }) => `<article><div><strong>${(0, ports.escapeHTML)(origin.name || origin.id)} → ${(0, ports.escapeHTML)(target.name || target.id)}</strong><span>${(0, ports.escapeHTML)((0, ports.formatWorldTravelMode)(exit.mode))} · ${Number(exit.travelTime) || 0} min${exit.routeName ? ` · ${(0, ports.escapeHTML)(exit.routeName)}` : ''}${exit.cost ? ` · ${(0, ports.escapeHTML)(exit.cost)}` : ''}</span></div><button type="button" class="tool-btn" data-remove-region-travel="${(0, ports.escapeHTML)(origin.id)}:${exitIndex}">Remove</button></article>`).join('') || '<div class="world-directory-empty">No cross-region travel yet. Players cannot naturally leave this region until you connect it.</div>'}</div>
+            <div class="world-travel-list">${travelLinks.map(({ origin, target, exit, exitIndex }) => `<article><div><strong>${(0, ports.escapeHTML)(origin.name || origin.id)} → ${(0, ports.escapeHTML)(target.name || target.id)}</strong><span>${(0, ports.escapeHTML)((0, ports.formatWorldTravelMode)(exit.mode))} · ${Number(exit.travelTime) || 0} min${exit.routeName ? ` · ${(0, ports.escapeHTML)(exit.routeName)}` : ''}${exit.fare ? ' · '+(0, ports.escapeHTML)(exit.fare.amount+' '+exit.fare.resourceId) : exit.cost ? ` · ${(0, ports.escapeHTML)(exit.cost)}` : ''}</span></div><button type="button" class="tool-btn" data-remove-region-travel="${(0, ports.escapeHTML)(origin.id)}:${exitIndex}">Remove</button></article>`).join('') || '<div class="world-directory-empty">No cross-region travel yet. Players cannot naturally leave this region until you connect it.</div>'}</div>
         </section>
     </div>`;
     container.querySelector('.region-description').closest('label').after(createWorldBgmPanel(region));
@@ -504,11 +541,13 @@ function renderWorldRegionInspector() {
         const origin = (0, ports.getLocationRef)(world, container.querySelector('.travel-origin').value);
         const target = (0, ports.getLocationRef)(world, container.querySelector('.travel-target').value);
         if (!origin || !target) return (0, ports.showToast)('Choose both a departure and destination location.', 'error');
+        const fare=readEditorFare(world,container.querySelector('.travel-cost'));
+        if(fare===false)return;
         upsertWorldTravelConnection(world, origin, target, {
             mode: container.querySelector('.travel-mode').value,
             travelTime: container.querySelector('.travel-minutes').value,
             routeName: container.querySelector('.travel-route').value,
-            cost: container.querySelector('.travel-cost').value,
+            fare,
             isOneWay: container.querySelector('.travel-one-way input').checked
         });
         renderWorldRegionInspector(); (0, ports.setWorldInspectorTab)('travel');
@@ -917,7 +956,7 @@ function renderWorldLocations() {
                             const oneWay = isString ? false : (ex.isOneWay || false);
                             const mode = isString ? 'walk' : (ex.mode || 'walk');
                             const routeName = isString ? '' : (ex.routeName || '');
-                            const cost = isString ? '' : (ex.cost || '');
+                            const cost = isString ? '' : ex.fare ? ex.fare.amount+' '+ex.fare.resourceId : (ex.cost || '');
                             const doorLink = exitDoorLinks.get(exIdx);
                             const door = globalThis.HordeMapEditor?.connectionLock(doorLink) ||
                                 { lockable: false, key: '', locked: false, allowCheckUnlock: false };
@@ -939,7 +978,7 @@ function renderWorldLocations() {
                                     </div>
                                     <button class="tool-btn del-exit" data-idx="${exIdx}">✕</button>
                                 </div>
-                                <div class="world-exit-details"><input class="form-input exit-route" data-idx="${exIdx}" value="${(0, ports.escapeHTML)(routeName)}" placeholder="Route or service name (optional)"><input class="form-input exit-cost" data-idx="${exIdx}" value="${(0, ports.escapeHTML)(cost)}" placeholder="Cost (optional)"><label><input type="checkbox" class="exit-lockable" data-idx="${exIdx}" ${door.lockable ? 'checked' : ''}> Lockable</label><label>Key / item <input class="form-input exit-lock-key" data-idx="${exIdx}" maxlength="160" value="${(0, ports.escapeHTML)(door.key)}" ${door.lockable ? '' : 'disabled'}></label><label><input type="checkbox" class="exit-locked-initially" data-idx="${exIdx}" ${door.locked ? 'checked' : ''} ${door.lockable ? '' : 'disabled'}> Locked initially</label><label><input type="checkbox" class="exit-check-unlock" data-idx="${exIdx}" ${door.allowCheckUnlock ? 'checked' : ''} ${door.lockable ? '' : 'disabled'}> Can unlock with a check</label></div>
+                                <div class="world-exit-details"><input class="form-input exit-route" data-idx="${exIdx}" value="${(0, ports.escapeHTML)(routeName)}" placeholder="Route or service name (optional)"><input class="form-input exit-cost" data-idx="${exIdx}" value="${(0, ports.escapeHTML)(cost)}" aria-label="Fare per leg" placeholder="Fare, e.g. 3 gold"><label><input type="checkbox" class="exit-lockable" data-idx="${exIdx}" ${door.lockable ? 'checked' : ''}> Lockable</label><label>Key / item <input class="form-input exit-lock-key" data-idx="${exIdx}" maxlength="160" value="${(0, ports.escapeHTML)(door.key)}" ${door.lockable ? '' : 'disabled'}></label><label><input type="checkbox" class="exit-locked-initially" data-idx="${exIdx}" ${door.locked ? 'checked' : ''} ${door.lockable ? '' : 'disabled'}> Locked initially</label><label><input type="checkbox" class="exit-check-unlock" data-idx="${exIdx}" ${door.allowCheckUnlock ? 'checked' : ''} ${door.lockable ? '' : 'disabled'}> Can unlock with a check</label></div>
                                 <span class="ref-hint ${checkExitTarget(val) ? 'valid' : 'invalid'}" style="margin-top:-6px; margin-bottom:4px; display:block;">${checkExitTarget(val) ? '✓ Verified Connection' : (isExitFormat(val) ? '⚠ Broken Connection' : 'Hint: Use \"Direction to Location\"')}</span>
                             `;
                         }).join('')}
@@ -956,6 +995,7 @@ function renderWorldLocations() {
                         <div style="display:grid; grid-template-columns:2fr 1fr 1fr 1fr 1fr auto; gap:6px; align-items:end; font-size:10px; color:var(--text-3); margin-bottom:4px;">
                             <div>Item</div><div>Price</div><div>Stock</div><div>Max</div><div>Restock/turn</div><div></div>
                         </div>` : `<div class="form-hint" style="margin-bottom:6px;">Nothing sold here. Without stock, buying anything at this location fails.</div>`}
+                    <label><input type="checkbox" class="world-staffed-counter" ${loc.staffedCounter?'checked':''}> Require a vendor at this counter to trade</label>
                     ${(loc.shop || []).map((stock, shopIdx) => `
                         <div style="display:grid; grid-template-columns:2fr 1fr 1fr 1fr 1fr auto; gap:6px; margin-bottom:5px;">
                             <input type="text" class="form-input shop-item" data-shop="${shopIdx}" value="${(0, ports.escapeHTML)(stock.item || '')}" placeholder="loaf of bread">
@@ -1041,6 +1081,7 @@ function renderWorldLocations() {
             };
 
             // --- Shop ---
+            div.querySelector('.world-staffed-counter').onchange = e => { loc.staffedCounter=e.target.checked; };
             div.querySelector('.add-shop-item-btn').onclick = () => {
                 loc.shop = Array.isArray(loc.shop) ? loc.shop : [];
                 loc.shop.push({ item: '', price: 1, quantity: 1, maxQuantity: 1, regenPerTurn: 0 });
@@ -1112,7 +1153,15 @@ function renderWorldLocations() {
                 }
                 (0, ports.renderWorldStudio)();
             };
-            div.querySelector('.loc-name').onchange = (e) => { loc.name = e.target.value; (0, ports.renderWorldStudio)(); };
+            div.querySelector('.loc-name').onchange = (e) => {
+                for (const p of world.locations) for(const exit of p.exits || []) {
+                    if (exit?.targetLocationId !== loc.id) continue;
+                    const prefix = (exit.direction ? exit.direction+' ' : '')+'to ';
+                    if (exit.text === prefix+loc.name) exit.text = prefix+e.target.value;
+                }
+                loc.name = e.target.value;
+                (0, ports.renderWorldStudio)();
+            };
             div.querySelector('.loc-region').onchange = (e) => {
                 const name = e.target.value.trim();
                 let region = (world.regions || []).find(item => item.name.toLowerCase() === name.toLowerCase());
@@ -1133,6 +1182,11 @@ function renderWorldLocations() {
                 (0, ports.renderWorldArchitectMap)();
             };
             div.querySelector('.loc-map-parent').onchange = (e) => {
+                if (e.target.value && globalThis.HordeWorldLore?.within(world,null,e.target.value,loc.id)) {
+                    e.target.value=loc.parentLocationId || '';
+                    ports.showToast('A place cannot contain itself. Choose another parent.', 'info');
+                    return;
+                }
                 loc.parentLocationId = e.target.value;
                 const parent = (0, ports.getLocationRef)(world, loc.parentLocationId);
                 if (parent?.regionId) {
@@ -1377,7 +1431,11 @@ function renderWorldLocations() {
                 input.onchange = event => {
                     const index = Number(event.target.dataset.idx);
                     if (typeof loc.exits[index] === 'string') loc.exits[index] = { text: loc.exits[index] };
-                    loc.exits[index].cost = event.target.value.slice(0, 120);
+                    const fare=readEditorFare(world,event.target);
+                    if(fare===false)return;
+                    if(fare)loc.exits[index].fare=fare;
+                    else delete loc.exits[index].fare;
+                    loc.exits[index].cost='';
                     syncExitConnection(loc, loc.exits[index].text, loc.exits[index].isOneWay, loc.exits[index].travelTime, false);
                 };
             });
@@ -1710,6 +1768,7 @@ function syncExitConnection(sourceLoc, exitText, isOneWay, travelTime, isDeleted
             mode: (0, ports.normalizeWorldTravelMode)(sourceExit?.mode),
             routeName: String(sourceExit?.routeName || '').slice(0, 160),
             cost: String(sourceExit?.cost || '').slice(0, 120),
+            ...(sourceExit?.fare ? {fare:{...sourceExit.fare}} : {}),
             requiredItem: String(sourceExit?.requiredItem || '').trim().slice(0, 160),
             allowCheckUnlock: sourceExit?.allowCheckUnlock === true,
             ...(typeof sourceExit?.physicalDoor === 'boolean'
@@ -1737,6 +1796,8 @@ function syncExitConnection(sourceLoc, exitText, isOneWay, travelTime, isDeleted
                 targetLoc.exits[existingIndex].mode = reverseExitObj.mode;
                 targetLoc.exits[existingIndex].routeName = reverseExitObj.routeName;
                 targetLoc.exits[existingIndex].cost = reverseExitObj.cost;
+                if(reverseExitObj.fare)targetLoc.exits[existingIndex].fare=reverseExitObj.fare;
+                else delete targetLoc.exits[existingIndex].fare;
                 targetLoc.exits[existingIndex].requiredItem = reverseExitObj.requiredItem;
                 targetLoc.exits[existingIndex].allowCheckUnlock = reverseExitObj.allowCheckUnlock;
                 if (typeof reverseExitObj.physicalDoor === 'boolean')

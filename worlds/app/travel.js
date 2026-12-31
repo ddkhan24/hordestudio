@@ -368,8 +368,9 @@ function resolveWorldContainmentParent(world, location) {
 function isImplicitWorldContainmentEdge(world, from, to) {
     if (!from || !to || from.id === to.id) return false;
     if (world?.kernel?.sceneDraftProtocol === 'scene_draft_v3') return false;
-    const related = (0, __hordeExtractPorts.resolveWorldContainmentParent)(world, from)?.id === to.id
-        || (0, __hordeExtractPorts.resolveWorldContainmentParent)(world, to)?.id === from.id;
+    // A plan's parent groups rooms for display. It never grants entry.
+    const related = (!from.explicitAccessOnly && (0, __hordeExtractPorts.resolveWorldContainmentParent)(world, from)?.id === to.id)
+        || (!to.explicitAccessOnly && (0, __hordeExtractPorts.resolveWorldContainmentParent)(world, to)?.id === from.id);
     if (!related) return false;
     // An authored door or one-way exit owns this connection. An implicit
     // containment edge must never bypass its lock, fare or direction.
@@ -383,13 +384,7 @@ function findWorldTravelPath(world, fromLocationId, toLocationId, options = {}) 
         : (0, __hordeExtractPorts.findWorldTravelPathCore)(world, fromLocationId, toLocationId, options);
 }
 
-function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = {}) {
-    if (!world || !Array.isArray(world.locations)) return null;
-    if (options.session && world.locations.some(location => location.sessionOrigin
-        && location.sessionOrigin !== options.session.id)) {
-        world = { ...world, locations: world.locations.filter(location =>
-            !location.sessionOrigin || location.sessionOrigin === options.session.id) };
-    }
+function travelTopology(world, explicitOnly) {
     const locationById = new Map();
     const locationsByName = new Map();
     world.locations.forEach(location => {
@@ -404,7 +399,8 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
         else locationsByName.set(name, null);
     });
     const containmentNeighbors = new Map();
-    if (!options.explicitOnly) world.locations.forEach(location => {
+    if (!explicitOnly && world.kernel?.sceneDraftProtocol !== 'scene_draft_v3') world.locations.forEach(location => {
+        if (location.explicitAccessOnly) return;
         const parent = (0, __hordeExtractPorts.resolveWorldContainmentParent)(world, location);
         if (!parent || !(0, __hordeExtractPorts.isImplicitWorldContainmentEdge)(world, location, parent)) return;
         if (!containmentNeighbors.has(location.id)) containmentNeighbors.set(location.id, []);
@@ -412,6 +408,19 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
         containmentNeighbors.get(location.id).push(parent);
         containmentNeighbors.get(parent.id).push(location);
     });
+    return {locationById, locationsByName, containmentNeighbors};
+}
+
+function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = {}) {
+    if (!world || !Array.isArray(world.locations)) return null;
+    if (options.session && world.locations.some(location => location.sessionOrigin
+        && location.sessionOrigin !== options.session.id)) {
+        world = { ...world, locations: world.locations.filter(location =>
+            !location.sessionOrigin || location.sessionOrigin === options.session.id) };
+    }
+    const batch = options.scheduleBatch?.view === world && !options.explicitOnly ? options.scheduleBatch : null;
+    const {locationById, locationsByName, containmentNeighbors} = batch
+        ? (batch.topology ||= travelTopology(world, false)) : travelTopology(world, options.explicitOnly);
     // Paths are state transitions, so their endpoints must be canonical exact
     // references. Fuzzy matching belongs at the user-language boundary, not in
     // the graph walker where a typo could select a different saved location.
@@ -475,6 +484,10 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
         if (!current) continue;
         const neighbors = new Map();
         for (const exit of current.exits || []) {
+            if (options.onFoot && globalThis.HordeWorldTransport?.mode(exit)) continue;
+            if (options.session && !options.npcId && !options.ignoreRequirements
+                && locationById.get(String(exit?.targetLocationId||'').toLowerCase())?.discoveryFrom
+                && !options.session.discoveredPassages?.includes(exit.targetLocationId)) continue;
             if (!options.ignoreRequirements && !(0, __hordeExtractPorts.worldExitRequirement)(options.session, exit, current.id, options.npcId, world).ok) continue;
             if (!options.ignoreRequirements && String(exit?.cost || '').trim()) continue;
             if (!options.ignoreRequirements && exit?.fare) {
@@ -734,6 +747,7 @@ function getWorldTravelLeg(world, fromId, toId, session = null, npcId = '', opti
         && Number.isFinite(session.playerStats?.[exit.fare.resourceId])
         && session.playerStats[exit.fare.resourceId] >= exit.fare.amount;
     const exit = candidates.filter(candidate => {
+        if(options.onFoot && globalThis.HordeWorldTransport?.mode(candidate))return false;
         const target = (0, __hordeExtractPorts.resolveWorldExitTarget)(world, candidate);
         if (target?.id !== to.id || !(0, __hordeExtractPorts.worldExitRequirement)(session, candidate, from.id, npcId, world).ok) return false;
         if (String(candidate?.cost || '').trim()) return false;
@@ -839,7 +853,16 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
     }
     const travelWorld = typeof (0, __hordeExtractPorts.worldForSession) === 'function' ? (0, __hordeExtractPorts.worldForSession)(world, sess) : world;
     const selectedExit = Object.prototype.hasOwnProperty.call(options, 'exit');
-    const origin = (0, __hordeExtractPorts.getLocationRef)(travelWorld, sess.playerLocation);
+    const transport=globalThis.HordeWorldTransport;
+    const through=options.continueRide;
+    if (through) {
+        const next=transport?.continuations(__hordeExtractPorts,world,sess).find(({action})=>
+            action.stopId===through.stopId && action.source===through.source && action.locationId===targetLocation.id
+            && action.exitIndex===through.exitIndex && JSON.stringify(action.exit)===JSON.stringify(options.exit));
+        if(!next || !selectedExit || options.board!==true)
+            return {ok:false,moved:false,reason:'invalid_exit',path:[]};
+    }
+    const origin = (0, __hordeExtractPorts.getLocationRef)(travelWorld, through ? through.stopId : sess.playerLocation);
     // The selected exit normally retains its identity across session views.
     // Also accept an exact authored copy, but reject stale or fabricated exits.
     const chosenExit = selectedExit ? (origin?.exits || []).find(exit =>
@@ -864,10 +887,13 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
             reason: requirement.reason, requiredItem: requirement.requiredItem,
             allowCheckUnlock: requirement.allowCheckUnlock, path: [] };
     }
+    if(!origin)return {ok:false,moved:false,reason:'unknown_origin',path:[]};
     const path = selectedExit
-        ? (sess.playerLocation === targetLocation.id ? [sess.playerLocation] : [sess.playerLocation, targetLocation.id])
-        : (0, __hordeExtractPorts.findWorldTravelPath)(travelWorld, sess.playerLocation, targetLocation.id, { session: sess });
+        ? (origin.id === targetLocation.id ? [origin.id] : [origin.id, targetLocation.id])
+        : (0, __hordeExtractPorts.findWorldTravelPath)(travelWorld, sess.playerLocation, targetLocation.id, { session: sess, onFoot:true });
     if (!path) {
+        if(transport && (0, __hordeExtractPorts.findWorldTravelPath)(travelWorld, sess.playerLocation, targetLocation.id, {session:sess}))
+            return {ok:false,moved:false,reason:'boarding_required',path:[]};
         const guardedPath = (0, __hordeExtractPorts.findWorldTravelPath)(travelWorld, sess.playerLocation,
             targetLocation.id, { ignoreRequirements: true });
         const blockedId = guardedPath?.slice(1).find(id => (0, __hordeExtractPorts.worldLocationTravelBlock)(sess, id));
@@ -912,7 +938,8 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
     if (blockedCompanion) return { ok: false, moved: false,
         reason: 'companion_unavailable', blockedCompanion,
         blockedLocationName: targetLocation.name, path: [] };
-    const travelLegs = path.slice(1).map((toId, index) => (0, __hordeExtractPorts.getWorldTravelLeg)(travelWorld, path[index], toId, sess)).filter(Boolean);
+    const travelLegs = path.slice(1).map((toId, index) => (0, __hordeExtractPorts.getWorldTravelLeg)(travelWorld, path[index], toId, sess, '', {onFoot:!selectedExit})).filter(Boolean);
+    if (travelLegs.length!==path.length-1)return {ok:false,moved:false,reason:'invalid_exit',path:[]};
     if (selectedExit && travelLegs[0]) {
         const details = typeof chosenExit === 'object' ? chosenExit : {};
         Object.assign(travelLegs[0], {
@@ -922,6 +949,16 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
             fare: details.fare ? { resourceId: details.fare.resourceId, amount: details.fare.amount } : null
         });
     }
+    if (origin?.vehicleLine || targetLocation.vehicleLine)
+        return {ok:false,moved:false,reason:'aboard',path:[]};
+    if(travelWorld.locations.some(p=>p.discoveryFrom && p.id!==origin.id && path.includes(p.id)
+        && !sess.discoveredPassages?.includes(p.id)))
+        return {ok:false,moved:false,reason:'unknown_destination',path:[]};
+    const vehicle=transport && travelLegs.find(leg=>transport.mode(leg));
+    if(through && !vehicle)return {ok:false,moved:false,reason:'invalid_exit',path:[]};
+    // Never fast-forward over a vehicle as part of an inferred walking route.
+    if(vehicle&&(!selectedExit || options.board!==true || travelLegs.length!==1))
+        return {ok:false,moved:false,reason:'boarding_required',path:[]};
     if (travelLegs.some(leg => leg.cost)) return { ok: false, moved: false,
         reason: 'unpriced_route_cost', path: [] };
     const fareTotals = new Map();
@@ -951,6 +988,8 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
     if (transactions.some(([, , transactionId]) =>
         (sess.resourceCostLedger || []).includes(transactionId)))
         return { ok: false, moved: false, reason: 'duplicate_route_fare', path: [] };
+    const boarding=vehicle && transport.prepare(world,sess,vehicle,through);
+    if(boarding?.error)return {ok:false,moved:false,reason:boarding.error,path:[]};
     const doorState = (0, __hordeExtractPorts.applyPlayerTravelDoorStates)(travelWorld, sess, path,
         selectedExit ? { ...options, exit: chosenExit } : options);
     if (fareTotals.size) {
@@ -959,6 +998,24 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
             sess.playerStats[resourceId] -= amount;
             sess.resourceCostLedger.push(transactionId);
         }
+    }
+    for (const door of doorState.afterPassage) {
+        const state = door.state === 'open' ? true : door.state;
+        door.keys.forEach(key => { sess.unlockedExits[key] = state; });
+        doorState.changes.push({ action: state === true ? 'left_open'
+            : state === 'closed' ? 'left_unlocked' : 'relocked',
+            from_location_id: door.from_location_id, to_location_id: door.to_location_id });
+        if (state === 'locked') doorState.relocked = true;
+    }
+    if(through) {
+        sess.vehicleTrip=boarding.trip;
+        return {ok:true,moved:false,continuing:true,doorChanges:doorState.changes};
+    }
+    if(boarding) {
+        const result=transport.board(world,sess,boarding,followersMoved);
+        result.doorChanges=doorState.changes;
+        result.explicitCompanionsMoved=explicitCompanions;
+        return result;
     }
     sess.playerLocation = targetLocation.id;
     // A monotonic marker lets short-lived conditional promises distinguish
@@ -973,14 +1030,6 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
         npcState.currentActivity = 'Travelling with the player.';
         npcState.pinnedUntilTurn = Math.max(Number(npcState.pinnedUntilTurn) || 0, (sess.turnCount || 1) + 6);
     });
-    for (const door of doorState.afterPassage) {
-        const state = door.state === 'open' ? true : door.state;
-        door.keys.forEach(key => { sess.unlockedExits[key] = state; });
-        doorState.changes.push({ action: state === true ? 'left_open'
-            : state === 'closed' ? 'left_unlocked' : 'relocked',
-            from_location_id: door.from_location_id, to_location_id: door.to_location_id });
-        if (state === 'locked') doorState.relocked = true;
-    }
     if (travelMinutes > 0) {
         sess.bonusTimeMinutes = (sess.bonusTimeMinutes || 0) + travelMinutes;
         if (options.showTravelToast !== false) (0, __hordeExtractPorts.showToast)(`🕒 Travel time: +${travelMinutes}m`, 'info');

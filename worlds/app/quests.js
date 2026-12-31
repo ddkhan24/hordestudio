@@ -279,7 +279,10 @@ function evaluateQuestObjective(world, sess, objective) {
         // A visit stays recorded while the player pursues the next objective.
         if (objective.status === 'completed' && current >= objective.required) return true;
         const target = (0, __hordeExtractPorts___.getLocationRef)(world, objective.target);
-        current = target && sess.playerLocation === target.id ? objective.required : 0;
+        // Reaching a room counts as reaching its containing building.
+        // Door checks and item use still require the exact physical room.
+        current = target && (sess.playerLocation === target.id ||
+            globalThis.HordeWorldLore?.within?.(world,sess,sess.playerLocation,target.id)) ? objective.required : 0;
     } else if (objective.type === 'inventory') {
         const byId = (world.entities || []).some(item => item.type === 'item' && item.id === objective.target)
             || (sess.inventory || []).some(item => item?.id === objective.target);

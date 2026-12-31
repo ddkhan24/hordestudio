@@ -712,7 +712,7 @@ function validateWorldTurnReceipt(world, sess, rawReceipt, context = {}) {
     const committedDestination = String(context.committedPlayerDestinationId || '');
     const authorizedRoute = context.playerMovementAuthorized && context.authorizedPlayerDestinationId
         ? (0, __hordeExtractPorts__.findWorldTravelPath)(typeof (0, __hordeExtractPorts__.worldForSession) === 'function' ? (0, __hordeExtractPorts__.worldForSession)(world, sess) : world,
-            playerStart, context.authorizedPlayerDestinationId, { session: sess }) || [] : [];
+            playerStart, context.authorizedPlayerDestinationId, { session: sess, onFoot:true }) || [] : [];
     const authorizedWaypoints = new Set(Array.isArray(context.authorizedPlayerWaypointIds)
         ? context.authorizedPlayerWaypointIds : []);
     // A precommitted player route may still be described as individual legs
@@ -846,6 +846,11 @@ function validateWorldTurnReceipt(world, sess, rawReceipt, context = {}) {
                 }
                 return;
             }
+            if (toLoc.vehicleLine || fromLoc?.vehicleLine || sess.vehicleTrip &&
+                (actorId==='player'||sess.entityStates?.[actorId]?.location===sess.vehicleTrip.cabinId)) {
+                reject(index,event,'vehicle_interior','Board or get out at a mapped stop.');
+                return;
+            }
             if (actorId === 'player') {
                 const alreadyCommitted = !!committedDestination && toLoc.id === committedDestination;
                 const playerIntentMatch = !!context.playerMovementAuthorized
@@ -863,7 +868,7 @@ function validateWorldTurnReceipt(world, sess, rawReceipt, context = {}) {
                     reject(index, event, 'player_origin_mismatch', `${routeOrigin} ≠ ${fromLoc.id}`);
                     return;
                 }
-                if (!proposedDestination.introduced && routeOrigin !== toLoc.id && !(0, __hordeExtractPorts__.findWorldTravelPath)(typeof (0, __hordeExtractPorts__.worldForSession) === 'function' ? (0, __hordeExtractPorts__.worldForSession)(world, sess) : world, routeOrigin, toLoc.id, { session: sess })
+                if (!proposedDestination.introduced && routeOrigin !== toLoc.id && !(0, __hordeExtractPorts__.findWorldTravelPath)(typeof (0, __hordeExtractPorts__.worldForSession) === 'function' ? (0, __hordeExtractPorts__.worldForSession)(world, sess) : world, routeOrigin, toLoc.id, { session: sess, onFoot:true })
                     && movement.movement_mode !== 'teleport') {
                     reject(index, event, 'unreachable_player_destination', `${routeOrigin} → ${toLoc.id}`);
                     return;
