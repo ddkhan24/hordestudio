@@ -426,7 +426,16 @@ function bindCompanionSocialImageOpeners(companion, root) {
     });
 }
 
+function clearPlayback(content) {
+    if (!content) return;
+    content.disposeClips?.();
+    content.disposeClips = null;
+    content.clipSignature = '';
+    if (content.classList.contains('clips-mode')) content.replaceChildren();
+    content.classList.remove('clips-mode');
+}
 function closeCompanionSocialDrawer(){
+    clearPlayback(document.getElementById('companion-social-content'));
     const companion=(0, __hordeExtractPorts____________________.getCompanion)((0, __hordeExtractPorts____________________.state).activeCompanionId);
     if(companion)(0, __hordeExtractPorts____________________.companionSocialPanelVisibility).set((0, __hordeExtractPorts____________________.companionSocialPanelKey)(companion),false);
     const panel=document.getElementById('companion-social-panel');panel?.classList.add('hidden');
@@ -444,7 +453,7 @@ function syncCompanionSocialDrawer(panel,open){
     panel.classList.toggle('hidden',!open);backdrop.classList.toggle('hidden',!open);
     const launch=document.getElementById('companion-social-btn');launch?.setAttribute('aria-expanded',String(open));launch?.setAttribute('aria-controls',panel.id);
     if(open&&wasHidden)document.getElementById('companion-social-close-btn')?.focus({preventScroll:true});
-    if(!open)panel.querySelectorAll('video').forEach(video=>video.pause());
+    if(!open)clearPlayback(panel.querySelector('#companion-social-content'));
 }
 
 function renderCompanionSocialPanel(companion) {
@@ -458,7 +467,23 @@ function renderCompanionSocialPanel(companion) {
     (0, __hordeExtractPorts____________________.syncCompanionSocialDrawer)(panel,open);
     button.classList.remove('hidden');
     button.classList.toggle('active', open);
-    if(companion.lifeProfile?.world?.frame.mode==='private_social'&&!VHWorldEngine.connected(companion)) {
+    if (content.dataset.life !== panelKey) {
+        clearPlayback(content);
+        content.replaceChildren();
+        content.dataset.life = panelKey;
+        content._vhFeedSignature = null;
+        content.scrollTop = 0;
+    }
+    if(companion.lifeProfile?.world?.frame?.mode==='private_social'&&!VHWorldEngine.connected(companion)) {
+        clearPlayback(content);
+        document.getElementById('cc-social-title').textContent = companion.name || 'Social profile';
+        button.textContent = 'Social Media';
+        content._vhFeedSignature = null;
+        button.title = 'Private profile';
+        button.setAttribute('aria-label', 'Open private social profile');
+        document.querySelector('.companion-social-head-copy .vh-eyebrow').textContent = 'Private profile';
+        document.querySelector('.companion-social-tabs').hidden = true;
+        document.getElementById('cc-social-enabled-toggle').hidden = true;
         content.textContent='This profile is private. Send a connection request from the chat and wait for acceptance.';
         return;
     }
@@ -467,6 +492,7 @@ function renderCompanionSocialPanel(companion) {
     if(content.dataset.socialTab!==(0, __hordeExtractPorts____________________.companionSocialTab)){content.dataset.socialTab=(0, __hordeExtractPorts____________________.companionSocialTab);content.scrollTop=0;}
     document.querySelector('.companion-social-tabs').hidden=false;document.getElementById('cc-social-enabled-toggle').hidden=false;
 
+    button.setAttribute('aria-label', 'Open social media');
     button.innerHTML = `<span aria-hidden="true">▦</span> Social Media <span class="companion-social-state ${companion.socialFeedEnabled ? 'on' : 'off'}">${companion.socialFeedEnabled ? 'On' : 'Off'}</span>`;
     button.title = companion.socialFeedEnabled
         ? 'Social feed and gallery' : 'Set up social feed and gallery';
@@ -486,27 +512,46 @@ function renderCompanionSocialPanel(companion) {
         const active = tab.dataset.companionSocialTab === (0, __hordeExtractPorts____________________.companionSocialTab);
         tab.classList.toggle('active', active);
         tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
         tab.textContent = tabLabels[tab.dataset.companionSocialTab];
     });
     // The drawer is outside the chat layout and rebuilt when opened. Avoid
     // reconstructing a potentially large feed on every transcript poll while
     // it is hidden; this used to make long chats stutter during replies.
     if (!open) return;
+    if ((0, __hordeExtractPorts____________________.companionSocialTab) !== 'clips') clearPlayback(content);
     if(serviceSocial){const master=document.getElementById('cc-social-enabled-toggle');master.textContent='Posting settings';master.removeAttribute('aria-pressed');master.classList.remove('active');master.title='Life activity and social posting controls';if((0, __hordeExtractPorts____________________.companionSocialTab)!=='clips'){content.classList.remove('clips-mode');vh2RenderSocial(companion,content,button);return;}}
     content.classList.toggle('clips-mode', (0, __hordeExtractPorts____________________.companionSocialTab) === 'clips');
     if ((0, __hordeExtractPorts____________________.companionSocialTab) === 'clips') {
         const timeline=(0, __hordeExtractPorts____________________.getActiveCompanionTimeline)(companion.id);
         const missingStarters=timeline?.vh2&&(companion.startingVideoClips||[]).some(clip=>!(timeline.vh2.clips||[]).some(j=>j.id===clip.id));
         if(missingStarters&&!vh2StarterClipSyncLocks.has(timeline.vh2.worldId)&&!timeline.vh2.starterClipError){
-            void vh2SyncStarterClips(companion,timeline).then(()=>{if((0, __hordeExtractPorts____________________.companionSocialTab)==='clips')(0, __hordeExtractPorts____________________.renderCompanionSocialPanel)(companion);}).catch(error=>{timeline.vh2.starterClipError=error.message;(0, __hordeExtractPorts____________________.renderCompanionSocialPanel)(companion);});
+            const refresh = () => {
+                if (content.dataset.life === panelKey && (0, __hordeExtractPorts____________________.companionSocialTab) === 'clips'
+                    && (0, __hordeExtractPorts____________________.getActiveCompanionTimeline)(companion.id) === timeline
+                    && (0, __hordeExtractPorts____________________.state).activeCompanionId === companion.id)
+                    (0, __hordeExtractPorts____________________.renderCompanionSocialPanel)(companion);
+            };
+            void vh2SyncStarterClips(companion,timeline).then(refresh, error => {
+                timeline.vh2.starterClipError = error.message;
+                refresh();
+            });
         }
         const jobs = (companion.videoJobs || []).filter(job=>!job.deletedAt).slice().reverse();
         const readyJobs = jobs.filter(job => job.status === 'ready' && (job.assetId || job.bundledSrc || job.outputUrl));
         const queueJobs = jobs.filter(job => !readyJobs.includes(job));
+        const signature = JSON.stringify([panelKey, companion.name,companion.allowVideoClips,
+            missingStarters, timeline?.vh2?.starterClipError,
+            (0, __hordeExtractPorts____________________.companionClipRequestFeedback).get(companion.id),
+            jobs.map(j => [j.id,j.status,j.caption,j.assetId,j.bundledSrc,j.outputUrl,j.error,j.progress,j.likeCount])]);
+        if (signature === content.clipSignature && content.querySelector('.companion-clips-shell')) return;
+        content.disposeClips?.();
+        content.disposeClips = null;
+        content.clipSignature = signature;
         const avatarStyle = companion.profilePhoto ? `background-image:url(&quot;${(0, __hordeExtractPorts____________________.escapeHTML)(companion.profilePhoto)}&quot;)` : '';
         content.innerHTML = `<div class="companion-clips-shell">
             <div class="companion-clips-toolbar">
-                <strong>Clips</strong>
+                <strong>Clips</strong><span data-clip-position aria-live="polite"></span>
                 <button type="button" data-request-companion-clip ${companion.allowVideoClips ? '' : 'disabled'} aria-label="${readyJobs.length ? 'Create another clip' : 'Create a clip'}">＋ ${readyJobs.length ? 'Create another clip' : 'Create clip'}</button>
             </div>
             ${missingStarters?`<p class="vh-clip-request-receipt" role="status">${(0, __hordeExtractPorts____________________.escapeHTML)(timeline.vh2.starterClipError||'Adding starter clips to this life…')}${timeline.vh2.starterClipError?'<button type="button" class="tool-btn" data-retry-starters>Retry import</button>':''}</p>`:''}
@@ -525,10 +570,10 @@ function renderCompanionSocialPanel(companion) {
                 </div>
                     <div class="companion-clip-creator">
                         <span class="companion-clip-avatar" style="${avatarStyle}">${companion.profilePhoto ? '' : (0, __hordeExtractPorts____________________.escapeHTML)((0, __hordeExtractPorts____________________.companionInitials)(companion.name))}</span>
-                        <div><strong>@${(0, __hordeExtractPorts____________________.escapeHTML)((companion.name || 'virtualhuman').replace(/[^a-z0-9]+/gi, '').toLowerCase())}</strong><p>${(0, __hordeExtractPorts____________________.escapeHTML)(job.caption || 'A new moment.')}</p><small>♫ original sound · ${(0, __hordeExtractPorts____________________.escapeHTML)(companion.name || 'Virtual Human')}</small></div>
+                        <div><strong>@${(0, __hordeExtractPorts____________________.escapeHTML)((companion.name || 'virtualhuman').replace(/[^a-z0-9]+/gi, '').toLowerCase())}</strong><p>${(0, __hordeExtractPorts____________________.escapeHTML)(job.caption || 'A new moment.')}</p></div>
                     </div>
                     <div class="companion-clip-actions">
-                        <button type="button" data-clip-like class="${job.likedByPlayer ? 'liked' : ''}" aria-label="${job.likedByPlayer ? 'Unlike' : 'Like'} clip"><b>${job.likedByPlayer ? '♥' : '♡'}</b><span>${(0, __hordeExtractPorts____________________.escapeHTML)((0, __hordeExtractPorts____________________.companionClipCountLabel)(job.likeCount + (job.likedByPlayer ? 1 : 0)))}</span></button>
+                        <button type="button" data-clip-like aria-pressed="${!!job.likedByPlayer}" class="${job.likedByPlayer ? 'liked' : ''}" aria-label="${job.likedByPlayer ? 'Unlike' : 'Like'} clip"><b>${job.likedByPlayer ? '♥' : '♡'}</b><span>${(0, __hordeExtractPorts____________________.escapeHTML)((0, __hordeExtractPorts____________________.companionClipCountLabel)((Number(job.likeCount) || 0) + (job.likedByPlayer ? 1 : 0)))}</span></button>
                         <button type="button" data-clip-sound aria-label="Unmute clip">🔇</button>
                         <button type="button" data-edit-clip-caption="${(0, __hordeExtractPorts____________________.escapeHTML)(job.id)}" aria-label="Edit clip caption">Edit caption</button><button type="button" data-delete-clip="${(0, __hordeExtractPorts____________________.escapeHTML)(job.id)}" aria-label="Delete clip"><b>×</b><span>Delete</span></button>
                     </div>
@@ -543,14 +588,7 @@ function renderCompanionSocialPanel(companion) {
         content.querySelectorAll('[data-generate-clip]').forEach(button => {
             button.onclick = () => (0, __hordeExtractPorts____________________.runCompanionVideoJob)(companion, companion.videoJobs.find(job => job.id === button.dataset.generateClip));
         });
-        Promise.all(readyJobs.map(async job => {
-            const card = content.querySelector(`[data-clip-job="${CSS.escape(job.id)}"]`);
-            const slot = card?.querySelector('[data-clip-video-slot]');
-            if (!slot) return;
-            const src = await (0, __hordeExtractPorts____________________.companionVideoJobSource)(job);
-            if (src && slot.isConnected) slot.innerHTML = `<video playsinline muted preload="auto" src="${(0, __hordeExtractPorts____________________.escapeHTML)(src)}"${job.poster ? ` poster="${(0, __hordeExtractPorts____________________.escapeHTML)(job.poster)}"` : ''}></video>`;
-            else if (slot.isConnected) slot.innerHTML = '<div class="companion-media-error"><strong>Clip unavailable</strong><span>No playable media source was found.</span></div>';
-        })).then(() => { if (content.isConnected) (0, __hordeExtractPorts____________________.bindCompanionClipViewer)(companion, content, readyJobs); });
+        (0, __hordeExtractPorts____________________.bindCompanionClipViewer)(companion, content, readyJobs);
         return;
     }
     const posts = companion.socialPosts.slice().sort((left, right) => right.createdAt - left.createdAt);
@@ -672,6 +710,23 @@ function setupCompanionSocialPanel() {
     };
     document.getElementById('companion-social-close-btn').onclick = (0, __hordeExtractPorts____________________.closeCompanionSocialDrawer);
     panel.addEventListener('keydown',event=>{
+        if (event.target.matches('[data-companion-social-tab]')) {
+            const tabs = [...panel.querySelectorAll('[data-companion-social-tab]')];
+            const i = tabs.indexOf(event.target);
+            const next = { ArrowRight:(i+1)%tabs.length, ArrowLeft:(i+tabs.length-1)%tabs.length,
+                Home:0, End:tabs.length-1 }[event.key];
+            if (Number.isInteger(next)) {
+                event.preventDefault();
+                tabs[next].click();
+                tabs[next].focus();
+            }
+        }
+        if (event.key === 'Tab' && matchMedia('(max-width:760px)').matches) {
+            const fields = [...panel.querySelectorAll('button:not(:disabled),input,select,textarea,summary,[tabindex="0"]')]
+                .filter(el => el.tabIndex >= 0 && !el.closest('[inert]') && el.getClientRects().length);
+            if (event.shiftKey && event.target === fields[0]) { event.preventDefault(); fields.at(-1)?.focus(); }
+            if (!event.shiftKey && event.target === fields.at(-1)) { event.preventDefault(); fields[0]?.focus(); }
+        }
         if(event.key==='Escape'&&!document.querySelector('dialog[open]')){event.preventDefault();event.stopPropagation();(0, __hordeExtractPorts____________________.closeCompanionSocialDrawer)();}
     });
     document.getElementById('cc-social-enabled-toggle').onclick = async event => {

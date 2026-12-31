@@ -463,6 +463,34 @@ async function saveCompanionVh2PhotoSettings() {
     }
 }
 
+// A refresh can finish after the player switched lives. Resolve media against
+// the requested life, even if another life uses the same starter clip ID.
+function vh2ProjectClips(companion, timeline, clips) {
+    const local = new Map();
+    const life = timeline.vh2.worldId;
+    for (const session of state.companionTimelines?.[companion.id]?.sessions || []) {
+        if (session.vh2?.worldId !== life) continue;
+        for (const job of session.runtime?.videoJobs || []) {
+            if (job.status === 'ready' && (job.assetId || job.outputUrl || job.bundledSrc) && !job.deletedAt)
+                local.set(job.id, job);
+        }
+    }
+    const current = getActiveCompanionTimeline(companion.id) === timeline
+        ? companion.videoJobs : timeline.runtime?.videoJobs;
+    for (const job of current || []) {
+        if (!local.has(job.id) || job.deletedAt || job.status === 'ready') local.set(job.id, job);
+    }
+    for (const job of clips) {
+        const prior = local.get(job.id) || companion.startingVideoClips?.find(seed => seed.id === job.id);
+        const stored = !job.deletedAt && ['draft', 'ready'].includes(job.status) && prior?.status === 'ready'
+            && (prior.assetId || prior.bundledSrc || prior.outputUrl);
+        local.set(job.id, normalizeCompanionVideoJob({ ...prior, ...job,
+            ...(stored ? { status: 'ready', assetId: prior.assetId, outputUrl: prior.outputUrl,
+                bundledSrc: prior.bundledSrc } : {}) }));
+    }
+    return [...local.values()];
+}
+
 async function vh2PollOwned(companion,timeline,options={}){
     let changed=false;
     try{
@@ -514,7 +542,7 @@ async function vh2PollOwned(companion,timeline,options={}){
         link.contactRelationship={role:c.connectionType||'stranger',context:c.relationshipContext||'',knownBeforeDays:c.knownBeforeDays||0};
         if(link.revision===projection.revision&&link.error===providerError&&link.requiresMigration===!!projection.requiresMigration&&link.workerSignature===workerSignature&&projectionMessagesCurrent)return;
         link.workerSignature=workerSignature;link.providerJobs=workerStatus.jobs;link.imageProvider=imageProvider;link.flightProvider=flightProvider;link.textProvider=textProvider;link.serviceStatus=serviceStatus;link.dialogueError=serviceStatus.dialogueError||'';link.imageStudioFingerprint??=vh2ImageStudioFingerprint(companion);
-        if(s.clips){const local=new Map();for(const t of state.companionTimelines?.[companion.id]?.sessions||[])for(const j of t.runtime?.videoJobs||[])if(j.status==='ready'&&(j.assetId||j.outputUrl||j.bundledSrc)&&!j.deletedAt)local.set(j.id,j);for(const j of companion.videoJobs||[])if(!local.has(j.id)||j.deletedAt||j.status==='ready')local.set(j.id,j);for(const j of s.clips){const prior=local.get(j.id)||companion.startingVideoClips?.find(seed=>seed.id===j.id);local.set(j.id,normalizeCompanionVideoJob({...prior,...j,...(!j.deletedAt&&['draft','ready'].includes(j.status)&&prior?.status==='ready'?{status:'ready',assetId:prior.assetId,outputUrl:prior.outputUrl,bundledSrc:prior.bundledSrc}:{})}));}companion.videoJobs=[...local.values()];}
+        const clips = s.clips && vh2ProjectClips(companion, timeline, s.clips);
         changed=true;link.requiresMigration=!!projection.requiresMigration;link.psychology=s.truth.companion.vh2Psychology?.policy;link.conversationAppraisal=c.vh2Psychology?.conversationPolicy;link.relationshipLearning=c.vh2Psychology?.relationshipPolicy;link.checkIns=c.vh2Psychology?.checkIns||[];link.photos=s.photos||[];link.socialPosts=s.social?.posts||[];link.socialSettings={enabled:c.socialFeedEnabled,frequency:c.socialPostFrequency,audience:c.socialAudience};link.clipSettings={enabled:c.allowVideoClips};link.error=providerError;link.revision=projection.revision;link.running=s.running;link.autoReplies=!!s.integration?.autoReplies;
         link.institutions=c.vh2Institutions;link.schedule=c.lifeProfile.weeklySchedule;link.exploration=c.vh2Exploration;link.signals=c.vh2Signals;link.bible=c.vh2Assets;link.entityId=c.id;
         link.referencePlan=c.vh2ReferencePlan||[];link.executableSetup={institutions:safeJsonClone(c.vh2Institutions?.rules||[]),routes:(c.lifeProfile.travelLegs||[]).filter(r=>!r.geometry).slice(0,100).map(r=>({from:r.from,to:r.to,mode:r.mode,minutes:r.minutes,cost:r.cost||0})),finance:{...c.vh2Finance?.policy,currency:c.vh2Gifts?.currency||'USD'},exploration:c.vh2Exploration?.policy,sleepPolicy:c.lifeProfile.sleepPolicy,breakPolicy:c.lifeProfile.breakPolicy,peopleLives:Object.values(c.vh2People?.actors||{}).map(a=>({personId:a.id,policy:a.policy,commitments:(c.lifeProfile.world.people||[]).filter(p=>p.personId===a.id).map((p,i)=>({...VHWorldEngine.calendarFields(p),id:p.id||('commitment_'+a.id+'_'+i),placeId:p.placeId,days:p.days,start:p.start,end:p.end,activity:p.activity||'Commitment',flexibility:p.flexibility||'hard'}))})),rooms:(c.vh2Visual?.zones||[]).map(z=>({id:z.id,placeId:z.placeId,label:z.label,description:z.description})),referencePlan:c.vh2ReferencePlan||[]};Object.assign(link.executableSetup,{...(c.personalPreferences?{personalPreferences:Object.fromEntries(['interests','aversions','boundaries','affectionStyle','contextNotes','openness','privacyPreference','initiative','restraint'].map(k=>[k,c.personalPreferences[k]]))}:{}),possessions:(c.lifeProfile.world.items||[]).filter(i=>i.owned!==false&&['object','food','top','bottom','dress','outerwear','underwear','shoes','accessory'].includes(i.category)).map(i=>({...Object.fromEntries(['id','name','category','tags'].filter(k=>i[k]!==undefined).map(k=>[k,safeJsonClone(i[k])])),description:i.referenceDescription||i.description||i.name})),expression:typeof vhExpressionFields==='function'?vhExpressionFields(c):{},autonomy:{enabled:!!c.vh2Geography?.enabled,spontaneousExpression:!!c.vh2Agency?.policy?.enabled,socialPosting:c.socialFeedEnabled===true,liveWeather:c.lifeWeatherEnabled===true},socialPolicy:{...c.vh2SocialSetup,encountersEnabled:!!c.vh2People?.network?.enabled,groupPlansEnabled:!!c.vh2People?.network?.policy?.groupPlansEnabled,introductionsEnabled:!!c.vh2Population?.enabled,dispositions:safeJsonClone(c.vh2People?.network?.dispositions||{})},geography:{enabled:!!c.vh2Geography?.enabled,maxTravelMinutes:c.vh2Geography?.maxTravelMinutes||60,places:Object.entries(c.vh2Geography?.places||{}).filter(([placeId])=>c.lifeProfile.places.some(p=>p.id===placeId)).map(([placeId,p])=>({placeId,...safeJsonClone(p)}))},population:{enabled:!!c.vh2Population?.enabled,openness:c.vh2Population?.openness??50,residents:(c.vh2Population?.residents||[]).map(r=>Object.fromEntries(['id','name','sharedDescription','placeId','days','start','end','openness','homePlaceId','initialPlaceId','age','personality'].filter(k=>r[k]!==undefined).map(k=>[k,safeJsonClone(r[k])]))),...(c.vh2Population?.fictional?{fictional:safeJsonClone(c.vh2Population.fictional)}:{})},socialPlanPolicy:safeJsonClone(c.vh2Plans?.policy||{}),socialPrivateVisitPermissions:safeJsonClone(c.vh2Plans?.privateVisitPermissions||[]),storyPolicy:safeJsonClone(c.vh2Story?.policy||{intensity:0,social:50,novelty:50,complications:20,recoveryHours:18}),healthPolicy:safeJsonClone(c.vh2Health?.policy||{}),psychologyPolicy:safeJsonClone(c.vh2Psychology?.policy||{}),relationshipPolicy:safeJsonClone(c.vh2Psychology?.relationshipPolicy||{})});link.story=c.vh2Story;link.health=c.vh2Health;link.socialPlanPolicy=c.vh2Plans?.policy;link.setupVersion=c.vh2SetupVersion||0;link.setupProfile=c.lifeProfile;link.routeLegs=c.lifeProfile.travelLegs||[];link.currentOutfit=c.lifeRuntime.world.outfit;link.journey=c.lifeRuntime.world.journey;link.commerce=c.vh2Commerce;link.legacyPresets=c.lifeProfile.wardrobe;link.visual=c.vh2Visual;link.geography=c.vh2Geography;link.legacyHistory=s.legacyHistory?{digest:s.legacyHistory.digest,sessionId:s.legacyHistory.sessionId,sourceName:s.legacyHistory.sourceName,count:s.legacyHistory.messages.length}:null;link.canonicalPersonaId=s.communication.personaId;link.personalPreferences=c.personalPreferences||{};link.playerProfile=s.communication.playerProfile||null;link.episodes=c.vh2Episodes;link.transportServices=c.vh2Transport?.services||[];link.finance=c.vh2Finance;link.closet=c.vh2Closet;link.travel=c.vh2Travel;link.travelPlaces=c.lifeProfile.places;
@@ -522,7 +550,7 @@ async function vh2PollOwned(companion,timeline,options={}){
         timeline.runtime=captureCompanionRuntime(c);
         // Clip jobs belong to the service state, outside truth.companion.
         // Do not let the legacy runtime restore erase the just-loaded queue.
-        if(s.clips)timeline.runtime.videoJobs=companion.videoJobs;
+        if(clips)timeline.runtime.videoJobs=clips;
         vh2ReconcileProjectionMessages(companion,timeline,latest,hiddenClipIds);
         link.messageMergeVersion=2;link.projectionMessageSignature=projectionMessageSignature;
         if(getActiveCompanionTimeline(companion.id)===timeline){
@@ -906,11 +934,34 @@ async function vh2SyncStarterClips(companion,timeline=getActiveCompanionTimeline
    if(!existing)await vhUiCommand(timeline,'import_starter_clip',{clipId:clip.id,caption:clip.caption||'',ageDays:Number(clip.seedAgeDays)||0});
    const stored=normalizeCompanionVideoJob({...clip,...(timeline.vh2.clips||[]).find(j=>j.id===clip.id),assetId:clip.assetId,outputUrl:clip.outputUrl,bundledSrc:clip.bundledSrc,status:'ready'});
    for(const t of state.companionTimelines?.[companion.id]?.sessions||[]){if(t.vh2?.worldId!==world)continue;const jobs=t.runtime.videoJobs||=[];const old=jobs.find(j=>j.id===clip.id);if(old)Object.assign(old,stored);else jobs.push(safeJsonClone(stored));}
-   companion.videoJobs=timeline.runtime.videoJobs;
+   if(getActiveCompanionTimeline(companion.id)===timeline)companion.videoJobs=timeline.runtime.videoJobs;
   }
   await saveVirtualHumansState();
  })();vh2StarterClipSyncLocks.set(world,task);
  try{return await task;}finally{vh2StarterClipSyncLocks.delete(world);}
+}
+
+function vh2PhotoFallback(image){
+    if(!image)return;
+    image.addEventListener('error',()=>{
+        if(!image.isConnected)return;
+        const retry=document.createElement('button');
+        retry.type='button';
+        retry.className='vh-image-retry';
+        retry.textContent='Photo unavailable · Try again';
+        retry.onclick=()=>{
+            retry.remove();
+            image.hidden=false;
+            image.src=image.src;
+        };
+        image.hidden=true;
+        const owner=image.closest('button')||image;
+        owner.after(retry);
+        if(owner!==image){
+            owner.hidden=true;
+            retry.addEventListener('click',()=>{owner.hidden=false;});
+        }
+    });
 }
 
 function vh2RenderSavedGallery(companion,timeline,content){
@@ -933,10 +984,19 @@ function vh2RenderSavedGallery(companion,timeline,content){
   moments.append(card);
  }
  const images=content.querySelector('[data-gallery-ready]');
- for(const {photo,shared} of [...ready.map(photo=>({photo,shared:posts.some(post=>post.photoId===photo.id&&post.status==='published')})),...published.map(photo=>({photo,shared:true}))]){const figure=document.createElement('figure');figure.innerHTML=`<img loading="lazy" src="${escapeHTML(vh2PhotoAssetUrl(link.worldId,photo.assetId,timeline))}" alt="${escapeHTML(photo.caption||photo.scene||'Saved photo')}"><figcaption>${escapeHTML(shared?'Shared on the social feed':'Private gallery · not posted or sent')}</figcaption>`;images.append(figure);}
+ for(const {photo,shared} of [...ready.map(photo=>({photo,shared:posts.some(post=>post.photoId===photo.id&&post.status==='published')})),...published.map(photo=>({photo,shared:true}))]){const figure=document.createElement('figure');figure.innerHTML=`<img loading="lazy" src="${escapeHTML(vh2PhotoAssetUrl(link.worldId,photo.assetId,timeline))}" alt="${escapeHTML(photo.caption||photo.scene||'Saved photo')}"><figcaption>${escapeHTML(shared?'Shared on the social feed':'Private gallery · not posted or sent')}</figcaption>`;const view=document.createElement('button');
+    view.type='button';
+    view.className='vh-gallery-open';
+    view.setAttribute('aria-label','Open full photo');
+    view.onclick=()=>vh2OpenFeedPhoto(link,photo,timeline);
+    view.append(figure.querySelector('img'));
+    figure.prepend(view);
+    images.append(figure);
+    vh2PhotoFallback(view.querySelector('img'));
+ }
  if(!saved.length&&!ready.length&&!published.length)moments.innerHTML='<p class="vh-social-empty">No saved moments yet. Ideas will appear here as life unfolds.</p>';
- const earlier=document.createElement('button');earlier.type='button';earlier.className='tool-btn';earlier.textContent='Load earlier moments';earlier.disabled=link.photoBefore===null;
- earlier.onclick=async()=>{earlier.disabled=true;try{const result=await vh2Request(timeline,'/vh2/library?worldId='+encodeURIComponent(link.worldId)+vh2ConversationQuery(timeline)+'&kind=photo&before='+(link.photoBefore||0));link.libraryPhotos=[...new Map([...(link.libraryPhotos||[]),...result.items].map(p=>[p.id,p])).values()];link.photoBefore=result.before;await saveVirtualHumansState();renderCompanionSocialPanel(companion);}catch(error){showToast(error.message,'error');earlier.disabled=false;}};content.querySelector('section').append(earlier);
+ const earlier=document.createElement('button');earlier.type='button';earlier.className='tool-btn';earlier.textContent='Load earlier moments';earlier.hidden=earlier.disabled=link.photoBefore===null;
+ earlier.onclick=async()=>{earlier.disabled=true;try{const result=await vh2Request(timeline,'/vh2/library?worldId='+encodeURIComponent(link.worldId)+vh2ConversationQuery(timeline)+'&kind=photo&before='+(link.photoBefore||0));link.libraryPhotos=[...new Map([...(link.libraryPhotos||[]),...result.items].map(p=>[p.id,p])).values()];link.photoBefore=result.before;await saveVirtualHumansState();if(state.activeCompanionId===companion.id&&getActiveCompanionTimeline(companion.id)===timeline)renderCompanionSocialPanel(companion);}catch(error){showToast(error.message,'error');earlier.disabled=false;}};content.querySelector('section').append(earlier);
 }
 
 function vh2SleepExplanation(companion,link){
@@ -968,7 +1028,7 @@ function vh2RenderSocial(companion,content,button,author=false){
     const signature=JSON.stringify([timeline.id,author,companionSocialTab,companion.name,companion.profilePhoto,posts,photos,link.agencyPaused,link.socialSettings,link.postBefore,link.photoBefore,companion.startingSocialPosts?.length]);
     if(content._vhFeedSignature===signature&&content.querySelector('.vh-feed-profile, [data-social-post]'))return;
     if(content.contains(document.activeElement)&&document.activeElement.matches('.vh-feed-comments input')){
-        document.activeElement.addEventListener('blur',()=>setTimeout(()=>{if(content.isConnected)renderCompanionSocialPanel(companion);},0),{once:true});
+        document.activeElement.addEventListener('blur',()=>setTimeout(()=>{if(content.isConnected&&state.activeCompanionId===companion.id&&getActiveCompanionTimeline(companion.id)===timeline)renderCompanionSocialPanel(companion);},0),{once:true});
         return;
     }
     content._vhFeedSignature=signature;
@@ -991,7 +1051,7 @@ function vh2RenderSocial(companion,content,button,author=false){
         if(draft.generationError){const retry=document.createElement('button');retry.type='button';retry.className='tool-btn';retry.textContent='Regenerate post';retry.title='New generation attempt using your provider credits';retry.onclick=async()=>{retry.disabled=true;retry.textContent='Queuing regeneration…';try{await vhUiCommand(timeline,'regenerate_social_draft',{postId:draft.id});renderCompanionSocialPanel(companion);}catch(error){retry.disabled=false;retry.textContent='Regenerate post';showToast(error.message,'error');}};draftHost.append(retry);const dismiss=document.createElement('button');dismiss.type='button';dismiss.className='tool-btn';dismiss.textContent='Dismiss draft without retrying generation';dismiss.onclick=async()=>{dismiss.disabled=true;try{await vhUiCommand(timeline,'dismiss_social_draft',{postId:draft.id});renderCompanionSocialPanel(companion);}catch(error){showToast(error.message,'error');}finally{dismiss.disabled=false;}};draftHost.append(dismiss);}
     }
     for(const [kind,label] of (author?[['photo','Load earlier gallery photos'],['post','Load earlier posts']]:[['post','Load earlier posts']])){
-        const load=document.createElement('button');load.type='button';load.className='tool-btn vh-feed-load';load.textContent=label;load.disabled=link[kind+'Before']===null;load.onclick=async()=>{load.disabled=true;try{const result=await vh2Request(timeline,'/vh2/library?worldId='+encodeURIComponent(link.worldId)+vh2ConversationQuery(timeline)+'&kind='+kind+'&before='+(link[kind+'Before']||0));const key=kind==='photo'?'libraryPhotos':'libraryPosts';link[key]=merge(link[key],result.items);link[kind+'Before']=result.before;await saveVirtualHumansState();}catch(error){showToast(error.message,'error');}finally{if(state.activeCompanionId===companion.id&&getActiveCompanionTimeline(companion.id)===timeline)renderCompanionSocialPanel(companion);}};load.hidden=load.disabled;content.append(load);
+        const load=document.createElement('button');load.type='button';load.className='tool-btn vh-feed-load';load.textContent=label;load.disabled=link[kind+'Before']===null;load.onclick=async()=>{load.disabled=true;try{const result=await vh2Request(timeline,'/vh2/library?worldId='+encodeURIComponent(link.worldId)+vh2ConversationQuery(timeline)+'&kind='+kind+'&before='+(link[kind+'Before']||0));const key=kind==='photo'?'libraryPhotos':'libraryPosts';link[key]=merge(link[key],result.items);link[kind+'Before']=result.before;await saveVirtualHumansState();}catch(error){showToast(error.message,'error');}finally{load.disabled=false;if(state.activeCompanionId===companion.id&&getActiveCompanionTimeline(companion.id)===timeline)renderCompanionSocialPanel(companion);}};load.hidden=load.disabled;content.append(load);
     }
     if(author){
     const available=photos.filter(p=>p.destination!=='reference'&&!posts.some(post=>post.photoId===p.id));
@@ -1007,17 +1067,31 @@ function vh2RenderSocial(companion,content,button,author=false){
     }else{const hint=document.createElement('p');hint.className='form-hint';hint.textContent='Use Photo capture preview to save a photo to the gallery. Capturing does not publish it.';content.append(hint);}
     }
     const act=async(type,values)=>{try{await vhUiCommand(timeline,type,values);if(type==='comment_post'&&link.socialDrafts?.[values.postId]===values.text){delete link.socialDrafts[values.postId];content._vhFeedSignature=null;}await vh2Poll(companion,timeline);if(values.postId&&!link.socialPosts.some(p=>p.id===values.postId)){const result=await vh2Request(timeline,'/vh2/library?worldId='+encodeURIComponent(link.worldId)+vh2ConversationQuery(timeline)+'&kind=post&id='+encodeURIComponent(values.postId));if(result.item){link.libraryPosts=merge(link.libraryPosts,[result.item]);await saveVirtualHumansState();}}}catch(error){showToast(error.message,'error');}if(state.activeCompanionId===companion.id&&getActiveCompanionTimeline(companion.id)===timeline)renderCompanionSocialPanel(companion);if(author&&state.view==='vhWorkspace')vhWorkspaceSpecial(true);};
-    for(const post of posts.filter(p=>p.status==='published').slice().reverse()){
+    const published=posts.filter(p=>p.status==='published').reverse();
+    if(!author&&!published.length){
+        const empty=document.createElement('div');
+        empty.className='vh-social-empty vh-profile-empty';
+        const title=document.createElement('strong');
+        title.textContent='No public posts yet';
+        const help=document.createElement('p');
+        help.textContent=link.agencyPaused?'Life updates are paused. Existing posts stay here.':
+            link.socialSettings?.enabled?'New posts will appear here when they share something.':
+                'Open Posting settings to choose whether they share updates.';
+        empty.append(title,help);
+        content.append(empty);
+    }
+    for(const post of published){
         const card=document.createElement('article');card.className='companion-social-post';
         const handle=String(companion.name||'profile').replace(/[^a-z0-9]/gi,'').toLowerCase();
         const avatar=companion.profilePhoto?`<img src="${escapeHTML(companion.profilePhoto)}" alt="">`:escapeHTML(companionInitials(companion.name));
         const date=new Date(post.publishedAt),stamp=date.toLocaleDateString(undefined,{month:'short',day:'numeric',...(date.getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})});
         card.dataset.socialPost=post.id;
         card.innerHTML=`<header class="vh-feed-post-head"><span class="vh-feed-avatar">${avatar}</span><div><strong>${escapeHTML(companion.name)}</strong><span>@${escapeHTML(handle)} · <time datetime="${date.toISOString()}" title="${escapeHTML(date.toLocaleString())}">${escapeHTML(stamp)}</time></span></div><details class="vh-feed-post-info"><summary aria-label="Post details">•••</summary><p>${post.origin==='authored_starter'?'From their starting profile':escapeHTML(post.captureContext?.placeLabel||'A moment from their life')}</p></details></header>${post.caption?`<p class="vh-feed-caption">${escapeHTML(post.caption)}</p>`:''}${post.assetId?`<button type="button" class="vh-feed-photo" aria-label="Open full photo"><img loading="lazy" src="${escapeHTML(vh2PhotoAssetUrl(link.worldId,post.assetId,timeline))}" alt="${escapeHTML(post.caption||'Photo from '+companion.name)}"></button>`:''}<div class="vh-feed-actions"></div>`;
+        vh2PhotoFallback(card.querySelector('.vh-feed-photo img'));
         card.querySelector('.vh-feed-photo')?.addEventListener('click',()=>vh2OpenFeedPhoto(link,post,timeline));
         const actions=card.querySelector('.vh-feed-actions'),like=document.createElement('button');like.type='button';like.className='vh-feed-like'+(post.likedByPlayer?' is-liked':'');like.setAttribute('aria-pressed',String(!!post.likedByPlayer));like.setAttribute('aria-label',post.likedByPlayer?'Unlike post':'Like post');like.innerHTML=vh2FeedIcon('heart')+'<span>'+(post.likedByPlayer?'Liked':'Like')+'</span>';like.onclick=async()=>{like.disabled=true;try{await act('like_post',{postId:post.id,liked:!post.likedByPlayer});}finally{like.disabled=false;}};actions.append(like);
         const comments=document.createElement('details');comments.className='vh-feed-comments';comments.open=!!link.socialOpenComments?.[post.id];comments.innerHTML=`<summary>${post.comments.length?'View '+post.comments.length+' comment'+(post.comments.length===1?'':'s'):'Add a comment'}</summary>`;comments.ontoggle=()=>{if(comments.isConnected)(link.socialOpenComments||={})[post.id]=comments.open;};
-        const commentButton=document.createElement('button');commentButton.type='button';commentButton.setAttribute('aria-label','Comment on post');commentButton.innerHTML=vh2FeedIcon('comment')+'<span>'+(post.comments.length||'Comment')+'</span>';commentButton.onclick=()=>{(link.socialOpenComments||={})[post.id]=true;comments.open=true;comments.querySelector('input').focus({preventScroll:true});};actions.append(commentButton);
+        const commentButton=document.createElement('button');commentButton.type='button';commentButton.setAttribute('aria-label','Comment on post');commentButton.innerHTML=vh2FeedIcon('comment')+'<span>'+(post.comments.length||'Comment')+'</span>';commentButton.onclick=()=>{(link.socialOpenComments||={})[post.id]=true;comments.open=true;comments.querySelector('input').focus();comments.scrollIntoView({block:'nearest'});};actions.append(commentButton);
         if(author){const withdraw=document.createElement('button');withdraw.type='button';withdraw.textContent='Withdraw post';withdraw.onclick=()=>{withdraw.disabled=true;return act('withdraw_post',{postId:post.id});};card.querySelector('.vh-feed-post-info > p').append(document.createElement('br'),withdraw);}
         for(const comment of post.comments){const row=document.createElement('p');const who=comment.authorName||(comment.authorId===timeline.vh2.personaId||comment.authorId===timeline.personaId?'You':'Contact');row.innerHTML=`<strong>${escapeHTML(who)}</strong> ${escapeHTML(comment.text)}`;comments.append(row);}
         const form=document.createElement('form'),input=document.createElement('input'),send=document.createElement('button');input.maxLength=500;input.required=true;input.placeholder='Add a comment…';input.setAttribute('aria-label','Comment on post');input.value=link.socialDrafts?.[post.id]||'';input.oninput=()=>{(link.socialDrafts ||= {})[post.id]=input.value;};send.type='submit';send.textContent='Post';form.append(input,send);

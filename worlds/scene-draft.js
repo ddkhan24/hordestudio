@@ -1069,7 +1069,7 @@ function compile(draft, context) {
             if (listener === 'player' || listener === speech.speaker) continue;
             events.push({ type: 'observation', actor_id: listener, status: 'completed',
                 observation: speech.statement, source_type: 'told', source_npc_id: speech.speaker,
-                confidence: 1, visibility: 'private', allowed_to_share: true,
+                confidence: 0.72, visibility: 'private', allowed_to_share: true,
                 witnessed_by: [listener], evidence: speech.statement,
                 ...(speech.action_id ? { action_id: speech.action_id } : {}),
                 ...(speech.passage_id ? { passage_id: speech.passage_id } : {}) });

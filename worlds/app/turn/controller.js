@@ -1900,10 +1900,6 @@ async function executeWorldTurn(commandOrReroll = null) {
                     if (message?.role !== 'dm' || message.id !== lastMsg.id)
                         throw new Error('stale_resolved_intent_reroll');
                     message.text = response;
-                    for (const npcState of Object.values(candidateSession.entityStates || {}))
-                        for (const observation of npcState.observations || [])
-                            if (observation && typeof observation === 'object' && observation.msgId === message.id)
-                                observation.text = response;
                     message.isReroll = true;
                     message.callAudit = { ...turnCallAudit, calls: turnCallDetails.slice() };
                     message.debugAttemptId = turnBindingNonce;
@@ -2440,7 +2436,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             boundaryStr = `\nKNOWLEDGE BOUNDARY — ${npc.name} missed ${unwitnessedCount} recent scene(s)${wasAsleep ? ' and was asleep during part of the story' : ''}. Do not transfer unseen events or unknown place names into this NPC's knowledge. They learn only by a visit or a verified telling.`;
         }
 
-        const selectedObservations = (0, __hordeExtractPorts_____.selectWorldNpcKnowledge)(obs.filter(o =>
+        const selectedObservations = (0, __hordeExtractPorts_____.selectWorldNpcKnowledge)((globalThis.HordeNpcBeliefs?.project(obs).active || obs).filter(o =>
             o.allowedToShare !== false && o.allowed_to_share !== false
             && String(o.text || '').trim() !== String(submittedInput || userInput).trim()),
         [userInput, entState.goal, goalStep].filter(Boolean).join(' '));
@@ -4833,39 +4829,6 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                             }
                         }
                     });
-                    // A delivered player statement is a sourced utterance, not proof
-                    // that its content is true. Only present named listeners learn it.
-                    working.applyDetached((candidateWorld, candidateSession) => {
-                        for (const action of compiled.linkedPlan.actions || []) {
-                            if (action.kind !== 'speech'
-                                || linked.outcomes.get(action.action_id) !== 'succeeded'
-                                || !String(action.request || '').trim()) continue;
-                            const spoken = String(action.request).trim();
-                            const tokens = value => String(value || '').normalize('NFKC')
-                                .toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-                            const spokenTokens = tokens(spoken);
-                            const listeners = (0, __hordeExtractPorts_____.sessionNpcs)(candidateWorld, candidateSession)
-                                .filter(npc => {
-                                    if (candidateSession.entityStates?.[npc.id]?.location
-                                        !== candidateSession.playerLocation) return false;
-                                    const nameTokens = tokens(npc.name);
-                                    return nameTokens.length > 0 && spokenTokens.some((token, at) =>
-                                        token === nameTokens[0] && nameTokens.every((part, offset) =>
-                                            spokenTokens[at + offset] === part));
-                                });
-                            if (listeners.length !== 1) continue;
-                            (0, __hordeExtractPorts_____.addNpcKnowledge)(candidateWorld, candidateSession, listeners[0].id, {
-                                id: `obs_player_speech_${action.action_id}`,
-                                text: `Player said: ${spoken}`,
-                                sourceType: 'told', sourceNpcId: 'player',
-                                evidenceMode: 'hearsay', confidence: 0.72,
-                                allowedToShare: true, turn: candidateSession.turnCount,
-                                absoluteMinute: (0, __hordeExtractPorts_____.getWorldTimeData)(candidateWorld,
-                                    candidateSession).currentTotalMinutes,
-                                sourceLocationId: candidateSession.playerLocation
-                            });
-                        }
-                    });
                     let confirmedNarrative = resolvedIntentSafeFallback
                         ? [...new Set(linked.narrative.split(/\n\n+/u))].join('\n\n')
                         : linked.narrative;
@@ -4933,7 +4896,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                                 && passage.action_id === link.action_id)?.text?.includes(speech.statement))
                             throw new Error('receipt_speech_reference_mismatch');
                         return [{ speaker: speech.speaker, statement: speech.statement,
-                            listeners: [...speech.listeners], action_id: link.action_id,
+                            listeners: linked.speechAudiences.get(index) || [], action_id: link.action_id,
                             passage_id: link.passage_id }];
                     });
                     // Preserve the whole validated exchange in the receipt.
@@ -5155,9 +5118,15 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                                 && !!event.item_id && !!event.from_id && !!event.to_id;
                             const informedNpcs = [];
                             for (const npcId of recipients) if (npcId !== 'player') {
+                                if (event.type === 'dialogue') continue;
+                                if (event.source_type === 'told' && (!committedSpeech.some(row =>
+                                    row.action_id === event.action_id && row.speaker === event.source_npc_id
+                                    && row.listeners.includes(npcId) && row.statement === fact)
+                                    || globalThis.HordeNpcBeliefs.question(fact))) continue;
                                 const knowledge = (0, __hordeExtractPorts_____.addNpcKnowledge)(candidateWorld, candidateSession, npcId, {
                                     id: `obs_${receiptEventId}_${index}_${npcId}`,
                                     eventId: `${receiptEventId}_${index}`,
+                                    belief: globalThis.HordeNpcBeliefs.physical(candidateWorld, event),
                                     text: fact, sourceType: event.source_type || 'witnessed',
                                     ...(handling ? { channel: 'sight', kind: 'physical_' + event.action,
                                         sourceLocationId: event.location_id } : {}),
@@ -6229,9 +6198,10 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                 && sess.entityStates[npc.id]?.reachable !== false);
             const language = (0, __hordeExtractPorts_____.worldOutputLanguage)(world);
             const people = (0, __hordeExtractPorts_____.worldResolvedIntentPeople)(world, canonicalSess, sess, latestActionText)
-                .filter(person => person.reachable && addressed.some(npc => npc.id === person.id));
+                .filter(person => person.canHear !== false && person.reachable && addressed.some(npc => npc.id === person.id));
             const replies = people.length && (0, __hordeExtractPorts_____.hasApiCredentials)()
-                ? await askPresentPeople('dialogueFallback', modelId, latestActionText, people) : [];
+                ? (await Promise.all(people.slice(0,8).map(person =>
+                    askPresentPeople('dialogueFallback', modelId, latestActionText, [person])))).flat() : [];
             const paragraphs = people.map(person => replies.find(entry => entry.speech[0].speaker === person.id)
                 || { text: language === 'de'
                     ? `${person.name} blickt dich einen Moment lang an und antwortet nicht.`
@@ -7075,7 +7045,10 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                         ? [turnCallAudit.focusedSpeaker] : endingWitnesses,
                 ...(acceptedSceneDraft?.speech?.length && !narrativeConflict && !frozenReceiptApplied
                     ? { speechAttributions: acceptedSceneDraft.speech.map(({ speaker, listeners, statement }) =>
-                        ({ speaker, listeners, statement })) } : {}),
+                        ({ speaker, statement, listeners: listeners.filter(id => id !== speaker
+                            && (id === 'player' || (sess.entityStates?.[id]?.location === sess.playerLocation
+                                && globalThis.HordeNpcBeliefs.canSense(world.entities.find(e => e.id === id),
+                                    sess.entityStates[id], 'hearing', world.perception?.channels?.hearing)))) })) } : {}),
                 deferEmbedding: frozenReceiptApplied || narrativeConflict,
                 deferPersist: true
             }, sess, world);

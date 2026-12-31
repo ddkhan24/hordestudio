@@ -2,6 +2,8 @@
  * canonical World or session. Emitted effects share the receipt transaction. */
 (function (root) {
 'use strict';
+const beliefs = typeof module !== 'undefined' && module.exports
+    ? require('./npc-beliefs') : root.HordeNpcBeliefs;
 const MAX_FOLLOW_UP_EFFECTS = 16;
 const clone = value => structuredClone(value);
 const field = (description, maxLength = 120) => ({ type: 'string', description, maxLength });
@@ -121,13 +123,13 @@ technicalEffects.get('knowledge_share').npcAction = {
     options: ({ npc, world, session, locationId }) => {
         const source = session.entityStates?.[npc.id];
         if (world.communication?.inPerson === false || source?.canSpeak === false
-            || source?.communicationBlocked === true) return [];
+            || source?.communicationBlocked === true || !beliefs.canSense(npc, source, 'speech')) return [];
         const recipients = (world.entities || []).filter(item => item.type === 'npc'
             && item.id !== npc.id && session.entityStates?.[item.id]?.location === locationId
             && !['dead', 'gone'].includes(session.entityStates[item.id].status)
             && session.entityStates[item.id].canHear !== false
-            && session.entityStates[item.id].communicationBlocked !== true);
-        const observations = (source?.observations || []).filter(item => item?.id
+            && beliefs.canSense(item, session.entityStates[item.id], 'hearing', world.perception?.channels?.hearing));
+        const observations = beliefs.project(source?.observations).active.filter(item => item?.id
             && item.allowedToShare !== false && item.text
             && ['witnessed', 'told', 'suspected', 'believed', 'public']
                 .includes(item.sourceType)).slice(-8);

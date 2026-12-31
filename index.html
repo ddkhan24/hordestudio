@@ -13,26 +13,26 @@
     <link rel="stylesheet" href="style.css?v=20261231-guide">
     <link rel="stylesheet" href="virtual_humans/frontend/vh-workspace.css?v=20261009-chat-diagnostics">
 <link rel="stylesheet" href="horde-support.css?v=20261010-pip-rag">
-<link rel="stylesheet" href="ui/studio.css?v=1">
+<link rel="stylesheet" href="ui/studio.css?v=3">
 </head>
 <body>
 <div id="app">
 
     <!-- ═══════════════════════════════ SIDEBAR ═══════════════════════════════ -->
     <aside class="sidebar">
-        <button class="sidebar-logo sidebar-logo-button" id="sidebar-home-btn" type="button" title="Go to Chat Library">Horde<span>Studio</span></button>
+        <button class="sidebar-logo sidebar-logo-button" id="sidebar-home-btn" type="button" title="Go to Chat Library"><svg width="21" height="23" viewBox="0 0 28 30" aria-hidden="true"><path fill="currentColor" d="M1 0l10 4v8l6-2V4l10-4v22l-10 8V17l-6 2v11L1 22Z"/></svg>Horde <span>Studio</span></button>
         <button type="button" id="more-navigation" aria-expanded="false" aria-controls="app-sections personas-modal-btn customize-modal-btn labs-modal-btn pause-all-agency-btn">More <span aria-hidden="true">☰</span></button>
         <nav class="sidebar-nav" id="app-sections" aria-label="Horde Studio">
             <button class="nav-item active" data-short="Chats" data-view="library" aria-current="page">
-                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9h16M9 9v11"/></svg>
+                <svg width="19" height="19" viewBox="0 0 56 54" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 41C-2 32 2 7 24 5c36-4 39 36 9 40q-8 1-12-1L5 50q6-6 7-9ZM15 22a3 3 0 1 0 .1 6 3 3 0 0 0-.1-6Zm12-1a3 3 0 1 0 .1 6 3 3 0 0 0-.1-6Zm12 1a3 3 0 1 0 .1 6 3 3 0 0 0-.1-6Z"/></svg>
                 Chat Library
             </button>
             <button class="nav-item" data-short="Humans" data-view="companions" id="nav-companions-btn">
-                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0116 0v2"/></svg>
-                Virtual Humans 2.0
+                <svg width="19" height="19" viewBox="0 0 56 54" aria-hidden="true"><path fill="currentColor" d="M27 51C20 41-4 24 5 10Q16-2 28 12C46-8 67 17 42 36Z"/><path stroke="var(--ink)" stroke-linecap="round" stroke-width="2.2" fill="none" d="m28 10-1 35m-6-27 13 8m0-9-13 10m1 4 10 6m1-7-11 9"/></svg>
+                Virtual Humans
             </button>
             <button class="nav-item" data-short="Worlds" data-view="worlds" id="nav-worlds-btn">
-                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zM2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>
+                <svg width="19" height="19" viewBox="0 0 56 54" aria-hidden="true"><path fill="currentColor" d="M5 8 19 2l18 7 14-4 4 40-17 6-18-7-18 6Z"/><path stroke="var(--ink)" stroke-width="1.6" fill="none" d="m19 2 1 42m17-35 1 42M7 31l6-13 3 4 7-10 11 17-10-10-3 6-3 4-4-5Z"/><path stroke="var(--ink)" stroke-width="2" fill="none" d="m41 18 7 8m-6 0 6-10M10 40q7-10 16-4t17-6" stroke-dasharray="12 0 12 0 3 3 3 3 3 3 3 3 3 3 3 3"/></svg>
                 Worlds
             </button>
             <button class="nav-item video-world-nav-item" data-view="videoWorlds" id="nav-video-worlds-btn" type="button" title="Create and play persistent generated films">
@@ -86,9 +86,9 @@
             <div class="landing-shell">
             <header class="page-header landing-hero">
                 <div class="landing-hero-copy">
-                    <span class="vh-eyebrow">Characters &amp; group rooms</span>
+                    <span class="vh-eyebrow">Conversations</span>
                     <h1 class="page-title">Chat Library</h1>
-                    <p class="page-subtitle">Start a conversation, return to an existing cast, or build a shared room.</p>
+                    <p class="page-subtitle">Pick a character or bring a cast together in a room.</p>
                 </div>
                 <div class="header-actions landing-actions">
                     <button class="btn btn-ghost" id="welcome-open" type="button">Start here</button>
@@ -178,9 +178,9 @@
             <div class="landing-shell">
             <header class="page-header landing-hero">
                 <div class="landing-hero-copy">
-                    <span class="vh-eyebrow">Persistent simulation spaces</span>
+                    <span class="vh-eyebrow">Adventures</span>
                     <h1 class="page-title">Worlds</h1>
-                    <p class="page-subtitle">Return to a saved timeline or build your own setting.</p>
+                    <p class="page-subtitle">Pick up a story or draw a new map.</p>
                 </div>
                 <div class="header-actions landing-actions">
                     <button id="import-world-btn" class="btn btn-ghost">Import World</button>
@@ -556,7 +556,7 @@
                 <div class="world-narrative-col">
                     <header class="chat-header">
                         <div class="chat-who">
-                            <div class="chat-avatar world-header-avatar" id="world-dm-avatar">🌐</div>
+                            <div class="chat-avatar world-header-avatar" id="world-dm-avatar"></div>
                             <div>
                                 <div class="chat-name" id="world-dm-name">Untitled World</div>
                                 <div id="world-active-name" style="font-size:0.65rem; color:var(--red); font-weight:800; text-transform:uppercase; letter-spacing:1px; margin-bottom:2px;">Living World</div>
@@ -597,7 +597,7 @@
                                     <span id="world-context-label">~0 tokens</span>
                                 </div>
                                 
-                                <button class="tool-btn" id="world-studio-btn" title="Open World in Studio">⚙️ Studio</button>
+                                <button class="tool-btn" id="world-studio-btn" title="Open World in Studio">Studio</button>
                                 <button class="tool-btn world-audio-toggle" id="world-audio-toggle" type="button" title="Mute world sounds" aria-label="Mute world sounds" aria-pressed="false">🔊</button>
                                 <button class="tool-btn world-hud-toggle" id="world-hud-toggle" type="button" aria-controls="world-status-panel" aria-expanded="true" title="Show or hide world information">◫ Hide world info</button>
                                 <button class="tool-btn tool-btn-danger" id="world-exit-btn" title="Exit World">✕ Exit</button>
@@ -605,11 +605,11 @@
 
                             <!-- Row 2: Secondary / Narrative Tools -->
                             <div class="world-toolbar-row world-toolbar-secondary">
-                                <button class="tool-btn" id="world-roll-btn" title="Roll Dice">🎲 Roll</button>
-                                <button class="tool-btn" id="world-continue-btn" title="DM continues without your input">⏩ Continue</button>
-                                <button class="tool-btn" id="world-session-zero-btn" title="Open session identity and story preferences">🎬 Session Setup</button>
-                                <button class="tool-btn" id="world-map-btn" title="Toggle Map View">🗺️ Map</button>
-                                <button class="tool-btn" id="world-reroll-btn" title="Reroll last DM response">🔄 Reroll</button>
+                                <button class="tool-btn" id="world-roll-btn" title="Roll Dice">Roll</button>
+                                <button class="tool-btn" id="world-continue-btn" title="DM continues without your input">Continue</button>
+                                <button class="tool-btn" id="world-session-zero-btn" title="Open session identity and story preferences">Session Setup</button>
+                                <button class="tool-btn" id="world-map-btn" title="Toggle Map View">Map</button>
+                                <button class="tool-btn" id="world-reroll-btn" title="Reroll last DM response">Reroll</button>
                                 <button class="tool-btn world-more-btn" id="world-more-btn" type="button" aria-expanded="false" aria-controls="world-more-actions">••• More</button>
                                 <div class="world-more-actions" id="world-more-actions">
                                     <button class="tool-btn" id="world-toggle-headers-btn" title="Toggle Message Metadata">👁️ Metadata</button>
@@ -2449,14 +2449,14 @@
             <div class="vh-shell landing-shell">
                 <header class="vh-hero landing-hero">
                     <div class="vh-hero-copy landing-hero-copy">
-                        <span class="vh-eyebrow">Persistent human simulation</span>
+                        <span class="vh-eyebrow">People</span>
                         <h1>Virtual Humans</h1>
-                        <p>Continue a conversation, see what someone is doing, or create a new character.</p>
+                        <p>Catch up, browse clips or meet someone new.</p>
                     </div>
                     <div class="landing-actions">
                         <button id="open-vh-clips-btn" class="btn vh-clips-launch" type="button">
                             <span class="vh-clips-launch-icon" aria-hidden="true">▶</span>
-                            <span class="vh-clips-launch-copy"><strong>Clips</strong><small>Moments from your humans</small></span>
+                            <span class="vh-clips-launch-copy"><strong>Clips</strong><small>Watch moments</small></span>
                             <span class="vh-clips-launch-arrow" aria-hidden="true">›</span>
                         </button>
                         <button id="import-companion-btn" class="btn btn-ghost">Import</button>
@@ -2477,9 +2477,10 @@
                 <div id="companions-grid" class="vh-grid"></div>
             </div>
             <div id="vh-clips-discovery-backdrop" class="vh-clips-discovery-backdrop hidden">
-                <aside id="vh-clips-discovery" class="vh-clips-discovery" aria-label="Clips from your Virtual Humans">
+                <aside id="vh-clips-discovery" class="vh-clips-discovery" role="dialog" aria-modal="true" aria-label="Clips from your Virtual Humans">
                     <header class="vh-clips-discovery-head">
                         <div><span class="vh-eyebrow">From your humans</span><strong>Clips</strong></div>
+                        <span id="vh-clip-position" aria-live="polite"></span>
                         <button id="close-vh-clips-btn" type="button" aria-label="Close clips">×</button>
                     </header>
                     <div id="vh-clips-discovery-content" class="vh-clips-discovery-content"></div>
@@ -4085,13 +4086,38 @@
 <div id="modal-overlay" class="modal-bg hidden">
     <section id="welcome" hidden>
         <header><div class="hs-wordmark"><svg width="28" height="30" viewBox="0 0 28 30" aria-hidden="true"><path fill="currentColor" d="M1 0l10 4v8l6-2V4l10-4v22l-10 8V17l-6 2v11L1 22Z"/></svg> Horde Studio</div><button type="button" class="btn btn-ghost" id="welcome-skip">Skip to library</button></header>
-        <h2 id="welcome-title" tabindex="-1">Where will your story start?</h2>
-        <div class="hs-paths">
-            <button type="button" data-start="chat"><span class="hs-art" data-art="aris"></span><strong>Chat</strong><small>Meet Aris, try a character card or start a group conversation.</small><b>Browse characters →</b></button>
-            <button type="button" data-start="human"><span class="hs-art" data-art="train"></span><strong>Virtual Humans</strong><small>Create a person with a voice, memories and a life between chats.</small><b>Create a human →</b></button>
-            <button type="button" data-start="world"><span class="hs-art" data-art="castle"></span><strong>Worlds</strong><small>Build a playable place, connect rooms and write the first scene.</small><b>Build a world →</b></button>
+        <div class="hs-intro">
+            <div class="hs-menu">
+                <h2 id="welcome-title" tabindex="-1">Where will you begin?</h2>
+                <div class="hs-paths">
+                    <button type="button" data-start="chat">
+                        <svg viewBox="0 0 56 54" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 41C-2 32 2 7 24 5c36-4 39 36 9 40q-8 1-12-1L5 50q6-6 7-9ZM15 22a3 3 0 1 0 .1 6 3 3 0 0 0-.1-6Zm12-1a3 3 0 1 0 .1 6 3 3 0 0 0-.1-6Zm12 1a3 3 0 1 0 .1 6 3 3 0 0 0-.1-6Z"/></svg>
+                        <strong>Chat</strong><small>Meet a character.</small>
+                    </button>
+                    <button type="button" data-start="human">
+                        <svg viewBox="0 0 56 54" aria-hidden="true"><path fill="currentColor" d="M27 51C20 41-4 24 5 10Q16-2 28 12C46-8 67 17 42 36Z"/><path stroke="var(--ink)" stroke-linecap="round" stroke-width="2.2" fill="none" d="m28 10-1 35m-6-27 13 8m0-9-13 10m1 4 10 6m1-7-11 9"/></svg>
+                        <strong>Virtual Humans</strong><small>Create someone with a life between chats.</small>
+                    </button>
+                    <button type="button" data-start="play">
+                        <svg viewBox="0 0 56 54" aria-hidden="true"><path fill="currentColor" d="M5 8 19 2l18 7 14-4 4 40-17 6-18-7-18 6Z"/><path stroke="var(--ink)" stroke-width="1.6" fill="none" d="m19 2 1 42m17-35 1 42M7 31l6-13 3 4 7-10 11 17-10-10-3 6-3 4-4-5Z"/><path stroke="var(--ink)" stroke-width="2" fill="none" d="m41 18 7 8m-6 0 6-10M10 40q7-10 16-4t17-6" stroke-dasharray="12 0 12 0 3 3 3 3 3 3 3 3 3 3 3 3"/></svg>
+                        <strong>Worlds</strong><small>Step into a playable story.</small>
+                    </button>
+                </div>
+                <footer>
+                    <p>Explore offline. AI replies need a model.</p>
+                    <button type="button" class="btn btn-primary" data-start="model">Set up a model</button>
+                    <button type="button" data-start="world">Build your own world</button>
+                </footer>
+            </div>
+            <div class="hs-party" aria-hidden="true">
+                <img data-src="assets/bundled/map-party.webp" width="984" height="899" alt="">
+                <svg viewBox="0 0 1312 1199" fill="none" stroke-linecap="round">
+                    <path class="hs-trail" stroke="currentColor" stroke-width="7" stroke-dasharray="9 21" d="M597 907c-34 46-39 63 11 90s15 60-54 62c-137 6-39 140 98 47 113-77 171-10 108 54"/>
+                    <g class="hs-blink" fill="#100f0e"><path d="M894 510q19-37 40 0v27q-21 23-40 0Zm50 0q20-37 39 0v27q-20 23-39 0Z"/><path stroke="currentColor" stroke-width="5" d="m904 520 18-1m33 0 18 2"/></g>
+                    <g class="hs-idea" stroke="currentColor" stroke-width="8"><path d="m939 125 38-15m-53-18 18-34m-14 104 39 9"/></g>
+                </svg>
+            </div>
         </div>
-        <footer><p><strong>Ready to play?</strong> Explore and create offline. AI replies need a text model.</p><button type="button" class="btn btn-ghost" data-start="play">Explore Worlds</button><button type="button" class="btn btn-primary" data-start="model">Set up a model</button></footer>
     </section>
     <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
         <div class="modal-hd settings-modal-head">
@@ -5711,7 +5737,7 @@
     <script src="virtual_humans/frontend/kokoro-voice-designer.js?v=20261231-vh-layout"></script>
     <script src="virtual_humans/frontend/kokoro-world-bridge.js?v=20261017-54voices"></script>
     <script src="virtual_humans/frontend/ming-world-bridge.js?v=20261029"></script>
-    <script src="ui/studio.js?v=1"></script>
+    <script src="ui/studio.js?v=3"></script>
     <script src="virtual_humans/frontend/human-guide.js?v=1"></script>
     <script src="virtual_humans/frontend/vh-workspace.js?v=20261231-guide"></script>
     <script src="virtual_humans/frontend/vh-assistant-ui.js?v=20260925-v182"></script>
@@ -5724,6 +5750,7 @@
     <script src="assets/worlds/world-lore-ui.js?v=20261011-place-index-4"></script>
     <script src="worlds/model-client.js?v=20261111-generalized-intent"></script>
     <script src="worlds/working-state.js?v=20261018-server-bound-turns"></script>
+    <script src="worlds/npc-beliefs.js"></script>
     <script src="worlds/effect-registry.js?v=20261030-p43h"></script>
     <script src="worlds/universal-checks.js?v=20261025-p41"></script>
     <script src="worlds/dynamic-object-discovery.js?v=20261030-p43h"></script>

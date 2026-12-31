@@ -59,7 +59,8 @@ function visible(entry) {
 function canSeeHere(world, session, npc, locationId = session.playerLocation) {
     const state = session.entityStates?.[npc.id];
     const config = world.perception?.channels?.sight;
-    return !!locationId && npc.type === 'npc' && state?.location === locationId
+    return (!root.HordeNpcBeliefs || root.HordeNpcBeliefs.canSense(npc, state, 'sight', config))
+        && !!locationId && npc.type === 'npc' && state?.location === locationId
         && !state.journey && config?.enabled !== false && config !== false
         && [npc, npc.properties, state].every(entry => visible(entry) && !entry?.blind
             && !entry?.asleep && !['dead', 'gone', 'departed', 'unconscious', 'sleeping', 'asleep'].includes(entry?.status)
@@ -137,6 +138,7 @@ function perceiveConfirmedEvent(world, session, event, options = {}) {
             const state = session.entityStates?.[npc.id];
             const place = state?.location;
             if (!place || !reached.has(place) || state.status === 'dead' || state.status === 'gone') continue;
+            if (root.HordeNpcBeliefs && !root.HordeNpcBeliefs.canSense(npc, state, channel, config)) continue;
             if (state.senses?.[channel] === false || npc.senses?.[channel] === false) continue;
             const threshold = Math.max(0, finite(state.senses?.[channel]?.threshold
                 ?? npc.senses?.[channel]?.threshold, finite(config.threshold, 0)));
@@ -161,6 +163,11 @@ function perceiveConfirmedEvent(world, session, event, options = {}) {
                 tags: (Array.isArray(stimulus.tags) ? stimulus.tags : [])
                     .filter(tag => typeof tag === 'string').slice(0, 8)
                     .map(tag => tag.slice(0, 80)) };
+            // An optional interpretation is an opinion about this particular
+            // signal. A remote listener never inherits a local visual clue.
+            const guess = !actorHidden && root.HordeNpcBeliefs?.claim(place === origin
+                ? stimulus.interpretation : stimulus.remoteInterpretation);
+            if (guess) entry.belief = { ...guess, guess: true };
             state.observations.push(entry);
             saved.push({ npcId: npc.id, observation: entry });
         }

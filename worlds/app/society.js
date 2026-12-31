@@ -378,6 +378,7 @@ function normalizeNpcKnowledgeEntry(raw, defaults = {}) {
             turn,
             absoluteMinute: Math.max(0, parseInt(item.learnedAt?.absoluteMinute ?? item.absoluteMinute ?? defaults.absoluteMinute) || 0)
         },
+        ...(globalThis.HordeNpcBeliefs?.claim(item.belief) ? { belief: globalThis.HordeNpcBeliefs.claim(item.belief) } : {}),
         ...(item.channel ? { channel: String(item.channel).slice(0, 80) } : {}),
         ...(item.kind ? { kind: String(item.kind).slice(0, 80) } : {}),
         ...(item.sourceLocationId ? { sourceLocationId:
@@ -395,6 +396,10 @@ function addNpcKnowledge(world, sess, npcRef, raw, defaults = {}) {
     const entry = (0, __hordeExtractPorts.normalizeNpcKnowledgeEntry)(raw, defaults);
     if (!entry) return null;
     if (!Array.isArray(entState.observations)) entState.observations = [];
+    if (entry.sourceType === 'told' && !entry.belief) {
+        const fact = globalThis.HordeNpcBeliefs?.assertion(entry.text);
+        if (fact) entry.belief = fact;
+    }
     const duplicate = entState.observations.find(item => item.id === entry.id
         || (entry.sourceType === 'told' && item.sourceType === 'told'
             && entry.sourceNpcId && entry.sourceObservationId
@@ -403,7 +408,7 @@ function addNpcKnowledge(world, sess, npcRef, raw, defaults = {}) {
         || (entry.sourceType !== 'told' && item.sourceType === entry.sourceType
             && !item.sourceObservationId && !entry.sourceObservationId
             && ((entry.eventId && item.eventId === entry.eventId)
-                || (!entry.kind?.startsWith('physical_')
+                || (!entry.eventId && !item.eventId && !entry.kind?.startsWith('physical_')
                     && String(item.text || '').toLowerCase() === entry.text.toLowerCase()))));
     if (duplicate) {
         if (entry.confidence > Number(duplicate.confidence || 0)) Object.assign(duplicate, entry);
@@ -1636,12 +1641,19 @@ function spreadWorldKnowledge(world, npcIndex, sess, turn) {
             const knows = new Set(item.knownBy);
             if (!npcIds.some(id => knows.has(id))) continue;   // nobody here can tell it
             for (const listenerId of npcIds) {
+                const beliefs = globalThis.HordeNpcBeliefs;
+                if (beliefs && !beliefs.canSense(world?.entities?.find(n => n.id === listenerId),
+                    sess.entityStates?.[listenerId], 'hearing', world?.perception?.channels?.hearing)) continue;
                 if (knows.has(listenerId) || item.knownBy.length >= 40) continue;
                 if ((0, __hordeExtractPorts.stableWorldRoll)(`${sess.id}|gossip|${item.id}|${listenerId}|${locationId}|${turn}`) < 0.4) {
                     const speakerId = npcIds.find(id => knows.has(id)
                         && (!social || eligible.has(id) && eligible.has(listenerId)
                             && social.allowedToShare(sess,id,listenerId)));
                     if (!speakerId) continue;
+                    const sources = sess.entityStates?.[speakerId]?.observations || [];
+                    const prior = sources.find(o => o.eventId && (o.eventId === item.eventId || o.eventId === item.id));
+                    if (prior && (prior.allowedToShare === false || prior.contradicted
+                        || beliefs && !beliefs.project(sources).active.includes(prior))) continue;
                     item.knownBy.push(listenerId);
                     knows.add(listenerId);
                     if (!Array.isArray(item.transmissions)) item.transmissions = [];
@@ -1662,6 +1674,10 @@ function spreadWorldKnowledge(world, npcIndex, sess, turn) {
                         text: item.text,
                         sourceType: 'told',
                         sourceNpcId: speakerId,
+                        sourceObservationId: prior?.id,
+                        originObservationId: prior?.originObservationId || prior?.id || item.id,
+                        originNpcId: prior?.originNpcId || speakerId,
+                        belief: prior?.belief,
                         evidenceMode: 'hearsay',
                         confidence,
                         visibility: 'private',

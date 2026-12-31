@@ -308,6 +308,12 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                     locationName:authoritative?.name,mobilePlace:document.getElementById('world-mobile-loc-name')?.textContent,
                     draft:document.getElementById('world-user-input')?.value,reviewText:get('world-brain-review'),
                     at:s.playerLocation,place:get('world-loc-name'),outfit:s.outfit,removed:s.removedGarments || [],minute:getWorldTimeData(w,s).currentTotalMinutes,turn:s.turnCount,
+                    beliefs:Object.fromEntries(Object.entries(s.entityStates).flatMap(([id,state])=>{
+                        const values=HordeNpcBeliefs.project(state.observations).beliefs.map(row=>({
+                            subject:row.subject,value:row.value,source:row.entry.sourceNpcId,changed:!!row.changed,
+                            tentative:!!row.guess,direct:row.direct}));
+                        return values.length ? [[id,Object.fromEntries(values.map(value=>[value.subject.toLowerCase().replace(/^(the|a|an) /,''),value]))]] : [];
+                    })),
                     social:Object.fromEntries(Object.entries(s.entityStates).filter(([,state])=>state.socialLife)
                         .map(([id,state])=>[id,state.socialLife])),bonds:s.npcRelationships,
                     version:s.worldStateVersion,added:s.history.length-count,source:last?.roomAction||last?.stateSource||s.lastTurnStateSource,
@@ -370,7 +376,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             }
             if (input === '@reload' && run.turns.length > 1) {
                 const prior = run.turns.at(-2);
-                for (const field of ['at','outfit','removed','minute','turn','press','quest','door','inventory','names','actorStates','placements','witnesses','lives','social','bonds','custody','stock','issues'])
+                for (const field of ['at','outfit','removed','minute','turn','press','quest','door','inventory','names','actorStates','placements','witnesses','lives','social','beliefs','bonds','custody','stock','issues'])
                     try { assert.deepEqual(current[field],prior[field]); }
                     catch { fail('Reload changed ' + field); }
             }

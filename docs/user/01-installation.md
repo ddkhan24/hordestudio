@@ -41,7 +41,7 @@ The first time you open a fresh library, choose a path on the illustrated welcom
 
 1. Choose Chat to browse characters. Play opens a character. The first AI reply needs a configured text model.
 2. Choose Virtual Humans to create a person in three steps. Try an example fills only blank fields.
-3. Choose Worlds to build a starting scene. Explore Worlds opens the library of finished Worlds instead.
+3. Choose Worlds to resume a story or explore the included adventures. Choose Build your own world to start a new draft.
 4. Choose Set up a model to open Settings. Select a provider, use the shortcut beneath it to reach its key or server address, then return to AI & Models and select a model. Save changes and try a short conversation. An entered key doesn’t confirm a successful connection.
 5. On a phone, use the section selector beneath the Settings search field. Search for a field such as Default Text Model to jump to it directly.
 

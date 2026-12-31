@@ -861,7 +861,10 @@ function renderWorldPlayState() {
     const worldAvatar = document.getElementById('world-dm-avatar');
     if (worldAvatar) {
         worldAvatar.style.backgroundImage = world.banner ? `url('${(0, __hordeExtractPorts.cssUrl)(world.banner)}')` : '';
-        worldAvatar.textContent = world.banner ? '' : '🌐';
+        worldAvatar.replaceChildren();
+        worldAvatar.classList.toggle('hs-map-mark', !world.banner);
+        const map = document.querySelector('[data-start="play"] svg');
+        if (!world.banner && map) worldAvatar.append(map.cloneNode(true));
         worldAvatar.title = world.banner ? `${world.name || 'World'} artwork` : 'World';
     }
     const modelName = (world.model || (0, __hordeExtractPorts.state).globalSettings.defaultModel || 'Default').split('/').pop();

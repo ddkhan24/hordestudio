@@ -1,7 +1,7 @@
 /* Small, editable starting scenes. Only a newly created draft can receive a starter. */
 (function (root) {
     const stories = [
-        { art: 'station', profile: 'mystery', name: 'The Last Signal',
+        { art: 'train', profile: 'mystery', name: 'The Last Signal',
           premise: 'An empty train arrives at a station cut off by a landslide. Someone is calling from the sealed signal box.',
           start: 'North Platform', here: 'Rain rattles the canopy. Beyond a stopped clock, a short iron stair climbs to the signal box.',
           end: 'Signal Box', there: 'A warm tea glass stands beside a telephone with its cord neatly cut.',
@@ -96,6 +96,8 @@
                 show(world, true);
             }
             host.className = 'hs-guide';
+            ui.options(host, 'Advanced world options');
+            host.classList.toggle('hs-picking',fresh);
             host.innerHTML = '<header><div><span class="hs-kicker">World Studio · Guided setup</span><h2 tabindex="-1"></h2></div></header>' +
                 '<nav class="hs-steps" aria-label="World setup"></nav><div class="hs-fields"></div>' +
                 '<p class="hs-feedback" role="status"></p><footer class="hs-actions"></footer>';
@@ -143,6 +145,7 @@
                 draft.step = next;
                 show(world, true);
             }
+            host.querySelector('nav').hidden = fresh;
             ui.steps(host.querySelector('nav'), ['Story', 'Places', 'Cast', 'Play'], step, go);
             const open = tab => document.querySelector('.world-studio-tab[data-tab="' + tab + '"]').click();
             function record(item, key, label, other) {
@@ -175,11 +178,18 @@
                         '</b><small>' + story.premise + '</small><em>' + story.profile.replaceAll('_', ' ') + ' →</em>';
                     body.append(b);
                 }
-                status.textContent = 'Each starter includes two connected places, a character and an opening scene. Edit every detail before saving.';
+                status.textContent = 'Each story starts with two connected places and someone to meet. Try it before you save.';
                 button('Write my own', () => choose(null), true);
             } else if (step === 0) {
                 body.append(ui.field('w-studio-name', 'World name'), ui.field('w-studio-desc', 'Premise'),
                     ui.field('w-rules-profile', 'Rules', 'Pure Narrative keeps rules light. Full RPG adds stats, health and inventory. Customize individual rules in the editor.'));
+                if (draft.art) {
+                    status.textContent = 'The opening is ready. Try a temporary session or edit the places and cast first.';
+                    button('Try this story', () => {
+                        if (!value('w-studio-name')) return go(1);
+                        el('playtest-world-btn').click();
+                    });
+                }
             } else if (step === 1) {
                 if (hasMap) {
                     record(start, 'name', world.startLocationId === start.id ? 'Starting place' : 'First place', end);

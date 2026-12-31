@@ -20,10 +20,11 @@
         guide.id = 'human-guide';
         guide.className = 'hs-guide';
         panel.querySelector('.form-body').prepend(guide);
+        ui.options(guide,'Life, photos and advanced options');
 
         function render(index, focus = true) {
             steps.set(companion, index);
-            guide.innerHTML = '<header><div><span class="hs-kicker">Virtual Human · Quick setup</span><h2 tabindex="-1"></h2></div><span class="hs-art" data-art="train"></span></header>' +
+            guide.innerHTML = '<header><div><span class="hs-kicker">Virtual Human · Quick setup</span><h2 tabindex="-1"></h2></div><span class="hs-mascot" aria-hidden="true"></span></header>' +
                 '<nav class="hs-steps" aria-label="Human setup"></nav><div class="hs-fields"></div>' +
                 '<p class="hs-feedback" role="status"></p><footer class="hs-actions"></footer>';
             const title = guide.querySelector('h2');
@@ -68,6 +69,19 @@
                     render(index);
                     guide.querySelector('[role=status]').textContent = 'Added Mina’s details to empty fields. Edit anything you like.';
                 });
+                const review = document.createElement('button');
+                review.type = 'button';
+                review.className = 'btn btn-ghost hs-review';
+                review.textContent = 'Skip to opening';
+                review.onclick = () => go(2);
+                actions.append(review);
+                const refresh = () => {
+                    review.hidden = !!problems().length || !value('age') || !get('age').checkValidity();
+                    const sample = [...actions.children].find(b => b.textContent === 'Try an example');
+                    if (sample) sample.hidden = !review.hidden;
+                };
+                body.addEventListener('input',refresh);
+                refresh();
             } else if (index === 1) {
                 body.append(field('texting-style', 'Writing style · optional', 'How long are their messages? What would give them away without a name?'),
                     field('starting-scenario', 'How do you know each other? · optional', 'Give your first conversation a reason to happen. You can add a full history later.'));
@@ -77,7 +91,10 @@
                 const update = () => { message.hidden = value('opening-mode') !== 'vh_first'; };
                 mode.addEventListener('change', update);
                 update();
-                body.append(mode, message);
+                const preview = document.createElement('p');
+                preview.className = 'hs-summary';
+                preview.textContent = [value('name'), value('age'), value('pronouns')].filter(Boolean).join(' · ');
+                body.append(preview, mode, message);
                 status.textContent = ready() ? 'A text model is configured. Photos, speech and background life are optional.'
                     : 'You can save now. Set up a text model for AI replies. Photos, speech and background life are optional.';
                 if (!ready()) button('Set up a model', () => {

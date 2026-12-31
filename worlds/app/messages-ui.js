@@ -784,37 +784,12 @@ function addWorldMessage(role, text, metadata = {}, targetSession = null, target
             // later turns. Without this, rerolled-away content bleeds back into context.
             lastMsg.text = text;
             
-            // Scrub NPC observations for the previous version. An explicit
-            // witness list is the scene transaction's authority; location is
-            // only a backwards-compatible fallback for older call sites.
-            if (lastMsg.id) {
-                const world = targetWorld || (0, __hordeExtractPorts____.state).worlds.find(w => w.id === (0, __hordeExtractPorts____.state).activeWorldId);
-                if (world) {
-                    const explicitWitnesses = Array.isArray(metadata.witnesses)
-                        ? new Set(metadata.witnesses.map(String)) : null;
-                    (0, __hordeExtractPorts____.sessionNpcs)(world, sess).forEach(ent => {
-                        if (sess.entityStates[ent.id]) {
-                            const entState = sess.entityStates[ent.id];
-                            const shouldObserve = explicitWitnesses
-                                ? explicitWitnesses.has(ent.id)
-                                : metadata.location === entState.location;
-                            if (entState.observations) {
-                                const obsIdx = entState.observations.findIndex(o => o.msgId === lastMsg.id);
-                                if (obsIdx !== -1 && shouldObserve) {
-                                    entState.observations[obsIdx].text = text;
-                                } else if (obsIdx !== -1) {
-                                    entState.observations.splice(obsIdx, 1);
-                                } else if (shouldObserve) {
-                                    entState.observations.push({ role, text, msgId: lastMsg.id });
-                                }
-                            } else if (shouldObserve) {
-                                entState.observations = [{ role, text, msgId: lastMsg.id }];
-                            }
-                        }
-                    });
-                }
+            // Retire legacy flat transcript copies on reroll. The simulation
+            // records its own observations and attributed speech at commit.
+            if (lastMsg.id) for (const entity of Object.values(sess.entityStates || {})) {
+                if (Array.isArray(entity?.observations))
+                    entity.observations = entity.observations.filter(o => o?.msgId !== lastMsg.id);
             }
-            
             // Chronicle metadata follows the selected reroll take just like its
             // narrative and state snapshot do.
             lastMsg.versionLedgerEntries = Array.isArray(lastMsg.versionLedgerEntries)
@@ -851,27 +826,7 @@ function addWorldMessage(role, text, metadata = {}, targetSession = null, target
         sess.history.push(newMsg);
         targetMsgRef = newMsg;
         
-        // NPC Observation Logic. Completed world turns supply their committed
-        // witness set explicitly. Do not recompute it from a later schedule
-        // state or a newly selected timeline.
         const world = targetWorld || (0, __hordeExtractPorts____.state).worlds.find(w => w.id === (0, __hordeExtractPorts____.state).activeWorldId);
-        if (world) {
-            const explicitWitnesses = Array.isArray(metadata.witnesses)
-                ? new Set(metadata.witnesses.map(String)) : null;
-            (0, __hordeExtractPorts____.sessionNpcs)(world, sess).forEach(ent => {
-                const entState = sess.entityStates[ent.id];
-                if (entState) {
-                    const shouldObserve = explicitWitnesses
-                        ? explicitWitnesses.has(ent.id)
-                        : metadata.location === entState.location;
-                    if (shouldObserve) {
-                        entState.observations = entState.observations || [];
-                        entState.observations.push({ role, text, msgId });
-                    }
-                }
-            });
-        }
-
         if (role === 'dm' || role === 'system') globalThis.HordeWorldPlayerView?.remember(world, sess, newMsg);
         if (!metadata.deferPersist) {
             (0, __hordeExtractPorts____.saveWorldsState)({ worldId: targetWorld?.id || (0, __hordeExtractPorts____.state).activeWorldId }).catch(() => {});

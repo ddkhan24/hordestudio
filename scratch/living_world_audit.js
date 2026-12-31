@@ -435,11 +435,11 @@ test('turns freeze scheduled presence before simulation and never resync after p
         'the scheduler still mutates cast after the narrative has already been generated');
 });
 
-test('message observations prefer an explicit committed witness set', () => {
+test('rendering a transcript cannot give NPCs private thoughts or entire DM passages', () => {
     const source = functionSource('addWorldMessage');
-    assert(source.includes('Array.isArray(metadata.witnesses)'));
-    assert(source.includes('explicitWitnesses.has(ent.id)'));
-    assert(source.includes('sessionNpcs(world, sess)'));
+    assert(!source.includes('observations.push({ role, text'));
+    assert(!source.includes('observations = [{ role, text'));
+    assert(source.includes('msgId !== lastMsg.id'));
 });
 
 test('a timeline schedule override wins over the world template', () => {
@@ -710,11 +710,8 @@ test('the DM prompt exposes state without leaking it as public knowledge', () =>
     const prompt = context.getLivingWorldPrompt(world, sess);
     assert(prompt.includes('DM-only knowledge'), 'the prompt lost its knowledge-boundary framing');
     assert(prompt.includes('Curfew') && prompt.includes('Guild'));
-    // Disclosure is now enforced by the reachability split rather than by a
-    // single blanket instruction: with nobody present, remote news is withheld.
-    assert(prompt.includes('no character may mention, hint at, or act on them'),
-        'off-screen news lost its disclosure guard');
-    assert(prompt.includes('A distant tower fell.'), 'the DM lost the background entirely');
+    assert(!prompt.includes('A distant tower fell.'), 'remote facts leaked to the narrator');
+    assert(sess.worldNews.some(item => item.text === 'A distant tower fell.'));
 });
 
 // -------------------------------------------------- discovery / information
@@ -757,10 +754,8 @@ test('a remote fact stays out of reach while nobody who knows it is present', ()
     const beatText = sess.worldNews.find(n => n.type === 'npc_goal').text;
     // Nobody is with the player, so nothing can be told.
     const prompt = context.getLivingWorldPrompt(world, sess, []);
-    assert(prompt.includes('NOT yet reachable'), 'the prompt did not mark unreachable news');
-    assert(!prompt.includes('reachable in this scene'), 'unreachable news was offered as tellable');
-    const darkLine = prompt.split('\n').find(l => l.startsWith('Developments NOT yet reachable'));
-    assert(darkLine.includes(beatText.slice(0, 40)), 'the remote beat was not held back');
+    assert(!prompt.includes('reachable in this scene'));
+    assert(!prompt.includes(beatText.slice(0, 40)), 'private news leaked to the writer');
 });
 
 test('the fact becomes tellable once the character who knows it shares the scene', () => {
@@ -841,7 +836,7 @@ test('knowledge tracking survives a save/load round trip', () => {
     assert.deepEqual(revived.worldNews[0].knownBy, ['npc_1'], 'knownBy was mangled by normalization');
 });
 
-test('news predating knowledge tracking is treated as common talk, not sealed away', () => {
+test('legacy news requires an explicit public record', () => {
     setModules();
     const world = makeWorld();
     const sess = makeSession(world, {
@@ -850,8 +845,7 @@ test('news predating knowledge tracking is treated as common talk, not sealed aw
     context.normalizeLivingWorldState(world, sess);
     assert.equal(sess.worldNews[0].knownBy, null, 'legacy news was given a false knowledge record');
     const prompt = context.getLivingWorldPrompt(world, sess, []);
-    assert(prompt.includes('common talk'), 'legacy news was retroactively hidden from the DM');
-    assert(!prompt.includes('NOT yet reachable'), 'legacy news was misfiled as a secret');
+    assert(!prompt.includes('An old rumour'), 'legacy news leaked without a witness');
 });
 
 test('the discovery split does not leak dark facts into the tellable line', () => {
@@ -864,10 +858,9 @@ test('the discovery split does not leak dark facts into the tellable line', () =
     context.addWorldNews(sess, 'PUBLIC: the bell was rung.', { knownBy: ['npc_1'] });
     const prompt = context.getLivingWorldPrompt(world, sess, [world.entities[0]]);   // only npc_1 present
     const tellLine = prompt.split('\n').find(l => l.startsWith('Developments reachable')) || '';
-    const darkLine = prompt.split('\n').find(l => l.startsWith('Developments NOT yet reachable')) || '';
     assert(tellLine.includes('PUBLIC'), 'a fact its carrier could share was withheld');
     assert(!tellLine.includes('SECRET'), 'a fact nobody present knows leaked into the tellable list');
-    assert(darkLine.includes('SECRET'), 'the unreachable fact was dropped entirely');
+    assert(!prompt.includes('SECRET'), 'private news was still in the prompt');
 });
 
 // ------------------------------------------- relationship drift + regeneration

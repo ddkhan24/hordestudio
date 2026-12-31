@@ -540,100 +540,8 @@ function companionClipCountLabel(value) {
 }
 
 function bindCompanionClipViewer(companion, content, readyJobs) {
-    const feed = content.querySelector('.companion-clips-feed');
-    if (!feed) return;
-    const cards = [...feed.querySelectorAll('.companion-clip-card.ready')];
-    const videos = cards.map(card => card.querySelector('video')).filter(Boolean);
-    let activeCard = cards[0] || null;
-    let soundOn = false;
-
-    const setPlaying = async (card, shouldPlay = true) => {
-        if (!card) return;
-        activeCard = card;
-        cards.forEach(item => item.classList.toggle('is-active', item === card));
-        videos.forEach(video => {
-            video.muted = !soundOn;
-            if (video !== card.querySelector('video')) video.pause();
-        });
-        const video = card.querySelector('video');
-        if (!video) return;
-        card.querySelector('[data-clip-sound]')?.classList.toggle('sound-on', soundOn);
-        card.querySelector('[data-clip-sound]')?.setAttribute('aria-label', soundOn ? 'Mute clip' : 'Unmute clip');
-        card.querySelector('[data-clip-sound]')?.replaceChildren(document.createTextNode(soundOn ? '🔊' : '🔇'));
-        if (!shouldPlay) {
-            video.pause();
-        } else if (video.paused) {
-            try { await video.play(); } catch (_) { card.classList.add('needs-play'); }
-        }
-    };
-
-    const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
-        const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (visible?.intersectionRatio >= .62) setPlaying(visible.target);
-    }, { root: feed, threshold: [.2, .62, .9] }) : null;
-    cards.forEach(card => observer?.observe(card));
-
-    cards.forEach((card, index) => {
-        const video = card.querySelector('video');
-        const job = readyJobs.find(item => item.id === card.dataset.clipJob);
-        if (!video || !job) return;
-        const updateProgress = () => {
-            const ratio = video.duration ? video.currentTime / video.duration : 0;
-            const bar = card.querySelector('[data-clip-playback-progress]');
-            if (bar) bar.style.width = `${livingClamp(ratio * 100, 0, 100)}%`;
-            const time = card.querySelector('[data-clip-time]');
-            if (time) time.textContent = `${Math.floor(video.currentTime / 60)}:${String(Math.floor(video.currentTime % 60)).padStart(2, '0')}`;
-        };
-        video.addEventListener('timeupdate', updateProgress);
-        video.addEventListener('playing', () => card.classList.remove('needs-play', 'is-buffering'));
-        video.addEventListener('waiting', () => card.classList.add('is-buffering'));
-        video.addEventListener('canplay', () => card.classList.remove('is-buffering'));
-        video.addEventListener('error', () => {
-            card.classList.remove('is-buffering', 'needs-play');
-            card.classList.add('media-unavailable');
-            card.querySelector('[data-clip-video-slot]')?.insertAdjacentHTML('beforeend', '<div class="companion-media-error"><strong>Clip unavailable</strong><span>This media file could not be loaded.</span></div>');
-        }, { once: true });
-        video.addEventListener('ended', () => {
-            video.currentTime = 0;
-            if (card === activeCard) setPlaying(card);
-        });
-        video.addEventListener('pause', () => { if (!video.ended) card.classList.add('needs-play'); });
-        card.querySelector('[data-clip-toggle-play]')?.addEventListener('click', () => {
-            if (video.paused) setPlaying(card); else video.pause();
-        });
-        card.querySelector('[data-clip-sound]')?.addEventListener('click', event => {
-            event.stopPropagation(); soundOn = !soundOn; setPlaying(card, !video.paused);
-        });
-        card.querySelector('[data-clip-like]')?.addEventListener('click', async event => {
-            event.stopPropagation();
-            job.likedByPlayer = !job.likedByPlayer;
-            const button = event.currentTarget;
-            button.classList.toggle('liked', job.likedByPlayer);
-            button.setAttribute('aria-label', job.likedByPlayer ? 'Unlike clip' : 'Like clip');
-            button.querySelector('b').textContent = job.likedByPlayer ? '♥' : '♡';
-            button.querySelector('span').textContent = (0, __hordeExtractPorts___________________.companionClipCountLabel)(job.likeCount + (job.likedByPlayer ? 1 : 0));
-            companion.socialRelationship.engagement = livingClamp(companion.socialRelationship.engagement + (job.likedByPlayer ? 1 : -1), 0, 100);
-            (0, __hordeExtractPorts___________________.recordCompanionSocialInteraction)(companion, {
-                id: job.id, text: job.caption || job.concept || 'video clip'
-            }, job.likedByPlayer ? 'liked' : 'unliked');
-            (0, __hordeExtractPorts___________________.persistCompanionRuntime)(companion); await (0, __hordeExtractPorts___________________.saveState)();
-        });
-        card.querySelector('[data-clip-prev]')?.addEventListener('click', () => cards[Math.max(0, index - 1)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-        card.querySelector('[data-clip-next]')?.addEventListener('click', () => cards[Math.min(cards.length - 1, index + 1)]?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    });
-    feed.addEventListener('keydown', event => {
-        const index = Math.max(0, cards.indexOf(activeCard));
-        if (event.key === 'ArrowDown') {
-            event.preventDefault(); cards[Math.min(cards.length - 1, index + 1)]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        } else if (event.key === 'ArrowUp') {
-            event.preventDefault(); cards[Math.max(0, index - 1)]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        } else if (event.key === ' ') {
-            event.preventDefault();
-            const video = activeCard?.querySelector('video');
-            if (video?.paused) setPlaying(activeCard); else video?.pause();
-        }
-    });
-    if (cards[0]) setPlaying(cards[0]);
+    return (0, __hordeExtractPorts___________________.bindCompanionDiscoveryClipViewer)(
+        content, readyJobs.map(job => ({ companion, job })));
 }
 
 function companionDeliveryHTML(message, companion) {
@@ -803,7 +711,10 @@ function renderCompanionThread() {
     const nowMs = Date.now();
     const activeTimeline = (0, __hordeExtractPorts___________________.getActiveCompanionTimeline)(companion.id);
     const thread = (0, __hordeExtractPorts___________________.getCompanionThread)(companion.id);
-    if ((0, __hordeExtractPorts___________________.companionDeliverAuthoredOpening)(companion, thread, nowMs)) (0, __hordeExtractPorts___________________.saveState)().catch(error => console.error('Could not persist authored opening message:', error));
+    if ((0, __hordeExtractPorts___________________.companionDeliverAuthoredOpening)(companion, thread, nowMs)) {
+        (0, __hordeExtractPorts___________________.renderCompanionTimelineControls)(companion);
+        (0, __hordeExtractPorts___________________.saveState)().catch(error => console.error('Could not persist authored opening message:', error));
+    }
     for(const id of ['companion-composer-input','companion-send-btn','companion-photo-request-btn','companion-voice-request-btn']){const control=document.getElementById(id);if(control)control.disabled=!!activeTimeline?.vh2?.conversationDeleted;}
     if (activeTimeline) activeTimeline.lastViewedAt = nowMs;
     const experience = (0, __hordeExtractPorts___________________.normalizeCompanionChatExperience)(activeTimeline?.experience);

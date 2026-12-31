@@ -20,7 +20,7 @@ Try Cedar Station to learn the controls or [Linnet Reach](world-linnet-reach.md)
 ## Guided setup in World Studio
 
 1. Choose Worlds → Create New World. Start from The Last Signal for a railway mystery, Side B for a record shop reunion or The Borrowed Gate for a fantasy crossing. Write my own begins with one place. Templates apply only to fresh drafts.
-2. In Story, edit the title and premise. Choose a rules profile. Pure Narrative is a light starting point. Full RPG enables more systems. Changing a profile replaces individual module choices.
+2. To play a starter immediately, select **Try this story**. Exit the temporary session to return to your draft. In Story, edit the title and premise. Choose a rules profile. Pure Narrative is a light starting point. Full RPG enables more systems. Changing a profile replaces individual module choices. Open **Advanced world options** for the full editor.
 3. In Places, name the starting location and its destination. In a blank World choose Add a connected place to create a two-way route. Give the rooms different names. Open Locations to adjust travel time, doors and access.
 4. In Cast, describe a person, how they speak and what they want. The starter character begins in the first room. Use People for schedules, private knowledge and more characters.
 5. In Play, write the opening and narrator voice. Use Playtest to explore a temporary copy. In The Last Signal, try “go to Signal Box” and “go to North Platform”. The exact movement commands work locally with the default room controls. Freeform AI turns can use your provider.

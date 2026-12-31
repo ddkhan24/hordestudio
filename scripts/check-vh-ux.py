@@ -9,7 +9,7 @@ from test_runtime import node_executable
 def main():
  parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path,required=True);args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
  node=node_executable(ROOT)
- suites=['vh_creation_journey_browser_audit','vh2_chat_experience_browser_audit','vh_call_voice_browser_audit','vh_accessibility_browser_audit','vh_page_builder_browser_audit','vh_ai_builder_stress_audit','vh_opening_message_audit','vh_mind_architecture_audit','vh_embodiment_access_audit','vh_cognition_architecture_audit','vh_partial_builder_browser_audit','vh_save_paths_audit','vh_feedback_lifecycle_browser','vh2_budget_browser_audit','vh2_photo_settings_browser_audit']
+ suites=['vh_social_profile_browser_audit','vh_creation_journey_browser_audit','vh2_chat_experience_browser_audit','vh_call_voice_browser_audit','vh_accessibility_browser_audit','vh_page_builder_browser_audit','vh_ai_builder_stress_audit','vh_opening_message_audit','vh_mind_architecture_audit','vh_embodiment_access_audit','vh_cognition_architecture_audit','vh_partial_builder_browser_audit','vh_save_paths_audit','vh_feedback_lifecycle_browser','vh2_budget_browser_audit','vh2_photo_settings_browser_audit']
  report={'offline':True,'checks':[],'complete':False}
  for suite in suites:
   started=time.monotonic();log=args.output/(suite+'.log')

@@ -71,6 +71,10 @@ Maya: low-frequency work and hobby updates; friends/followers audience; player b
 
 ## Video clips and voice
 
+Open **Social Media** in a conversation, or **Social** on a phone. Feed shows posts and comments. Gallery opens photos at full size. Clips shows that person's videos. To browse across public profiles, use **Clips** in the Virtual Humans library. A private profile or one without published media can leave the feed empty.
+
+Scroll or use the up and down arrows to change clips. Select a video to pause or play. With keyboard focus on the feed, Space does the same. Sound starts muted. If you use reduced motion, press play to begin. A heart marks a favorite. If a video is missing, choose **Try again** to reload it. This does not start a new render.
+
 
 Edit human → Video & clips configures clip style and provider routing. The social drawer's Clips tab presents available clips. Generate a clip on demand rather than assuming every social moment automatically produces a video.
 Write production direction describing subject, setting, movement, framing and continuity. Keep it separate from the public caption. Use Edit caption to change what viewers read below the video without treating that caption as the render instructions.

@@ -389,8 +389,9 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
                 <button class="msg-action-btn ver-next" title="Next take">→</button>
                 ` : ''}
                 ${index !== null ? `
-                <button class="msg-action-btn edit-msg" title="Edit text">✎ Edit</button>
-                <button class="msg-action-btn del-msg" title="Delete message">❌ Delete</button>
+                <button type="button" class="msg-action-btn msg-options" aria-label="More message actions" aria-expanded="false">•••</button>
+                <button class="msg-action-btn edit-msg" title="Edit text">Edit</button>
+                <button class="msg-action-btn del-msg" title="Delete message">Delete</button>
                 ` : ''}
             </div>
         </div>
@@ -444,6 +445,20 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
         const editBtn = div.querySelector('.edit-msg');
         const delBtn = div.querySelector('.del-msg');
         const editArea = div.querySelector('.message-edit-area');
+        const options = div.querySelector('.msg-options');
+        const collapse = () => options.setAttribute('aria-expanded', 'false');
+        options.onclick = () => {
+            const open = options.getAttribute('aria-expanded') === 'true';
+            for (const other of div.parentElement?.querySelectorAll('.msg-options[aria-expanded=true]') || [])
+                other.setAttribute('aria-expanded', 'false');
+            options.setAttribute('aria-expanded', String(!open));
+        };
+        div.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && options.getAttribute('aria-expanded') === 'true') {
+                collapse();
+                options.focus();
+            }
+        });
         
         delBtn.onclick = () => {
             (0, __hordeExtractPorts___.showConfirmModal)('Delete Message', 'Permanently delete this message?', async () => {
@@ -472,17 +487,18 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
                 if (!session || !session.messages[index]) return;
 
                 isEditing = true;
+                collapse();
                 div.classList.add('editing');
                 editArea.classList.remove('hidden');
                 editArea.value = session.messages[index].content;
-                editBtn.textContent = '💾 Save';
-                delBtn.textContent = '✖ Cancel';
+                editBtn.textContent = 'Save';
+                delBtn.textContent = 'Cancel';
                 delBtn.onclick = () => {
                     isEditing = false;
                     div.classList.remove('editing');
                     editArea.classList.add('hidden');
-                    editBtn.textContent = '✎ Edit';
-                    delBtn.textContent = '❌ Delete';
+                    editBtn.textContent = 'Edit';
+                    delBtn.textContent = 'Delete';
                     delBtn.onclick = originalDel;
                 };
             } else {
@@ -492,8 +508,8 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
                     isEditing = false;
                     div.classList.remove('editing');
                     editArea.classList.add('hidden');
-                    editBtn.textContent = '✎ Edit';
-                    delBtn.textContent = '❌ Delete';
+                    editBtn.textContent = 'Edit';
+                    delBtn.textContent = 'Delete';
                     delBtn.onclick = originalDel;
                     return;
                 }

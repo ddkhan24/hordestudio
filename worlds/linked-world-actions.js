@@ -2,6 +2,8 @@
  * model's Scene Draft; this module accepts only exact IDs and typed effects. */
 (function (root) {
 'use strict';
+const beliefs = typeof module !== 'undefined' && module.exports
+    ? require('./npc-beliefs') : root.HordeNpcBeliefs;
 const workingApi = typeof module !== 'undefined' && module.exports
     ? require('./working-state') : root.HordeWorkingState;
 const registryApi = typeof module !== 'undefined' && module.exports
@@ -1280,7 +1282,10 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             || recipient.state.canHear === false
             || recipient.state.communicationBlocked === true)
             throw new BlockedAction('communication_unavailable');
-        const source = (sender.state.observations || []).find(item =>
+        if (!beliefs.canSense(sender.definition, sender.state, 'speech')
+            || !beliefs.canSense(recipient.definition, recipient.state, 'hearing', working.getWorld('perception')?.channels?.hearing))
+            throw new BlockedAction('communication_unavailable');
+        const source = beliefs.project(sender.state.observations).active.find(item =>
             item?.id === value.observation_id && item.allowedToShare !== false
             && typeof item.text === 'string' && !!item.text.trim());
         if (!source || !['witnessed', 'told', 'suspected', 'believed', 'public']
@@ -1299,7 +1304,7 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
         // history for one origin as well, or A → B → C → A can grow forever.
         const originObservationId = source.originObservationId || source.id;
         const originNpcId = source.originNpcId || (source.sourceType === 'witnessed'
-            ? value.actor_id : '');
+            ? value.actor_id : source.sourceNpcId || '');
         const originCount = (recipient.state.observations || []).filter(item =>
             item.sourceType === 'told'
                 && item.originObservationId === originObservationId
@@ -1313,6 +1318,7 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             text: source.text.slice(0, 500), sourceType: 'told', source: 'told',
             sourceNpcId: value.actor_id, sourceObservationId: source.id,
             originObservationId, originNpcId,
+            ...(beliefs.claim(source.belief) ? { belief: beliefs.claim(source.belief) } : {}),
             reportedSourceType: source.sourceType,
             evidenceMode: 'hearsay',
             confidence: Math.max(0, Math.min(1, Number(source.confidence ?? 0.7) * 0.82)),
@@ -1427,6 +1433,8 @@ function executeLinkedActions(plan, world, session, context = {}) {
     const effects = createWorldEffectRegistry(context.legacyEffectKeys || [], capability);
     const facts = createFactRegistry();
     const outcomes = new Map();
+    const speechAudiences = new Map();
+    const visualAudiences = new Map();
     const blockedReasons = new Map();
     const checkResults = [];
     const events = [];
@@ -1990,6 +1998,42 @@ function executeLinkedActions(plan, world, session, context = {}) {
                 };
                 throw error;
             }
+            // Only retain named bystanders in sight of the action. Capture
+            // their positions here, before a later action changes rooms.
+            const sight = root.HordeWorldPerception;
+            if (sight) for (const event of proposedEvents) {
+                if (!event.witnessed_by?.length || event.type === 'observation' || event.type === 'dialogue') continue;
+                const actor = world.entities.find(e => e.id === event.actor_id);
+                const actorState = event.actor_id === 'player' ? working.getSession('playerState')
+                    : actor && working.getEntity(actor.id).state;
+                const origin = event.actor_id === 'player' ? working.getSession('playerLocation') : actorState?.location;
+                const place = event.from_location_id || event.location_id || origin;
+                const states = {};
+                if (actor) states[actor.id] = actorState;
+                const named = world.entities.filter(e => e.type === 'npc' && event.witnessed_by.includes(e.id));
+                for (const npc of named) states[npc.id] = working.getEntity(npc.id).state;
+                const visible = place && (!origin || place === origin) ? sight.localWitnesses(
+                    { ...world, entities: actor ? [actor, ...named] : named },
+                    { id: session.id, originId: session.originId, playerEntityId: session.playerEntityId,
+                        playerState: working.getSession('playerState'), entityStates: states },
+                    { ...event, location_id: place }) : [];
+                visualAudiences.set(event, visible);
+            }
+            // Capture speech before a later move, schedule tick or departure.
+            // A person named in the text is not necessarily a listener.
+            (plan.speech || []).forEach((row, index) => {
+                if (row.action_id !== action.action_id) return;
+                const position = id => id === 'player' ? working.getSession('playerLocation')
+                    : working.getEntity(id).state?.location;
+                const place = position(row.speaker);
+                const audience = (row.listeners || []).filter(id => {
+                    if (!place || position(id) !== place || id === row.speaker) return false;
+                    if (id === 'player') return true;
+                    const target = working.getEntity(id);
+                    return beliefs.canSense(target.definition, target.state, 'hearing', world.perception?.channels?.hearing);
+                });
+                speechAudiences.set(index, audience);
+            });
             applyCheckCosts();
             if (operations.some(operation => operation.type === 'item_transfer'))
                 itemEffectBefore = working.prepare();
@@ -2145,7 +2189,13 @@ function executeLinkedActions(plan, world, session, context = {}) {
                             && move.to === event.to_location_id))
                         throw new Error('event_movement_origin_mismatch');
                 }
-                events.push(copy(event));
+                const recorded = copy(event);
+                if (visualAudiences.has(event)) {
+                    const visible = visualAudiences.get(event);
+                    recorded.witnessed_by = event.witnessed_by.filter(id =>
+                        id === 'player' || id === event.actor_id || visible.includes(id));
+                }
+                events.push(recorded);
             }
             const worldReaction = (context.worldActionIds || []).includes(action.action_id);
             const actionEvents = plan.events.filter(event => event.action_id === action.action_id);
@@ -2421,7 +2471,7 @@ function executeLinkedActions(plan, world, session, context = {}) {
                 && plan.actions.some(action => action.action_id === passage.action_id
                     && action.status === 'needs_clarification') ? [passage] : [];
     });
-    return { ok: true, working, outcomes, blockedReasons, preflightResults,
+    return { ok: true, working, outcomes, speechAudiences, blockedReasons, preflightResults,
         actionFailures, events,
         verifiedEffects, verifiedEvents, confirmedEffects,
         checkResults: checkResults.map(check => ({ ...check,

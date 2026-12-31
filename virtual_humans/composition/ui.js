@@ -727,6 +727,7 @@ let getHordeCompanionThreadInstanceCache;
 
 function getHordeCompanionThreadInstance() {
     if (!getHordeCompanionThreadInstanceCache) getHordeCompanionThreadInstanceCache = HordeCompanionThread.create({
+        get bindCompanionDiscoveryClipViewer() { return bindCompanionDiscoveryClipViewer; },
         get activateCompanionTimeline() { return activateCompanionTimeline; },
         get applyCompanionRuntime() { return applyCompanionRuntime; },
         get closeCompanionThreadMenu() { return closeCompanionThreadMenu; },

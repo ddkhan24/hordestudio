@@ -356,7 +356,8 @@ function createLinnetReachWorld() {
             { id: 'lr_hear_test_bell', on: { type: 'environment', target_id: 'lr_test_bell', action: 'rung' }, stimuli: [{
                 channel: 'hearing', strength: 3, kind: 'test_bell', tags: ['pump_signal'],
                 text: 'The Pump House test bell sounded one measured stroke.',
-                remoteText: 'A single test bell stroke came along the ironwork from the Pump House.'
+                remoteText: 'A single test bell stroke came along the ironwork from the Pump House.',
+                remoteInterpretation: { subject: 'the bell', value: 'a warning about the tide' }
             }] },
             { id: 'lr_see_ledger_move', on: { type: 'inventory', actor_id: 'lr_ivo', item: 'lr_flood_ledger', action: 'place' }, stimuli: [{
                 channel: 'sight', strength: 2, kind: 'ledger_delivery', tags: ['signed_evidence'],

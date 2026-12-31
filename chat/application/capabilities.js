@@ -121,7 +121,9 @@ function renderChatCapabilityBar() {
         imageMode.setAttribute('aria-pressed', String(active));
         document.querySelector('#chat-view .input-wrap')?.classList.toggle('chat-image-mode', active);
         const input = document.getElementById('user-input');
-        if (input) input.placeholder = active ? 'Describe the image to create…' : 'Type your message...';
+        const recipient = document.getElementById('chat-char-name')?.textContent;
+        if (input) input.placeholder = active ? 'Describe the image to create…'
+            : recipient && recipient !== 'Select a character' ? 'Message ' + recipient + '…' : 'Type your message...';
     }
     document.querySelectorAll('#chat-attach-menu [data-chat-attachment]').forEach(button => {
         button.disabled = !attachKinds.includes(button.dataset.chatAttachment);

@@ -81,7 +81,7 @@ function recordWorldTurnCommit(world, sess, validation, actionResult, source = '
         // The V2 observation was already written by processStructuredActions
         // with its told/believed provenance. Do not re-record it as witnessed.
         if (event.type === 'observation') return;
-        const fact = String(event.evidence || event.cause || validation.receipt.summary || '').trim();
+        const fact = String(event.evidence || '').trim();
         if (!fact) return;
         HordeWorldTurnContext.eventAudience(event).forEach(witnessId => {
             if (witnessId === 'player') {
@@ -89,11 +89,14 @@ function recordWorldTurnCommit(world, sess, validation, actionResult, source = '
                 return;
             }
             const entState = sess.entityStates?.[witnessId];
-            if (!entState) return;
+            if (!entState || event.type === 'dialogue') return;
+            if (source !== 'engine_room_action' && witnessId !== event.actor_id
+                && !globalThis.HordeWorldPerception?.localWitnesses(world, sess, event).includes(witnessId)) return;
             (0, __hordeExtractPorts___.addNpcKnowledge)(world, sess, witnessId, {
                 id: `obs_${event.id}`,
                 eventId: event.id,
                 text: fact.slice(0, 400),
+                belief: globalThis.HordeNpcBeliefs?.physical(world, event),
                 ...(source === 'engine_room_action' && event.actor_id === 'player'
                     && ['inventory', 'environment'].includes(event.type) ? {
                         kind: 'physical_' + event.action, channel: 'sight', sourceLocationId: event.location_id

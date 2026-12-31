@@ -745,7 +745,7 @@ function runLivingWorldTick(world, sess, options = {}) {
                 const fact = String(step.label || '').trim();
                 const remember = (id, text, locationId) => (0, __hordeExtractPorts_.addNpcKnowledge)(world, sess, id, {
                     id: 'obs_npc_action_' + confirmed.id + '_' + id,
-                    eventId: confirmed.id, text, sourceType: 'witnessed', evidenceMode: 'direct',
+                    eventId: confirmed.id, text, belief: globalThis.HordeNpcBeliefs?.physical(view, confirmed), sourceType: 'witnessed', evidenceMode: 'direct',
                     confidence: 1, sourceLocationId: locationId, allowedToShare: true,
                     turn, absoluteMinute: simulationMinute });
                 if (fact) remember(npc.id, npc.name + ' ' + fact, originLocation);
@@ -1190,14 +1190,8 @@ function getLivingWorldPrompt(world, sess, presentNPCs = []) {
     const tellable = [];
     const dark = [];
     recentNews.forEach(item => {
-        if (item.playerWitnessed) {
-            tellable.push(`${item.text} (the player saw this happen)`);
-            return;
-        }
-        // null knownBy = recorded before knowledge tracking existed; treat as
-        // common talk rather than retroactively sealing it away.
-        if (item.knownBy === null) {
-            tellable.push(`${item.text} (common talk)`);
+        if (item.visibility === 'public' && item.knownBy === null) {
+            tellable.push(item.text + ' (public)');
             return;
         }
         const carriers = (item.knownBy || []).filter(id => presentIds.has(id));
@@ -1211,7 +1205,7 @@ function getLivingWorldPrompt(world, sess, presentNPCs = []) {
         lines.push(`Developments reachable in this scene — someone present knows each of these and may reveal it if the conversation earns it (in their own voice, with their own slant; they need not volunteer it): ${tellable.slice(-8).join(' | ')}.`);
     }
     if (dark.length) {
-        lines.push(`Developments NOT yet reachable — nobody present knows these and the player has not witnessed them. Use them to shape the world's mood and consequences, but no character may mention, hint at, or act on them: ${dark.slice(-8).join(' | ')}.`);
+        lines.push('Other developments are unknown here. Never invent offstage reports.');
     }
     return lines.length > 1 ? `\n${lines.join('\n')}` : '';
 }

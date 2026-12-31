@@ -12,6 +12,12 @@ To change the outcome, start a second timeline and wait one minute again. This t
 
 ## What other people remember
 
+People remember events from their own point of view. The person beside you can see you put down a book. Someone asleep or in a different room misses that action. A sound can travel farther if the author has set up a rule for it. In Linnet Reach, a distant bell might mean a tide warning to a listener who has no idea who rang it.
+
+Try telling the lamplighter “The Flood Ledger is in Dispatch House.” Ask where it is and whether she saw it herself. Then say “I was wrong. The Flood Ledger is in the Registry Room.” Ask again. She can revise what you told her without the book moving or anyone else learning its location. A report that conflicts with something she saw can make her doubt her last sighting.
+
+For a reliable correction, repeat the subject and name the new place. Automatic comparison works best with short, direct English statements. Questions and complicated sentences can remain dialogue. To inspect the evidence while testing, open the NPC’s **Personal knowledge** in Director. It can reveal details your character has yet to discover.
+
 A person can offer to listen, refuse, repay a favor or miss an appointment. Trust changes what they do next. Someone who was turned away may look for a friend where they last met. A locked route can stop a visit. Someone who arrives late can miss a conversation.
 
 Ask a nearby person, “Do you owe anyone a favor?” or “Who helped you?” Use the name or description you see in **People**. For example, in Bramble & Pike you can ask the man with the lanyards about the booking card. A witness can recall seeing an argument without knowing what either participant privately wanted.

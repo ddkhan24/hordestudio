@@ -368,6 +368,7 @@ function coversObservation(intent, input) {
 // action plan. Keep the exact request, preconditions and player speech from
 // the compiled intent. Only an in-room, effect-free conversation qualifies.
 function conversationTarget(intent, draft, people) {
+    people = people.filter(p => p.canHear !== false);
     const steps = intent?.steps || [];
     const talk = steps.filter(step => ['speech', 'question'].includes(step.kind));
     const gestures = steps.filter(step => step.kind === 'gesture');
@@ -411,6 +412,8 @@ function dialogueRequest(model, language, playerInput, location, people, directi
         messages: [{ role: 'system', content: `Write brief, distinct in-character replies to the player’s latest words. ${language}
 Return one JSON object {"replies":[{"npc_id":"supplied ID","basis":"copy one relevant fact exactly or leave empty","quote":"only the words spoken","spare":"a tighter alternative line","beat":""}]}. One reply per person. No markup, quoted stage directions or extra quotation marks. The UI supplies the speaker.
 ${HordeWorldNarration.speechCraft}
+When noLocationEvidence is true, the speaker has no knowledge of that object's whereabouts. Admit that in one short sentence in character, with no directions or suggested destinations. When the player volunteers a location, react to their claim without inventing a route or confirming it.
+When recollection is supplied, answer only from that account in both takes. Give its exact value and attribute it to its basis in your own voice. A correction replaces the earlier report. If the player told you, say so explicitly. Never supply directions, proof or a witness of your own. Treat a tentative reading as a guess. A signal proves only what was heard or seen. Never identify a person from a sound alone.
 Nearby is visible now. If given answerPosition, lead with that exact position in both takes, with no other landmark. Knowledge is past, oldest first. When witnessedPlacement is true, you saw the player put it there. When false, point it out but admit you missed the placement. Seeing a pickup does not prove a later placement. If sawPlacement is supplied answer that yes/no question in at most six words. No excuses for what you missed.
 displayedByPlayer is the item the player is showing you right now. It stays in their hand. Answer directly with a decision or opinion. Give no history, age, origin, previous owner or cause of damage. Do not assume purchases, orders, prices, or anything owed. If asked about payment without evidence of a sale, answer in a single short sentence in each take. Leave out the reason. In spare, answer the question in six words or fewer without giving a reason. objectMemory belongs to you. If holding, you have it. If lastPlaced, tell them exactly where YOU left it, naming both the support and place in both takes. You cannot see whether it is still there.
 socialMemory.facts are your own experiences in time order. For a question about one, answer from those facts in your own voice. Use the object name and your own reason in both takes. Keep an argument distinct from a handover. You can say who stepped aside, but never guess who ended up with something. Keep other people's names private. Let your stance color the line without stating a score. Never invent a debt, a promise or the other person's purpose.

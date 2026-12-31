@@ -447,6 +447,10 @@ function renderWorldNpcDebugger(world, sess) {
     if (!names.length) line(goals, 'Goals', '—');
     const knowledge = section('Personal knowledge');
     const observations = Array.isArray(state.observations) ? state.observations : [];
+    for (const belief of globalThis.HordeNpcBeliefs?.project(observations).beliefs.slice(-12).reverse() || []) {
+        line(knowledge, belief.subject, [belief.value, belief.direct ? 'witnessed' : belief.guess ? 'guess' : 'reported',
+            belief.changed && 'revised', belief.disputed && 'disputed'].filter(Boolean).join(' · '));
+    }
     observations.slice(-40).reverse().forEach(item => {
         const type = item.sourceType || item.source || 'unknown';
         line(knowledge, type === 'witnessed' ? 'Own observation' : type === 'told' ? 'Report'

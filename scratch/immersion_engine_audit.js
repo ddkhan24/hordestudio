@@ -7,6 +7,8 @@ const vm = require('node:vm');
 const { functionSource, buildContext } = require('./app_source.js');
 
 const context = {
+    HordeNpcBeliefs: require('../worlds/npc-beliefs'),
+    HordeWorldPerception: require('../worlds/perception'),
     console: { log() {}, warn() {}, error() {} },
     state: {},
     showToast() {},
@@ -303,6 +305,18 @@ test('the ending cast is a checksum, not a teleport command', () => {
     assert.equal(sess.entityStates.maera.location, 'inn');
     assert.equal(committed.audit.cast_checksum_match, false);
     assert(committed.audit.rejected.some(item => item.reason === 'present_cast_checksum_mismatch'));
+});
+
+test('a named witness needs sight of the scene', () => {
+    const { world, sess } = fixture();
+    sess.entityStates.rowena.asleep = true;
+    context.commitWorldTurnReceipt(world, sess, receipt({
+        events: [{
+            id: 'evt_unseen', type: 'discovery', actor_id: 'player', status: 'completed',
+            witnessed_by: ['rowena','maera'], evidence: 'The player discovers the hidden bell.'
+        }]
+    }), {}, 'test');
+    for (const id of ['rowena','maera']) assert.equal(sess.entityStates[id].observations.length, 0);
 });
 
 test('witnessed canonical events become provenance-backed NPC knowledge', () => {

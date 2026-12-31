@@ -69,6 +69,8 @@
         }
         const seen = 'horde.welcome.seen.v1';
         function open() {
+            const art = welcome.querySelector('.hs-party img');
+            if (!art.hasAttribute('src')) art.src = art.dataset.src;
             welcome.hidden = false;
             modal.classList.add('show-welcome');
             modal.classList.remove('hidden');
@@ -92,7 +94,11 @@
             } else if (target === 'human') byId('create-new-companion-btn').click();
             else if (target === 'world') byId('create-new-world-btn').click();
             else if (target === 'play') byId('nav-worlds-btn').click();
-            else byId('welcome-open').focus();
+            else if (target === 'chat') {
+                const characters = document.querySelector('.library-tabs [data-tab="characters"]');
+                characters.click();
+                characters.focus();
+            } else byId('welcome-open').focus();
         };
         if (!firstVisit) return;
         try { if (localStorage.getItem(seen)) return; } catch { /* First visit is also checked against the library. */ }
@@ -139,6 +145,25 @@
         }
     }
 
+    // Only the overview's secondary configuration is folded. The original
+    // form and all expert actions stay mounted and keep their live values.
+    function options(host, label) {
+        const panel = host.parentElement;
+        if (!panel || panel.querySelector(':scope > .hs-options')) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-ghost hs-options';
+        button.setAttribute('aria-expanded','false');
+        button.textContent = label;
+        button.addEventListener('click', () => {
+            const expanded = button.getAttribute('aria-expanded') !== 'true';
+            button.setAttribute('aria-expanded',String(expanded));
+            button.textContent = expanded ? 'Hide advanced options' : label;
+            if (expanded) button.scrollIntoView({block:'nearest'});
+        });
+        host.after(button);
+    }
+
     function reveal(host) {
         const scroller = host.closest('.form-body');
         if (scroller) scroller.scrollTop = 0;
@@ -147,5 +172,5 @@
         host.scrollIntoView({ block: 'nearest' });
         if (host.getBoundingClientRect().top < 0) host.scrollIntoView({ block: 'start' });
     }
-    root.HordeStudioUI = { setup, field, steps, reveal, worldArt: id => covers.has(id) ? 'data-art="' + covers.get(id) + '"' : '' };
+    root.HordeStudioUI = { setup, field, steps, reveal, options, worldArt: id => covers.has(id) ? 'data-art="' + covers.get(id) + '"' : '' };
 })(globalThis);

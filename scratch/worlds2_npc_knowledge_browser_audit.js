@@ -64,6 +64,11 @@ const fixture = JSON.parse(fs.readFileSync(path.join(root, 'scratch/fixtures/wor
             const told = structuredClone(sess);
             told.history.push({ id: 'told', role: 'user', witnesses: ['iven'],
                 text: 'I tell Iven I saw Tomas inside the Tower Cellar.' });
+            const overheard = worldUnprovenNpcWhereaboutsClaims(world, told,
+                'Captain Iven: "Tomas is inside the Tower Cellar."', input);
+            if (!overheard.length) throw Error('Raw input cannot establish a delivered report');
+            told.entityStates.iven.observations = [{ sourceType: 'told', sourceNpcId: 'player',
+                text: 'I saw Tomas inside the Tower Cellar.' }];
             const heard = worldUnprovenNpcWhereaboutsClaims(world, told,
                 'Captain Iven: "Tomas is inside the Tower Cellar, if your report is accurate."', input);
             const authored = structuredClone(world);

@@ -56,18 +56,6 @@ function conversation(history, id, excludedMessageId) {
                 .map(row => ({ role: row.speaker === id ? 'self' : row.speaker === 'player' ? 'player' : 'other',
                     text: line(row.statement || row.quote, 450) })).filter(row => row.text);
             turns.unshift(...heard);
-        } else if (m.witnesses?.includes(id) && ['user','dm'].includes(m.role)) {
-            const reply = history[i + 1];
-            // An unresolved input, its abandoned take or someone's private
-            // conversation is never an independent memory.
-            // An explicitly empty speech ledger means no one spoke. Never
-            // turn a witnessed action or an internal monologue into dialogue.
-            if (Array.isArray(m.speechAttributions)) continue;
-            if (m.role === 'user' && (!reply || reply.role !== 'dm' || Array.isArray(reply.speechAttributions)
-                || root.HordeResolvedIntent?.privateQuotes?.(String(m.text || '')).length
-                || reply.stateSource === 'frozen_no_receipt' || excludedMessageId && reply.id === excludedMessageId)) continue;
-            const text = line(m.text, 500);
-            if (text) turns.unshift({ role: m.role, text });
         }
     }
     return turns.slice(-6);
@@ -154,8 +142,23 @@ function speaker(person, input) {
             return [{ source, text }];
         });
     const lines = introduce ? allowed : allowed.map(entry => ({ topic: asSpeaker(entry.topic), reply: asSpeaker(entry.reply) }));
-    return focusObject({ ...publicAndVoice, ...(introduce && privateCharacterName ? { introductionName: privateCharacterName } : {}),
+    const role = focusObject({ ...publicAndVoice, ...(introduce && privateCharacterName ? { introductionName: privateCharacterName } : {}),
         topics: lines, knowledge: facts }, input);
+    if (role.answerPosition || role.displayedByPlayer || role.objectMemory || role.socialMemory || introduce) {
+        delete role.recollection;
+        delete role.noLocationEvidence;
+    } else if (role.recollection) {
+        delete role.noLocationEvidence;
+        if (role.recollection.signal) role.recollection = { ...role.recollection, signal: asSpeaker(role.recollection.signal) };
+        role.recollection = { ...role.recollection, subject: asSpeaker(role.recollection.subject),
+            value: asSpeaker(role.recollection.value) };
+        // Keep the chosen account isolated from superseded versions and other props.
+        Object.assign(role, { knowledge: [], topics: [], conversation: [], nearby: [], activity: '' });
+    }
+    if (role.noLocationEvidence) {
+        Object.assign(role, { knowledge: [], topics: [], conversation: [], nearby: [], activity: '' });
+    }
+    return role;
 }
 
 // V2 lacks an intent planner. Recognize only a simple addressed question,
@@ -163,6 +166,7 @@ function speaker(person, input) {
 // Any ambiguity or potential command goes back to the full scene.
 const normalize = value => line(value, 200).normalize('NFKC').toLowerCase().replace(/^(?:the|a|an)\s+/, '').replace(/[’]/g, "'");
 function addressedQuestion(input, people, previous = []) {
+    people = people.filter(p => p.canHear !== false);
     const text = String(input || '').trim();
     const direct = /^(?:(?:I\s+)?(?:ask|tell|say to|reply to)\s+([^"“”!?.,:;\n]{1,100}?)\s*[:,]?\s*)?["“]([^"“”\n]{1,500})["”][.!?]?$/iu.exec(text);
     const indirect = !direct && /^(?:I\s+)?ask\s+([^"“”!?.,:;\n]{1,100})\s*[:,]\s*([^"“”\n]{2,500}\?)$/iu.exec(text);
@@ -228,6 +232,25 @@ function dialogueLine(reply, person, input, language) {
     const takes = [...new Set([chosen, reply.spare, reply.quote])].filter(take =>
         typeof take === 'string' && take.trim() && take.length <= 500 && !input.includes(take.trim())
         && !isWritingNote(take) && !/[{}<>\r\n]/u.test(take));
+    if (role.noLocationEvidence) {
+        // A model may add a made-up route to an otherwise excellent admission.
+        // Prefer an intact first sentence or the alternate take.
+        const safe = takes.flatMap(take => take.split(/(?<=[.!?])\s+/u)).find(sentence =>
+            /\b(?:no (?:idea|clue)|don['’]?t know|can['’]?t (?:say|tell)|haven['’]?t|no telling|wouldn['’]?t know|never seen|beats me|not a clue|not sure)\b/iu.test(sentence)
+            && !/\b(?:ask|try|head|past|perhaps|probably|but|check|near|under|above|down|at the|in the|across|upstairs|downstairs)\b/iu.test(sentence));
+        return safe || 'I couldn’t tell you. I haven’t seen it.';
+    }
+    if (role.recollection?.basis === 'the player told me' && input.includes('?')) {
+        const { value } = role.recollection;
+        const fact = value.replace(/^(?:in|on|at|by|near|behind|inside|under|with) (?:the )?/iu, '');
+        const answer = takes.map(take => take.split(/\s+[—–]\s+|;\s+/u)[0]
+            .replace(/([^.!?])$/u, '$1.')).find(take => take.toLowerCase().includes(fact.toLowerCase())
+            && /\b(?:you (?:told|said|mentioned|put|just|gave|were)|your (?:word|say|story|version)|from you|on you|according to you)\b/iu.test(take)
+            && !/\b(?:past the|upstairs|downstairs|across from|next to|i (?:saw|watched|read|checked|found|took)|i['’]ve seen|my own eyes)\b/iu.test(take));
+        return answer || (role.recollection.corrected
+            ? 'You said ' + value + ' this time. I’m taking your word for it.'
+            : 'You told me ' + value + '. I haven’t seen it myself.');
+    }
     if (role.socialMemory?.observedOnly) {
         const { subject, memoryLine } = role.socialMemory;
         const noun = subject.toLowerCase().split(' ').at(-1);

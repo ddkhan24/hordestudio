@@ -44,6 +44,23 @@ async function check(browser, width, height) {
         await p.goto('https://studio.test/');
         await ready();
         await checkWidth('#welcome');
+        await get('.hs-party img').evaluate(img => img.decode());
+        assert(await get('.hs-party img').isVisible());
+        const capture = process.env.HORDE_TEST_ARTIFACT_DIR;
+        if (capture) {
+            fs.mkdirSync(capture, { recursive: true });
+            await p.screenshot({path:path.join(capture, 'welcome-' + width + '.png')});
+        }
+        await p.emulateMedia({ reducedMotion: 'reduce' });
+        assert.equal(await get('.hs-party').evaluate(el => el.getAnimations({subtree:true}).length), 0);
+        await click('[data-start=play]');
+        assert(await get('#world-grid').isVisible());
+        await click('.nav-item[data-view=library]');
+        await click('[data-tab=rooms]');
+        await click('#welcome-open');
+        await get('[data-start=chat]').press('Enter');
+        assert(await get('#character-grid').isVisible());
+        await click('#welcome-open');
         assert(await p.evaluate(() => state.companions.filter(c => c.bundledId).every(c =>
             !c.alwaysOnEnabled && c.initiativeMode === 'off' && c.socialPostFrequency === 'manual' &&
             !c.lifeProfile?.world?.socialAgent?.enabled)));
@@ -87,6 +104,9 @@ async function check(browser, width, height) {
         await choose('#human-guide', /Next/);
         assert.match(await get('#human-guide [role=status]').innerText(), /18/);
         await get('#quick-cs-age').fill('29');
+        await choose('#human-guide', /Skip to opening/);
+        assert(await get('#quick-cs-opening-mode').isVisible());
+        await choose('#human-guide', /Identity/);
         await choose('#human-guide', /Next/);
         await get('#quick-cs-texting-style').fill('Small precise questions and no punctuation.');
         await choose('#human-guide', /Next/);
@@ -117,6 +137,10 @@ async function check(browser, width, height) {
         await click('[data-start=world]');
         await checkWidth('#world-guide');
         await choose('#world-guide', /The Last Signal/);
+        await choose('#world-guide', 'Try this story');
+        await p.waitForFunction(() => state.view === 'worldPlay' && state.worldPlaytest);
+        await click('#world-exit-btn');
+        await p.waitForFunction(() => !state.worldPlaytest && state.view === 'worldStudio');
         await get('#quick-w-studio-name').fill('Test platform');
         assert.equal(await get('#quick-w-rules-profile').inputValue(), 'mystery');
         await choose('#world-guide', /Next/);

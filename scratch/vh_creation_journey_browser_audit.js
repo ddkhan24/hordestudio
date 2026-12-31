@@ -18,6 +18,11 @@ try{
  assert(await page.locator('[data-opening]').isVisible(),'System map exposes conversation start without hunting through the form');
  assert(await page.locator('#delete-companion-btn').isVisible(),'Delete human is visible in the editor header');
  assert.deepEqual(await page.locator('.vh-tab-group-label').allTextContents(),['Architecture','Person','Life & agency','Media','Runtime'],'Dense tools have a stable information architecture');
+ const advanced=page.locator('#human-guide + .hs-options');
+ assert.equal(await advanced.getAttribute('aria-expanded'),'false');
+ assert(await page.locator('.vh-system-card').first().isHidden());
+ await advanced.click();
+ assert(await page.locator('.vh-system-card').first().isVisible());
  const creatorScroller=page.locator('#companion-studio-view .studio-content-wrap');
  const sectionNavTop=await page.locator('#companion-studio-view .studio-tabs').evaluate(el=>el.getBoundingClientRect().top);
  assert(await creatorScroller.evaluate(el=>el.scrollHeight>el.clientHeight),'Creator owns a scrollable content region');
@@ -35,6 +40,7 @@ try{
  const outerBefore=await creatorScroller.evaluate(el=>el.scrollTop);await innerLibrary.hover();await page.mouse.wheel(0,700);await page.waitForTimeout(50);
  assert(await creatorScroller.evaluate(el=>el.scrollTop)>outerBefore,'Scrolling at the end of the trait library continues through the creator');
  await page.evaluate(()=>activateCompanionStudioTab('cs-overview'));
+ if(await advanced.getAttribute('aria-expanded')==='false')await advanced.click();
  await page.locator('.vh-system-card').filter({hasText:'Identity & history'}).click();await page.locator('#tab-cs-identity').waitFor({state:'visible'});
  assert(await page.locator('#cs-personality').isVisible(),'Personality is visible');
  assert(await page.locator('#cs-age').isVisible(),'Age is visible');

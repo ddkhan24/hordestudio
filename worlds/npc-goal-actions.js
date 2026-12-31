@@ -1,5 +1,7 @@
 (function (root) {
 'use strict';
+const beliefs = typeof module !== 'undefined' && module.exports
+    ? require('./npc-beliefs') : root.HordeNpcBeliefs;
 const linked = typeof module !== 'undefined' && module.exports
     ? require('./linked-world-actions') : root.HordeLinkedWorldActions;
 const registry = typeof module !== 'undefined' && module.exports
@@ -47,7 +49,7 @@ function npcObjectEvidence(npc, world, session) {
             && !lore?.knowledge(world, npc.id)?.some(fact =>
                 fact.source === `location:${locationId}`
                 && fact.field === 'description')) return [];
-    const witnessed = new Set((state.observations || []).filter(observation =>
+    const witnessed = new Set(beliefs.project(state.observations).active.filter(observation =>
         observation?.sourceType === 'witnessed'
         && observation.evidenceMode === 'direct' && observation.eventId)
         .map(observation => String(observation.eventId)));
@@ -135,7 +137,7 @@ function evaluateObservationReactions(npc, world, session, turn) {
         return { evaluated: 0, added: 0 };
     const seen = new Set(state.reactionProcessedObservationIds || []);
     let evaluated = 0, added = 0;
-    for (const observation of (state.observations || []).filter(item =>
+    for (const observation of beliefs.project(state.observations).active.filter(item =>
         item?.id && (item.eventId || item.deliveryEventId)
         && (item.sourceType === 'witnessed' && item.evidenceMode === 'direct'
             || item.sourceType === 'told' && item.evidenceMode === 'hearsay')
@@ -320,7 +322,7 @@ function selectNpcGoal(npc, world, session, turn, context = {}) {
             return target?.name?.length >= 3 && goal.toLocaleLowerCase()
                 .includes(target.name.toLocaleLowerCase());
         });
-        const riskMemories = (state.observations || []).filter(entry =>
+        const riskMemories = beliefs.project(state.observations).active.filter(entry =>
             entry && (entry.sourceType === 'witnessed' || entry.source === 'witnessed'
                 || entry.sourceType === 'reported_news' || entry.source === 'reported_news')
             && namedOptions.some(option => {
@@ -746,7 +748,7 @@ function relevantNpcMemories(state, news, npcId, options = [], limit = 3) {
             !common.has(word)) || []);
     const topic = words([state.goal, state.goalMotivation,
         ...options.map(option => `${option.label} ${option.targetId || ''}`)].join(' '));
-    const observations = (state.observations || []).slice(-80).map((item, index) => ({
+    const observations = beliefs.project(state.observations).active.slice(-80).map((item, index) => ({
         item, source: 'observation', order: index + 80,
         text: typeof item === 'string' ? item : item.text || '' }));
     const knownNews = (news || []).filter(item => Array.isArray(item.knownBy)

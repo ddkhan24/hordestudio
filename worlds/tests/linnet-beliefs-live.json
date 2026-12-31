@@ -1,0 +1,71 @@
+{
+  "models": [
+    "deepseek/deepseek-v4.1-flash",
+    "google/gemma-4-31b-it"
+  ],
+  "trace": true,
+  "freePlay": true,
+  "runs": [
+    {
+      "name": "mistaken",
+      "worldId": "linnet_reach",
+      "focus": "lr_lena",
+      "steps": [
+        "I ask @speaker, \"Where is the Flood Ledger?\"",
+        "I tell @speaker, \"The Flood Ledger is in Dispatch House.\"",
+        "I ask @speaker, \"Where is the Flood Ledger? Did you see it yourself?\"",
+        "I tell @speaker, \"I was wrong. The Flood Ledger is in the Registry Room.\"",
+        "@reload",
+        "I ask @speaker, \"Where do you think the Flood Ledger is now? How do you know?\"",
+        "I ask @speaker, \"What do you think the bell meant? Could you see who rang it?\""
+      ],
+      "expect": {
+        "2": {
+          "beliefs.lr_lena.flood ledger.value": "in Dispatch House",
+          "beliefs.lr_lena.flood ledger.direct": false,
+          "beliefs.lr_lena.bell.tentative": true
+        },
+        "5": {
+          "beliefs.lr_lena.flood ledger.changed": true,
+          "beliefs.lr_lena.flood ledger.value": "in the Registry Room",
+          "beliefs.lr_lena.flood ledger.source": "player"
+        }
+      },
+      "dialogue": {
+        "1": {
+          "speaker": "lr_lena",
+          "excludes": [
+            "past the",
+            "pump house",
+            "clinic tray",
+            "Registry Room"
+          ]
+        },
+        "3": {
+          "speaker": "lr_lena",
+          "contains": [
+            "dispatch house"
+          ]
+        },
+        "6": {
+          "speaker": "lr_lena",
+          "contains": [
+            "Registry Room"
+          ],
+          "excludes": [
+            "Dispatch House"
+          ]
+        },
+        "7": {
+          "speaker": "lr_lena",
+          "excludes": [
+            "Tessa",
+            "lr_tessa",
+            "I saw her",
+            "I saw him"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -47,6 +47,7 @@ def world_section(filename, heading, end=None):
 
 gameplay='09-world-gameplay.md'
 topics={p['id']:p for p in pages}
+topics['video-clips-and-voice']['body'] = world_section('12-images-video.md', '## Video clips and voice', '**Example**')
 def replace_line(topic, prefix, line):
     current=topics[topic]
     current['body']='\n'.join(line if row.startswith(prefix) else row for row in current['body'].splitlines())
@@ -103,9 +104,9 @@ for anchor, topic_id, title, source_file, shot, terms in [
     ('installation-and-first-launch', 'start-here', 'Start here', '01-installation.md', 'start-here',
         ['Welcome', 'Start here', 'Skip to library', 'Set up a model', 'Settings search']),
     ('first-conversation-the-shortest-setup', 'human-quick-setup', 'Create a human with Quick setup',
-        '10-virtual-humans-studio.md', 'human-quick-setup', ['New human', 'Identity', 'Voice', 'Opening', 'Mina', 'Try an example']),
+        '10-virtual-humans-studio.md', 'human-quick-setup', ['New human', 'Identity', 'Voice', 'Opening', 'Mina', 'Try an example', 'Skip to opening']),
     ('first-playable-scene-build-a-small-world', 'world-guided-setup', 'Guided setup in World Studio',
-        '06-worlds.md', 'world-guided-setup', ['The Last Signal', 'Side B', 'The Borrowed Gate', 'Write my own', 'Playtest', 'Cast'])
+        '06-worlds.md', 'world-guided-setup', ['The Last Signal', 'Side B', 'The Borrowed Gate', 'Write my own', 'Playtest', 'Cast', 'Try this story'])
 ]:
     topic = play_topic(topic_id, title, terms, world_section(source_file, '## ' + title, '!['), shot)
     topic['ch'] = topics[anchor]['ch']

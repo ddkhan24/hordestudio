@@ -21,6 +21,7 @@ const suites = [
     'cedar_station_browser_audit',
     'world_rpg_browser_audit',
     'world_social_browser_audit',
+    'worlds2_npc_knowledge_browser_audit',
     'world_mobile_play_browser_audit',
     'world_insights_browser_audit',
     'world_draft_actions_browser_audit',

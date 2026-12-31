@@ -1514,12 +1514,20 @@ function processStructuredActions(args) {
                     index, reason: 'unknown_source_npc', npc: obs.source_npc_id });
                 return;
             }
+            const beliefs = globalThis.HordeNpcBeliefs;
+            const listener = sess.entityStates?.[rid];
+            const told = !obs.source_type || obs.source_type === 'told';
+            const place = sourceNpcId ? sess.entityStates?.[sourceNpcId]?.location : sess.playerLocation;
+            const channel = told ? 'hearing' : 'sight';
+            if (beliefs && (!place || listener?.location !== place
+                || !beliefs.canSense(world.entities.find(e => e.id === rid), listener, channel, world.perception?.channels?.[channel])
+                || told && beliefs.question(obs.observation))) return;
             if (!sess.entityStates[rid]) sess.entityStates[rid] = { location: sess.playerLocation };
             (0, __hordeExtractPorts.addNpcKnowledge)(world, sess, rid, {
                 id: 'obs_' + Date.now() + Math.floor(Math.random() * 1000),
                 text: String(obs.observation),
                 sourceType: obs.source_type || 'told',
-                sourceNpcId: sourceNpcId || '',
+                sourceNpcId: sourceNpcId || (obs.source_npc_id === 'player' ? 'player' : ''),
                 confidence: obs.confidence,
                 visibility: obs.visibility,
                 contradicted: obs.contradicted === true,

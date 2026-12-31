@@ -366,14 +366,21 @@ async function requestCompanionClip(companion) {
 }
 
 function editCompanionClipCaption(companion,job){
+    if (!job) return;
+    const timeline = (0, __hordeExtractPorts.getActiveCompanionTimeline)(companion.id);
     const dialog=document.createElement('dialog');dialog.className='vh-clip-caption-dialog';dialog.setAttribute('aria-label','Edit clip caption');
     dialog.innerHTML='<form><h2>Edit caption</h2><label>Public caption<textarea maxlength="1200" rows="3"></textarea></label><p role="status"></p><footer><button type="button">Cancel</button><button type="submit">Save caption</button></footer></form>';
     const input=dialog.querySelector('textarea');input.value=job.caption||'';dialog.querySelector('button').onclick=()=>dialog.close();
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     dialog.querySelector('form').onsubmit=async event=>{event.preventDefault();const save=dialog.querySelector('[type=submit]');save.disabled=true;try{
-        if(vh2Linked(companion)?.clips?.some(clip=>clip.id===job.id))await vhUiCommand((0, __hordeExtractPorts.getActiveCompanionTimeline)(companion.id),'edit_clip_caption',{clipId:job.id,caption:input.value});
+        if (timeline !== (0, __hordeExtractPorts.getActiveCompanionTimeline)(companion.id))
+            throw Error('This life changed. Reopen the clip to edit its caption.');
+        if(vh2Linked(companion)?.clips?.some(clip=>clip.id===job.id))await vhUiCommand(timeline,'edit_clip_caption',{clipId:job.id,caption:input.value});
         else{job.caption=input.value.trim();(0, __hordeExtractPorts.persistCompanionRuntime)(companion);await (0, __hordeExtractPorts.saveState)();}
-        dialog.close();(0, __hordeExtractPorts.renderCompanionSocialPanel)(companion);
+        dialog.close();
+        if ((0, __hordeExtractPorts.state).activeCompanionId === companion.id
+            && (0, __hordeExtractPorts.getActiveCompanionTimeline)(companion.id) === timeline)
+            (0, __hordeExtractPorts.renderCompanionSocialPanel)(companion);
     }catch(error){dialog.querySelector('[role=status]').textContent=error.message;save.disabled=false;}};
     document.body.append(dialog);dialog.showModal();input.focus();
 }
@@ -381,11 +388,17 @@ function editCompanionClipCaption(companion,job){
 async function deleteCompanionClip(companion,job,button){
     if(!job)return;
     if(['submitting','queued','generating','downloading'].includes(job.status))return (0, __hordeExtractPorts.showToast)('Wait for generation to finish before deleting this clip.','info');
+    const timeline = (0, __hordeExtractPorts.getActiveCompanionTimeline)(companion.id);
+    if (!confirm('Delete this clip from this life? This cannot be undone.')) return;
     if(button){button.disabled=true;button.textContent='Deleting…';}
     try{
-        if(vh2Linked(companion))await vhUiCommand((0, __hordeExtractPorts.getActiveCompanionTimeline)(companion.id),'delete_clip',{clipId:job.id});
+        if(vh2Linked(companion)?.clips?.some(clip=>clip.id===job.id))await vhUiCommand((0, __hordeExtractPorts.getActiveCompanionTimeline)(companion.id),'delete_clip',{clipId:job.id});
         else{job.deletedAt=Date.now();(0, __hordeExtractPorts.persistCompanionRuntime)(companion);await (0, __hordeExtractPorts.saveState)();}
-        (0, __hordeExtractPorts.companionClipRequestFeedback).set(companion.id,{text:'Clip deleted.'});(0, __hordeExtractPorts.renderCompanionSocialPanel)(companion);
+        if ((0, __hordeExtractPorts.state).activeCompanionId === companion.id
+            && (0, __hordeExtractPorts.getActiveCompanionTimeline)(companion.id) === timeline) {
+            (0, __hordeExtractPorts.companionClipRequestFeedback).set(companion.id,{text:'Clip deleted.'});
+            (0, __hordeExtractPorts.renderCompanionSocialPanel)(companion);
+        }
     }catch(error){(0, __hordeExtractPorts.showToast)('Could not delete clip: '+error.message,'error');if(button){button.disabled=false;button.textContent='Delete clip';}}
 }
 

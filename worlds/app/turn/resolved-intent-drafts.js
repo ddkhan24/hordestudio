@@ -461,7 +461,7 @@ function buildWorldResolvedIntentDraft(world, session, input, rawIntent, bound =
         } else if (!['speech', 'question', 'observation', 'other'].includes(step.kind)) return null;
         const text = passageText(step, targetName);
         if (kind === 'speech' || kind === 'question') speech.push({ speaker: 'player',
-            listeners: step.target_ids?.length ? [...step.target_ids] : ['player'],
+            listeners: step.target_ids?.length ? [...step.target_ids] : step.recipient_id ? [step.recipient_id] : ['player'],
             quote: step.utterance || step.source_quote,
             action_id: actionId, passage_id: passageId });
         const response = { id: passageId, action_id: actionId, text };
@@ -528,6 +528,13 @@ function worldResolvedIntentPeople(world, beforeSession, afterSession, input, ex
     const physical = globalThis.HordeRpgSimulation;
     const index = physical?.ledger(world, afterSession);
     const displayed = physical?.displayedItem(world, afterSession, input);
+    // Match only words the player supplied. No hidden ID, place, description
+    // or ownership ever goes to the dialogue model for an unknown object.
+    const words = text => ' ' + String(text || '').normalize('NFKC').toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
+    const speech = words(input);
+    const queried = (world.entities || []).filter(e => e.type === 'item' && e.name
+        && speech.includes(words(e.name)));
     return (0, __hordeExtractPorts__.sessionNpcs)(world, afterSession).filter(npc =>
         afterSession.entityStates?.[npc.id]?.location === afterSession.playerLocation
         && (0, __hordeExtractPorts__.isNpcActive)(afterSession.entityStates[npc.id])
@@ -536,7 +543,8 @@ function worldResolvedIntentPeople(world, beforeSession, afterSession, input, ex
         && npc.visible !== false && (!scene || byId.has(npc.id))).map(npc => {
             const npcState = afterSession.entityStates?.[npc.id] || {};
             const perceived = byId.get(npc.id);
-            const observations = (npcState.observations || []).map(item =>
+            const beliefs = globalThis.HordeNpcBeliefs;
+            const observations = (beliefs?.project(npcState.observations).active || npcState.observations || []).map(item =>
                 typeof item === 'string' ? { text: item } : item)
                 .filter(item => item && (!excludedMessageId || item.msgId !== excludedMessageId));
             const conversation = HordeWorldNarration.conversation(
@@ -546,7 +554,18 @@ function worldResolvedIntentPeople(world, beforeSession, afterSession, input, ex
             const sees = globalThis.HordeWorldPerception?.canSeeHere(world, afterSession, npc);
             const memory = physical?.objectMemory(world, afterSession, npc, input, index);
             const socialMemory = globalThis.HordeNpcSocial?.recollection(world, afterSession, npc, input, socialLabels);
+            const object = queried.length === 1 && queried[0];
+            const inquiry = object && /\b(?:where|seen|who has|who took|did you see)\b/iu.test(input);
+            const mentioned = text => words(text).includes(words(object.name));
+            const unknown = inquiry && !memory && !socialMemory
+                && !(sees && (nearby || []).some(e => e.id === object.id || mentioned(e.name)))
+                && !observations.some(o => o.allowedToShare !== false && o.sourceType !== 'unknown' && mentioned(o.text))
+                && !(Array.isArray(npc.dialogueTopics) && npc.dialogueTopics.some(t => mentioned(t.topic) || mentioned(t.reply)))
+                && !mentioned(npc.persona || npc.personality);
             return { id: npc.id, name: perceived?.name || npc.name,
+                ...(unknown ? { noLocationEvidence: true } : {}),
+                canHear: beliefs?.canSense(npc, npcState, 'hearing', world.perception?.channels?.hearing),
+                recollection: beliefs?.recall(npcState.observations, input) || undefined,
                 ...(socialMemory ? { socialMemory } : {}),
                 ...(sees && displayed ? { displayedByPlayer: { name: displayed.name, detail: displayed.detail } } : {}),
                 ...(memory ? { objectMemory: memory } : {}),

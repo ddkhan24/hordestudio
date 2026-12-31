@@ -135,7 +135,8 @@ assert.doesNotMatch(urgentNode.textContent, /guarded train|platform sealed/,
     'remote details leaked into the player-facing status area');
 assert.equal(urgentNode.hidden, false);
 const prompt = context.getLivingWorldPrompt(world, sess, []);
-assert.match(prompt, /Developments NOT yet reachable[^\n]*Station closure/);
+assert.match(prompt, /Station closure.*outcome elsewhere is not yet known/);
+assert.doesNotMatch(prompt, /guarded train|platform sealed/);
 assert.doesNotMatch(prompt, /Developments reachable in this scene[^\n]*Station closure/);
 
 // Cancellation after firing closes the deadline consequence so the banner
