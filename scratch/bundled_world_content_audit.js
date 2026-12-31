@@ -58,7 +58,16 @@ for(const w of worlds){
 }
 assert.equal(introductionCount,11);
 const bell=worlds.find(w=>w.id==='world_bellwether_2005');
-assert.equal(bell.locations.length,299);
+assert.equal(bell.locations.filter(p=>!p.mapWater).length,299);
+assert(bell.description.includes(bell.locations.length+' explorable places'));
+assert.deepEqual(bell.locations.filter(p=>p.mapWater).map(p=>p.mapWater).sort(),['Lake','Pool']);
+for (const water of bell.locations.filter(p=>p.mapWater)) {
+ const bank=bell.locations.find(p=>p.id===water.parentLocationId);
+ assert(water.explicitAccessOnly && water.exits.length===1 && bank);
+ assert(water.exits[0].targetLocationId===bank.id && water.exits[0].mode==='swim');
+ assert(bank.exits.some(e=>e.targetLocationId===water.id && e.mode==='swim' && e.travelTime===1));
+ assert(!bell.entities.some(n=>n.schedule?.some(b=>b.locationId===water.id)));
+}
 assert.equal(bell.entities.filter(n=>n.type==='npc').length,296);
 for(const n of bell.entities.filter(n=>n.type==='npc')){assert(n.homeLocation,n.id);assert(n.schedule.some(b=>b.time==='00:00'&&b.locationId===n.homeLocation)||n.id.startsWith('bw_resident_'));}
 const edited=copy(old.find(w=>w.id==='world_policy_panic_bramble_pike'));

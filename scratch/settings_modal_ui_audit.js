@@ -3,7 +3,7 @@ const fs = require('node:fs');
 
 const html = fs.readFileSync('index.html', 'utf8');
 const css = fs.readFileSync('style.css', 'utf8');
-const app = fs.readFileSync('app.js', 'utf8');
+const app = fs.readFileSync('ui/settings-ui.js', 'utf8');
 
 let passed = 0;
 function test(name, fn) {

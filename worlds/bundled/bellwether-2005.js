@@ -168,6 +168,21 @@ function createBellwether2005World() {
         connect(String(anchor).startsWith('bw_') ? anchor : `bw_${anchor}`, `bw_${key}`, minutes);
     });
 
+    // Keep the shop and scheduled residents on the dry side of each landing.
+    for (const [anchor, id, name, kind, description] of [
+        ['bw_pool','bw_pool_lanes','Lap lanes','Pool','Red lane dividers knock against the tiles. A steel ladder leads up to the concrete deck beside the snack window.'],
+        ['bw_lakepark','bw_lake_shallows','Buoy line','Lake','A yellow rope sags between the floats. Beyond it you can see the private docks. The public beach is a short swim back.']
+    ]) {
+        const bank = byId.get(anchor);
+        bank.mapTerrain = kind;
+        const water = add(id,name,bank.region,'outdoor',description,{
+            parentLocationId:anchor, explicitAccessOnly:true, mapWater:kind, mapGlyph:'swimmer'
+        });
+        for (const [from,to] of [[bank,water],[water,bank]]) {
+            from.exits.push({text:'to '+to.name,targetLocationId:to.id,travelTime:1,mode:'swim',physicalDoor:false});
+        }
+    }
+
     add('bw_mall', 'Bellwether Mall', 'Commercial Belt', 'area', 'A climate-controlled town square with two department-store anchors, a fountain, food court, pay phones and the social geography of 2005.', { population: 4300, food: 74, unrest: 15, simulateSettlement: true, controlFactionId: 'bw_mall_faction' });
     connect('bw_crossroads', 'bw_mall', 7);
     const mallUnits = [

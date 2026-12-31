@@ -93,7 +93,11 @@ const root = path.resolve(__dirname, '..');
         const act = async (text, expected) => {
             await page.locator('#world-user-input').fill(text);
             await page.locator('#world-user-input').press('Enter');
-            await feedback.filter({ hasText: expected }).waitFor();
+            await feedback.filter({ hasText: expected }).waitFor({state:'attached'});
+            const latest = page.locator('#world-messages-container .world-room-result').last();
+            const duplicate = await feedback.getAttribute('data-duplicate');
+            await (duplicate ? latest : feedback).filter({hasText:expected}).waitFor();
+            if (duplicate) assert(!await feedback.isVisible(), 'Receipt repeated above composer');
             await page.waitForFunction(() => !worldMutationInProgress && !worldTurnInProgress);
         };
         const current = () => page.evaluate(() => {
@@ -131,20 +135,22 @@ const root = path.resolve(__dirname, '..');
         assert.equal(await page.locator('#world-user-input').inputValue(), 'go to Lobby');
         await act('go to the Lobby', 'You move to Lobby.');
         assert.equal(await page.locator('#world-mobile-clock').innerText(), '5:02 PM');
-        await page.locator('#world-action-dismiss').click();
+        assert(!await page.locator('#world-action-dismiss').isVisible());
         if (process.env.HORDE_WORLD_MOBILE_SCREENSHOT_PREFIX)
             await page.locator('#toast-container').getByText(/your change was not saved/i).first().waitFor({ state: 'hidden' });
         await screenshot('lobby');
         await page.locator('#world-room-quick-actions').getByText('Room actions').click();
         await page.locator('#world-room-object-list').getByText('Open Cabinet', { exact: true }).waitFor();
         await screenshot('actions');
-        await page.locator('#world-hud-toggle').click();
+        await page.locator('#world-panel-close').click();
+        assert.equal(await page.locator('#world-status-panel').isVisible(), false);
         await page.setViewportSize({ width: 1330, height: 900 });
-        await page.locator('#world-hud-toggle').click();
+        await page.locator('#world-status-panel').waitFor({state:'visible'});
         const lobby = await current();
         assert.equal(lobby[3] - start[3], 2);
         await act('Take the Studio Key', 'not within reach');
         assert.deepEqual(await current(), lobby);
+        await page.locator('#world-action-dismiss').click();
         await act('open the cabinet', 'You open Cabinet.');
         await act('pick up Studio Key', 'You take Studio Key.');
         await act('take Blue Mug', 'You take Blue Mug.');

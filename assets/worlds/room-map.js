@@ -5,6 +5,8 @@
     const plan = root.HordeRoomPlan;
     const drafts = new WeakMap();
     const glyphs = {
+        swimmer:'M11 2h3v3h-3zM1 6l4-4 6 5-2 2-4-4-2 2zM0 10h3V9h2v1h5V9h2v1h4v2h-4v-1h-2v1H5v-1H3v1H0zM2 14h4v1H2zm7 0h5v1H9z',
+        pier:'M1 4h14v3H1zM3 1h2v10H3zm8 0h2v10h-2zM1 13h4v-1h2v1h5v-1h2v2H1z',
         forest: 'M7 0h2v2h2v2h2v2h-2v1h2v2h2v2H9v4H7v-4H1V9h2V7h2V6H3V4h2V2h2z',
         lake: 'M1 4h3V2h2v2h4V2h2v2h3v2h-3V4h-2v2H6V4H4v2H1zM1 10h3V8h2v2h4V8h2v2h3v2h-3v-2h-2v2H6v-2H4v2H1z',
         field: 'M1 4h2v3h2v3h2V1h2v9h2V7h2V4h2v5h-2v3H9v3H7v-3H3V9H1z',
@@ -15,6 +17,7 @@
         hall: 'M1 4h14v2H1zM1 10h14v2H1zM2 7h2v2H2zM7 7h2v2H7zM12 7h2v2h-2z',
         stairs: 'M1 12h3V9h3V6h3V3h5v2h-3v3H9v3H6v3H1z',
         outside: 'M7 1h2v2H7zM7 13h2v2H7zM1 7h2v2H1zM13 7h2v2h-2zM6 5h4v1h1v4h-1v1H6v-1H5V6h1zM3 3h2v2H3zM11 3h2v2h-2zM11 11h2v2h-2zM3 11h2v2H3z',
+        village:'M0 6h3V3h3v3h2v8H5v-4H3v4H0zM8 3h3V0h2v3h3v11h-2V8h-3v6H9V5H8z',
         building: 'M2 14V2h12v12h-4v-4H6v4zM4 4v3h3V4zM9 4v3h3V4z',
         room: 'M2 2h12v12H9v-2h3V4H4v8h3v2H2z',
         area: 'M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z',
@@ -68,7 +71,7 @@
     const row = (parent, cls='') => el('div',parent,'rm-row '+cls);
     const caption = (parent,text) => el('h4',parent,'rm-caption',text);
     function routeState(link, live) {
-        const entry = link.entries[0];
+        const entry = link.entries.find(e=>e.from.id===live?.currentLocationId) || link.entries[0];
         const req = live?.requirement(entry);
         const locked = req ? !req.ok || req.canUnlock : root.HordeMapEditor.connectionLock(link).locked;
         const door = entry.exit?.physicalDoor || req?.open || req?.closed;
@@ -97,37 +100,177 @@
         if (link.isOneWay && (!live || link.entries[0].exit?.isOneWay || live.director))
             path(g,'M-5 7l5 6 5-6',{'stroke-width':2});
     }
-    function terrain(surface,scene) {
-        const {width:w,height:h}=scene;
-        const grove=['Forest','Woods','Summer camp','Park','Rural school'].includes(scene.terrain);
-        // Reproducible pixel textures. No images, labels or implied exits.
-        for(let i=0;i<w*h/4000;i++){
-            const x=14+((i+19)*167)%Math.floor(w-32),y=12+((i+1)*257)%Math.floor(h-32);
-            if([...scene.points.values()].some(p=>Math.abs(p.x-x)<104&&Math.abs(p.y-y)<64))continue;
-            const tree=grove&&i%3;
-            path(surface,'M'+x+' '+y+(tree?'h4v4h4v4h3v4h-7v5h-4v-5h-7v-4h3v-4h4z':'v4h4v-7m4 4v4'),
-                {stroke:'#42434b','stroke-width':2,fill:tree?'#313238':'none','shape-rendering':'crispEdges'});
+    // Small orthographic tiles in one ink family. Scenery has no hit targets,
+    // routes or world IDs. The only navigable lines come from plan.route().
+    const stamps = {
+        tree:'M-1 -12h3v3h2v3h2v3h-2v2h3v3h2v3H2v4h-4V5h-7V2h2v-3h3v-2h-2v-3h2v-3h3Z',
+        grass:'M-6 -3h2v4h-2zM-2 -6h2v7h-2zM2 -2h2v3H2z',
+        reed:'M-7 -5h2v6h-2zM-2 -10h2v11h-2zM3 -7h2v8H3zM-8 3H6v1H-8z',
+        wave:'M-9 0h5v-2h5v2h5v-2h5v2H6v2H1V0h-5v2h-5Z',
+        roof:'M-11 -3h3v-3h3v-3h3v-3h4v3h3v-2h3v8h3v3h-3v9H2V3h-4v6h-6V0h-3Z M-6 2v3h2V2Z M4 2v3h2V2Z',
+        blocks:'M-12 10V-6h6v-5h10v7h7v14Z M-3 -8v3h3v-3Z M-3 -2v3h3v-3Z M-3 4v3h3V4Z M6 -1v2h2v-2Z M6 4v3h2V4Z',
+        hill:'M-14 6v-3h3V0h3v-4h3v-4h3v-4h4v4h3v4h3v4h3v3h3v3Z M-8 3h4v-4h3v-5h-2v3h-2v3h-3Z',
+        dune:'M-12 2h5v-3h5v-3h5v3h4v3h6v2h-7V2H2v-3h-3v3h-5v2h-6Z'
+    };
+    function terrain(surface,scene,small=false,selectWater=null) {
+        const {width:w,height:h,terrain:kind}=scene;
+        if (kind==='Plain') return;
+        const layer=svg(surface,'g',{'aria-hidden':true,'pointer-events':'none',
+            'data-ground':kind,'shape-rendering':'crispEdges'});
+        const unit=small?1:2;
+        const snap=x=>Math.round(x/unit)*unit;
+        const lake=scene.lake, pool=kind==='Pool', coast=['Coast','Marsh','Sea'].includes(kind);
+        const waterPlaces=[...scene.points.values()].filter(p=>p.place?.mapWater);
+        function waterShape(shape) {
+            if (!selectWater || waterPlaces.length!==1) return;
+            const hit=shape.cloneNode(false);
+            hit.setAttribute('fill','transparent');
+            hit.setAttribute('stroke','none');
+            hit.setAttribute('cursor','pointer');
+            hit.setAttribute('data-water-target',waterPlaces[0].place.id);
+            hit.onclick=()=>selectWater(waterPlaces[0].place.id);
+            surface.append(hit);
         }
-        if(scene.lake) {
-            const water=svg(surface,'g',{transform:'translate('+w/2+' '+h/2+') scale('+((w/2-216)/130)+' '+((h/2-136)/80)+')'});
-            path(water,'M-130 4Q-128 -56 -68 -62T26 -76Q126 -64 130 -9T70 59Q35 60 3 75T-78 58Q-130 36 -130 4Z',
-                {fill:'#282a31',stroke:'#82838c','stroke-width':2,'stroke-dasharray':'9 3'});
-            for(let i=-2;i<3;i++)for(let j=-1;j<2;j++)
-                path(water,'M'+(j*57-12+i*5)+' '+i*19+'h6v-3h6v3h6v-3h6',{stroke:'#858690','stroke-width':2});
+        const waterOnly=kind==='Crossing';
+        const forest=['Park','Forest','Woods','Summer camp','Rural school','Trail'].includes(kind);
+        const city=['City','Street'].includes(kind);
+        const land='#263831', shade='#2f443b', water='#172b2d', bank='#829582';
+        svg(layer,'rect',{width:w,height:h,fill:waterOnly?water:land});
+        // A fixed grid keeps shorelines and vegetation stable across clock ticks.
+        const step=small?5:10;
+        const edge=x=>snap(h*((kind==='Sea' ? .55:.62)+.04*Math.cos(8*x/w)+.026*Math.sin(18*x/w)));
+        const shore=y=>snap(w*(.122+.033*Math.cos(8*y/h)+.02*Math.sin(23*y/h)));
+        const radius=(x,y)=>Math.hypot((x-w/2)/(.24*w),(y-h/2)/(.22*h));
+        const wet=(x,y)=>waterOnly ? x>shore(y) && w-x>shore(h-y) :
+            coast ? y>=edge(x) : pool ? Math.abs(x-w/2)<.24*w && Math.abs(y-h/2)<.285*h : lake && radius(x,y)<1+.07*Math.sin(23*x/w);
+        const outline=(size,fn,vertical)=>{
+            let d='M0 0';
+            for(let a=0;a<size;a+=step)d+=(vertical?'H':'V')+fn(a)+(vertical?'V':'H')+Math.min(size,a+step);
+            return d;
+        };
+        if (waterOnly) {
+            for (const reverse of [false,true]) {
+                const shape=outline(h,shore,true)+' H0Z';
+                path(layer,shape,{fill:shade,stroke:bank,'stroke-width':unit,transform:reverse?'translate('+w+' '+h+') rotate(180)':''});
+            }
+        } else if(coast) {
+            const bankLine=outline(w,edge,false).slice(4);
+            const shape='M0 '+h+bankLine+' V'+h+'Z';
+            if(kind==='Sea')path(layer,shape,{fill:water,stroke:'#817758','stroke-width':small?5:18});
+            waterShape(path(layer,shape,{fill:water,stroke:bank,'stroke-width':unit}));
+        } else if(pool) {
+            waterShape(svg(layer,'rect',{x:w*.26,y:h*.215,width:w*.48,height:h*.57,fill:water,
+                stroke:bank,'stroke-width':small?2:7}));
+            for(let lane=1;lane<4;lane++)
+                path(layer,'M'+w*.26+' '+h*(.215+.57*lane/4)+'h'+w*.48,
+                    {stroke:'#446566','stroke-width':unit,'stroke-dasharray':'9 5'});
+        } else if(lake) {
+            let d='';
+            for(let i=0;i<80;i++){
+                const a=i*Math.PI/40, r=1+.08*Math.sin(5*a)+.06*Math.sin(3*a+1);
+                d+=(i?'H':'M')+snap(w*(.5+.24*Math.cos(a)*r))+(i?'V':' ')+snap(h*(.5+.22*Math.sin(a)*r));
+            }
+            waterShape(path(layer,d+'Z',{fill:water,stroke:bank,'stroke-width':unit}));
+        }
+        if (!lake && !coast && !small) {
+            for(const pt of waterPlaces) {
+                const shape=svg(layer,'rect',{x:pt.x-94,y:pt.y-65,width:188,height:130,
+                    rx:pt.place.mapWater==='Pool'?1:58,stroke:bank,'stroke-width':2,fill:water});
+                waterShape(shape);
+            }
+        }
+        const sets=new Map();
+        const add=(key,x,y,size,fill)=>{
+            const id=key+fill+size;
+            const group=sets.get(id)||{size,fill,pieces:[]};
+            group.pieces.push([snap(x)/size,snap(y)/size,key]);
+            sets.set(id,group);
+        };
+        // Absolute glyph coordinates are local to each tile. Group repeated
+        // motifs with one transform per stamp and cap the work for big maps.
+        const stride=small?17:Math.max(30,Math.ceil(Math.sqrt(w*h/550)));
+        let seed=425;
+        const roll=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+        const occupied=[...scene.points.values()];
+        for(let row=0;row<h/stride;row++) for(let col=0;col<w/stride;col++) {
+            const x=snap((col+.25+.5*roll())*stride),y=snap((row+.35+.5*roll())*stride);
+            const n=roll();
+            if (x>w-8 || y>h-5 || x<8 || y<7)continue;
+            if (occupied.some(p=>Math.abs(p.x-x)<(small?16:30) && Math.abs(p.y-y)<(small?16:37)))continue;
+            const size=small ? .5 : 1;
+            if (wet(x,y)) {
+                if (n<.36) add('wave',x,y,size,'#506b68');
+                continue;
+            }
+            if(pool)continue;
+            const clump=Math.sin(x/stride*.93)+Math.cos(y/stride*1.41);
+            const main=city?'blocks':kind==='Village'?'roof':kind==='Desert'?'dune':kind==='Hills'?'hill':
+                kind==='Marsh' && y>h*.45?'reed':forest||waterOnly||coast||lake?'tree':'grass';
+            if (n<.24+clump*.19 && (main!=='roof'||n<.2)) {
+                add(main,x,y,n<.1?size*1.5:size,n<.18?'#59745d':'#425f50');
+            } else if (n<.68) add(city||kind==='Desert'?'dune':'grass',x,y,size,shade);
+        }
+        for(const {size,fill,pieces} of sets.values()){
+            const batch=svg(layer,'g',{fill,transform:'scale('+size+')','fill-rule':'evenodd'});
+            for(const [x,y,key] of pieces)svg(batch,'path',{transform:'translate('+x+' '+y+')',d:stamps[key]});
         }
     }
+
+    function journey(surface,trip,small) {
+        const w=small?300:630, h=small?132:350;
+        const water=['ferry','boat'].includes(trip.mode);
+        terrain(surface,{width:w,height:h,terrain:water?'Crossing':trip.mode==='train'?'Hills':'Rural school',points:new Map()},small);
+        const d=small?'M24 71 C102 -12 186 145 276 60':'M56 188 C215 46 412 343 574 158';
+        if (!water) {
+            path(surface,d,{stroke:'#718573','stroke-width':small?10:24});
+            path(surface,d,{stroke:'#21302d','stroke-width':small?8:20});
+        }
+        const curve=path(surface,d,{stroke:'#d6d6b8','stroke-width':small?1.6:3,
+            'stroke-dasharray':trip.mode==='train'?'2 4':small?'4 4':'8 7'});
+        const length=curve.getTotalLength();
+        const t=Math.max(0,Math.min(1,Number(trip.progress)||0));
+        for(const step of [0,1]) {
+            const {x,y}=curve.getPointAtLength(length*step);
+            svg(surface,'circle',{cx:x,cy:y,r:small?5:9,fill:'#f7e7b7',stroke:'#172b2d','stroke-width':2});
+        }
+        const point=curve.getPointAtLength(length*t);
+        const vehicle=svg(surface,'g',{transform:'translate('+point.x+' '+point.y+') scale('+(small?1:1.75)+')',
+            class:'rm-vehicle', 'data-you':true});
+        svg(vehicle,'circle',{r:14,fill:'#172b2d',stroke:'#eabe72','stroke-width':1.3});
+        const shape=water?'M-10 2H10L5 8H-6Z M-1 -9H0V0H-1Z M1 -8L8 0H1Z':
+            trip.mode==='car'?'M-10 -2H-7L-4 -6H4L7 -2H10V4H-10Z M-7 5H-3V7H-7Z M3 5H7V7H3Z':
+            'M-10 -7H8L11 2V5H-10Z M-8 -5V0H-4V-5Z M-2 -5V0H2V-5Z M4 -5V0H8L7 -5Z M-7 6H-3V8H-7Z M4 6H8V8H4Z';
+        path(vehicle,shape,{stroke:'none',fill:'#ffca71','fill-rule':'evenodd'});
+        const text=(x,y,content,align='middle')=>svg(surface,'text',{x,y,'text-anchor':align,
+            fill:'#fff8dc','font-size':small?12:17,'font-weight':600,stroke:'#192e28','stroke-width':4,'paint-order':'stroke'},content);
+        text(small?9:20,small?113:260,cut(trip.from,small?17:26),'start');
+        text(w-(small?9:20),small?23:98,cut(trip.to,small?17:26),'end');
+        if (!small || t>.21) text(point.x,point.y+(small?25:44),'You');
+    }
+
+    const boatRoute=link=>link.entries.some(entry=>['ferry','boat'].includes(entry.exit?.mode));
     function drawRoute(surface, scene, link, live, extra) {
         const {points}=scene;
         const a=points.get(link.sourceId), b=points.get(link.targetId);
         if(!a||!b) return;
         if(scene.kind==='landscape'){
-            const d='M'+plan.route(a,b).join(' L');
-            const road=['Road','Highway','Street','Rural school'].includes(scene.terrain);
+            const boat=boatRoute(link);
+            const d='M'+plan.route(a,b,boat).join(' L');
+            const swim=link.entries.some(entry=>entry.exit?.mode==='swim');
+            const road=!swim && !boat && ['Road','Highway','Street','Rural school','Village','City','Marsh'].includes(scene.terrain);
+            const {locked}=routeState(link,live);
             if(road){
-                path(surface,d,{stroke:'#6d6e75','stroke-width':32});
-                path(surface,d,{stroke:'#292b31','stroke-width':28});
+                path(surface,d,{stroke:'#788674','stroke-width':24});
+                path(surface,d,{stroke:'#23332f','stroke-width':20});
             }
-            path(surface,d,{stroke:'#b2b3bb','stroke-width':road?2:4,'stroke-dasharray':road?'15 12':'6 6'});
+            const track=path(surface,d,{'pointer-events':'none',stroke:locked?'#e9a597':boat?'#aed2e9':swim?'#8bd9d4':'#e7ddba','stroke-width':road?2:4,
+                'stroke-dasharray':locked?'3 8':boat?'12 7 2 7':road?'15 12':'6 6'});
+            if(locked){
+                const pos=track.getPointAtLength(track.getTotalLength()/2);
+                const mark=svg(surface,'g',{color:'#ffc7ac'});
+                svg(mark,'circle',{cx:pos.x,cy:pos.y,r:14,fill:'#2b241e'});
+                icon(mark,'lock',pos.x-9,pos.y-9,18);
+            }
             return;
         }
         const edge=plan.threshold(a,b);
@@ -169,8 +312,9 @@
         const box={x:-w/2,y:-h/2,width:w,height:h};
         if(type==='landmark'){
             svg(group,'rect',{...box,fill:'transparent'});
-            svg(group,'circle',{cx:0,cy:-12,r:21,class:'rm-floor'});
-            svg(group,'rect',{x:-w/2,y:10,width:w,height:people.length?57:26,rx:5,fill:'#101115'});
+            svg(group,'circle',{cx:0,cy:-12,r:22,class:'rm-floor'});
+            if(selected)svg(group,'circle',{cx:0,cy:-12,r:26,stroke:'#ffcf71',fill:'none','stroke-width':3});
+            svg(group,'rect',{x:-w/2,y:10,width:w,height:people.length?57:26,rx:4,fill:'#172720'});
 
         } else if(type==='street'){
             const line='M'+pt.spine.map(([px,py])=>[px-x,py-y]).join(' L');
@@ -194,7 +338,7 @@
         const wide=type==='hall'||type==='street';
         const labelY=type==='landmark'?28:wide?(people.length?-10:5):people.length?3:18;
         if(type==='landmark')icon(group,glyphs[pt.icon]?pt.icon:plan.symbol(place),-11,-23,22);
-        else if(!wide)icon(group,plan.symbol(place),-12,people.length?-33:-25,24);
+        else if(!wide)icon(group,place.mapWater?'swimmer':plan.symbol(place),-12,people.length?-33:-25,24);
         if(childCount && !wide && (type==='lot'||type==='landmark'))
             svg(group,'text',{x:w/2-18,y:-h/2+26,'text-anchor':'end',class:'rm-tiny'},'+'+childCount);
         const maxWidth=wide?166:w-32;
@@ -270,6 +414,127 @@
         }
         return positions;
     }
+
+    // Read-only inset. The caller supplies a player projection, never the director's
+    // locations or roster. Keep the same topology and floor choice as the full map.
+    function preview(host, known, at, people, trip, blocked) {
+        const links = root.HordeMapEditor.connections(known);
+        const scene = plan.layout(known.locations, links, at, 7);
+        const points = [...scene.points.values()];
+        if (!trip && !scene.points.has(at)) {
+            host.replaceChildren();
+            host.hidden = true;
+            return;
+        }
+        const fragment = document.createDocumentFragment();
+        const surface = svg(fragment, 'svg', {viewBox:'0 0 300 132', 'aria-hidden':'true'});
+        const ink = '#c6d4be', paper = '#263832', gold = '#ffcf71';
+        const label = (x,y,name,align='middle') => svg(surface,'text',{
+            x,y,fill:'#f4f0dc',stroke:paper,'stroke-width':3,'paint-order':'stroke',
+            'text-anchor':align,'font-size':12,'font-weight':600
+        }, name);
+        const marker = (x,y) => {
+            svg(surface,'circle',{cx:x,cy:y,r:10,fill:gold,stroke:paper,'stroke-width':2});
+            svg(surface,'circle',{cx:x,cy:y,r:4,fill:paper,'data-you':'true'});
+            const count = Math.min(people.length,4);
+            for (let i=0;i<count;i++) {
+                const angle=(i-1.5)*.68;
+                svg(surface,'circle',{cx:x+16*Math.cos(angle),cy:y+16*Math.sin(angle),r:3.6,
+                    fill:'#f6f2e6',stroke:paper,'stroke-width':1.4,'data-companion':i});
+            }
+        };
+        if (trip) {
+            journey(surface,trip,true);
+        } else {
+            const bounds = axis => {
+                const values=points.map(p=>p[axis]);
+                return [Math.min(...values), Math.max(...values)];
+            };
+            const [left,right]=bounds('x'), [top,bottom]=bounds('y');
+            const sx=Math.min(.62,218/(right-left || 1)), sy=Math.min(.55,74/(bottom-top || 1));
+            const open=scene.kind==='landscape' || scene.kind==='street';
+            const xy=(x,y)=>open ? [17+x/scene.width*266,7+y/scene.height*110] :
+                [150+(x-(left+right)/2)*sx,60+(y-(top+bottom)/2)*sy];
+            if(open) {
+                const dots=points.map(p=>{const [x,y]=xy(p.x,p.y);return {x,y};});
+                terrain(surface,{...scene,points:dots,width:300,height:132},true);
+                if(scene.kind==='street') {
+                    const line='M'+scene.axis.spine.map(([x,y])=>xy(x,y)).join(' L');
+                    path(surface,line,{stroke:'#657762','stroke-width':10});
+                    path(surface,line,{stroke:'#172b2d','stroke-width':7});
+                }
+            }
+            for (const link of links) {
+                const a=scene.points.get(link.sourceId), b=scene.points.get(link.targetId);
+                if (!a || !b) continue;
+                const closed=(a.place.id===at && blocked.has(b.place.id)) || (b.place.id===at && blocked.has(a.place.id));
+                const via=plan.route(a,b,boatRoute(link));
+                const route=scene.kind==='street' && via ? via : [[a.x,a.y],...(via || []),[b.x,b.y]];
+                svg(surface,'path',{d:'M'+route.map(([x,y])=>xy(x,y).join(',')).join(' L'),fill:'none',
+                    stroke:closed?'#e9a597':boatRoute(link)?'#aed2e9':ink,'stroke-width':3,'stroke-dasharray':closed?'4 4':boatRoute(link)?'5 4':'none'});
+            }
+            for (const point of points) {
+                const [x,y]=xy(point.x,point.y);
+                const focus=point.place.id===at;
+                const w=Math.max(32,Math.min(96,(point.w||84)*sx-3));
+                const h=Math.max(25,Math.min(48,(point.h||60)*sy-3));
+                const group=svg(surface,'g',{transform:'translate('+x+' '+y+')',color:ink});
+                svg(group,'title',{},point.place.name);
+                if(open){
+                    if(!focus){
+                        svg(group,'circle',{r:12,fill:paper,stroke:ink,'stroke-width':1.4});
+                        icon(group,glyphs[point.icon]?point.icon:plan.symbol(point.place),-7,-7,14);
+                    }
+                    continue;
+                }
+                svg(group,'rect',{x:-w/2,y:-h/2,width:w,height:h,rx:scene.kind==='building'?0:4,
+                    fill:focus?'#405047':paper,stroke:focus?gold:ink,'stroke-width':focus?2:1.25});
+                if (!focus) icon(group, glyphs[point.icon]?point.icon:plan.symbol(point.place),-9,-9,18);
+            }
+            const focus=scene.points.get(at);
+            const [x,y]=xy(focus.x,focus.y);
+            marker(x,y);
+            // Put text in the margins of a narrow north/south plan. In a busy
+            // floor plan the gold marker and key keep all doorways legible.
+            if(open) {
+                const boxes=[];
+                for (const point of [focus,...points.filter(p=>p!==focus)]) {
+                    const [px,py]=xy(point.x,point.y);
+                    const name=point===focus?'You':cut(point.place.name,16);
+                    const size=3.65*name.length+3;
+                    const mid=Math.max(size+2,Math.min(298-size-2,px));
+                    for (const dy of [23,-19]) {
+                        const line=py+dy;
+                        if (line<12||line>130||boxes.some(b=>Math.abs(b.mid-mid)<b.size+size&&Math.abs(b.line-line)<14)) continue;
+                        if (points.some(p=>{const [xx,yy]=xy(p.x,p.y);return Math.abs(xx-mid)<size+12&&Math.abs(yy-line+4)<17;})) continue;
+                        label(mid,line,name);
+                        boxes.push({mid,size,line});
+                        break;
+                    }
+                }
+            } else if (right === left && points.length <= 4) {
+                for (const point of points) {
+                    const [,row] = xy(point.x,point.y);
+                    const me = point === focus;
+                    label(me?93:205,row+4,me?'You':cut(point.place.name,13),me?'end':'start');
+                }
+            } else if (points.length <= 3 && bottom === top) {
+                for (const point of points) {
+                    const [column,row] = xy(point.x,point.y);
+                    label(column,row+39,point===focus?'You':cut(point.place.name,10));
+                }
+            }
+        }
+        const caption=el('span',fragment,'world-map-key');
+        const party = people.length ? ' · '+people.length+' nearby' : '';
+        caption.textContent=trip ? Math.round(100*trip.progress)+'% travelled' + party :
+            '◉ You' + party + (blocked.size ? ' · Blocked route' : '');
+        host.setAttribute('aria-label', 'Open full map. ' + (trip ? trip.heading : scene.points.get(at).place.name) + party);
+        el('span',caption,'','Full map ↗');
+        host.replaceChildren(fragment);
+        host.hidden=false;
+    }
+
 
     function create(ports) {
         function render(host, world, api) {
@@ -443,30 +708,22 @@
                     el('p',viewport,'rm-empty',architect?'Add a first room or start with a house.':'No known places yet.');
                 } else {
                     surface = svg(viewport,'svg',{viewBox:'0 0 '+scene.width+' '+scene.height,'class':'rm-drawing',
-                        role:'group','aria-label':'Connected rooms'});
+                        role:'group','aria-label':scene.kind==='building'?'Connected rooms':scene.kind==='ride'?'Journey':'Known places'});
                     extra={next:0,counts:new Map(),numbers:new Map()};
                     if(scene.kind==='ride'){
                         const trip=live?.trip;
                         const active=place.id===api.currentLocationId;
-                        const progress=active && trip ? trip.progress:0;
-                        const text=(x,y,content,align='middle')=>svg(surface,'text',{x,y,'text-anchor':align,class:'rm-name'},content);
-                        text(315,76,active && trip ? (trip.atStop?'Stopped':trip.remaining+' min left'):cut(place.name,46));
-                        path(surface,'M62 182H568',{stroke:'#888a93','stroke-width':3,'stroke-dasharray':'6 6'});
-                        for(const x of [62,568])svg(surface,'circle',{cx:x,cy:182,r:9,fill:'#141519',stroke:'#eff0f2','stroke-width':3});
-                        const vehicle=svg(surface,'g',{transform:'translate('+(62+506*progress)+' 182)',class:'rm-vehicle'});
-                        svg(vehicle,'circle',{r:15,fill:'#efeff1',stroke:'#151619','stroke-width':4});
-                        svg(vehicle,'rect',{x:-4,y:-4,width:8,height:8,fill:'#151619'});
-                        if(active&&trip) {
-                            text(52,220,cut(trip.from,28),'start');
-                            text(578,220,cut(trip.to,28),'end');
-                            text(315,145,'You · '+cut(place.name,34));
-                        }
-
+                        if(active && trip) {
+                            journey(surface,trip,false);
+                            svg(surface,'text',{x:315,y:42,'text-anchor':'middle',class:'rm-name'},
+                                cut(place.name,34)+' · '+(trip.atStop?'Stopped':trip.remaining+' min left'));
+                        } else svg(surface,'text',{x:315,y:165,'text-anchor':'middle',class:'rm-name'},cut(place.name,46));
                     }
+                    if(scene.kind==='street')terrain(surface,scene);
                     if (scene.kind==='building') svg(surface,'rect',{x:plan.padding,y:plan.padding,
                         width:scene.width-2*plan.padding,height:scene.height-2*plan.padding,fill:'#16171c',stroke:'#ededf0','stroke-width':11});
                     if(scene.kind==='landscape') {
-                        terrain(surface,scene);
+                        terrain(surface,scene,false,id=>focus(id));
                         for (const link of links) drawRoute(surface,scene,link,live,extra);
                     }
                     for (const pt of scene.points.values()) drawPlace(surface,pt,pt.place.id===state.selected,
@@ -580,9 +837,11 @@
                     staffRow.hidden=!(city||type==='Rural school'||Object.hasOwn(plan.stores,type));
                     name.placeholder=city?'Street name':'Name this '+(type==='Custom'?'building':type.toLowerCase());
                     hint.textContent=(origin?'Connect to '+title(origin)+'. ':'Start a new plan. ')+(city?'Each address includes its interior or paths.':
-                        type==='Summer camp'?'A shore loop with cabins, a mess hall and a forest trail. Search the cave for a hidden passage.':
+                        type==='Summer camp'?'Cabins, forest trails and a hidden grotto. Stop 2 includes a swimming cove with a route back to the beach.':
+                        type==='Pool'?'Start on the deck. Swim to the lanes and climb out by the ladder. Minutes apply each way.':
+                        type==='Sea'?'Follow the coast or swim in the shallows. Return to the same beach.':
                         type==='Rural school'?'School at stop 1, fields at 2 and a village at 4. Choose how to travel the country road.':
-                        type==='Lake'?'Each stop follows the shore. Join opposite banks separately for a crossing.':
+                        type==='Lake'?'Swim from the starting bank or walk the shore. A crossing needs its own route.':
                         park?'Add landmarks in travel order. Leave the list empty for a single open space.':'Each floor gets a hall. Stairs connect the floors.');
                     for(const [index,f] of levels.entries()){
                         const card=el('section',floors,'rm-level');
@@ -634,7 +893,7 @@
                 }
                 content.addEventListener('input',validate);
                 content.addEventListener('change',validate);
-                const order=['House','Shop','Hospital','Spaceship','Boarding school','Custom','Summer camp','Rural school','Village','City block','Commercial district','Vendor stall','Pub','Bar','Club','Restaurant','Warehouse','Factory','Park','Forest','Woods','Field','Lake','Trail','Street','Road','Highway'];
+                const order=['House','Shop','Hospital','Spaceship','Boarding school','Custom','Summer camp','Rural school','Village','City block','Commercial district','Vendor stall','Pub','Bar','Club','Restaurant','Warehouse','Factory','Park','Forest','Woods','Field','Lake','Sea','Pool','Trail','Street','Road','Highway'];
                 for(const p of order)button(presets,p,()=>{
                     type=p;levels=plan.blueprint(p);duration.value=plan.defaultMinutes(p);mode.value=p==='Highway'?'car':p==='Rural school'?'bus':'walk';redraw();
                 });
@@ -676,6 +935,23 @@
                     });
                     b.dataset.add=role;
                 }
+                if(place && !place.mapWater && !place.vehicleLine) {
+                    const water=el('div',aside,'rm-swim');
+                    const select=choices(water,'Water type',[['Pool','Pool'],['Lake','Lake'],['Sea','Sea']]);
+                    const hint=place.mapTerrain || plan.terrainOf(byId.get(place.parentLocationId)) || plan.terrainOf(place);
+                    select.value=['Sea','Coast'].includes(hint)?'Sea':['Lake','Summer camp'].includes(hint)?'Lake':'Pool';
+                    const swim=button(water,'+ Swimming area',()=>{
+                        edit((build,from)=>build.swimmingSpot(from,select.value,label.value,Number(minutes.value)));
+                    },'Create a swimming area with a way back to this spot.');
+                    swim.dataset.add='swim';
+                    const summary=el('small',water);
+                    const update=()=>{
+                        const dest=label.value.trim() || ({Pool:'Pool lanes',Sea:'Sea shallows',Lake:'Lake shallows'})[select.value];
+                        summary.textContent=title(place)+' ↔ '+dest+' · '+(minutes.value||'–')+' min each way';
+                    };
+                    for(const input of [label,select,minutes])input.addEventListener('input',update);
+                    update();
+                }
                 if (place) {
                     const existing = places.filter(p=>p.id!==place.id);
                     if (existing.length) {
@@ -710,7 +986,8 @@
                 caption(aside,'Exits');
                 for (const entry of routes) {
                     const {locked,req,door} = routeState({entries:[entry]},live);
-                    const text = [locked ? (req?.canUnlock?'Key ready':'Locked') : req?.closed ? 'Closed' : door ? 'Door' : '',
+                    const text = [locked ? (req?.closure || (req?.canUnlock?'Key ready':'Locked')) : req?.closed ? 'Closed' : door ? 'Door' : '',
+                        entry.exit?.mode==='swim' ? (entry.to.mapWater?'Swim':'Get out') : '',
                         root.HordeWorldTransport?.label(entry.exit)||(entry.exit?.travelTime ? entry.exit.travelTime+' min':''),
                         entry.exit?.fare ? entry.exit.fare.amount+' '+entry.exit.fare.resourceId : ''].filter(Boolean).join(' · ');
                     const b=button(aside,(entry.number?'['+entry.number+'] ':'→ ')+title(entry.to),()=>focus(entry.to.id,true),'Select destination','rm-exit');
@@ -775,5 +1052,5 @@
         }
         return {render};
     }
-    root.HordeRoomMap = {create};
+    root.HordeRoomMap = {create, preview};
 })(globalThis);

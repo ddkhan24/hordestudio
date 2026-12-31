@@ -617,7 +617,7 @@ function advanceNpcJourney(world, sess, npc, absoluteMinute, schedule = null) {
             : (0, __hordeExtractPorts__.getWorldTravelLeg)(view, fromId, toId, sess, npc.id)?.travelTime || 0;
         if (absoluteMinute < reachedAt + minutes) break;
         const leg = (0, __hordeExtractPorts__.worldActorTravelLeg)(view, sess, npc.id, fromId, toId,
-            { explore: journey.explore === true && index === 0 });
+            { explore: journey.explore === true && index === 0, swimming: journey.source==='swimming' });
         if (!leg || leg.fare) {
             actor.location = (0, __hordeExtractPorts__.getLocationRef)(view, fromId)?.id || (0, __hordeExtractPorts__.getLocationRef)(view, journey.originId)?.id || null;
             actor.currentActivity = `Travel interrupted: route to ${toId} is closed or unknown.`;
@@ -734,6 +734,8 @@ function syncNPCSchedules(world, sess, options = {}) {
         const schedule = override ? sess.npcScheduleOverrides[ent.id] : ent.schedule;
         const actor = sess.entityStates[ent.id];
         if (sess.vehicleTrip && actor?.location===sess.vehicleTrip.cabinId) return;
+        if ((actor?.swimPlan || modules.livingWorld && ent.swimsForLeisure===true)
+            && globalThis.HordeSwimming?.leisure(__hordeExtractPorts__,batch.view,sess,ent,actor,now,from,batch)) return;
         // Finishing a journey is independent of schedule and autonomy settings.
         // Never double-dispatch residents that have their own physical planner.
         if (!schedulesEnabled || !world.hudConfig?.enableSchedules && !override

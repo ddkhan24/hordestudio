@@ -35,6 +35,14 @@ function updateGeography(world){
   if(!row){skipped.push(change.id);continue;}
   const label=change.id||'world';
   const entries=Object.entries(change.fields);
+  // The current starter also ships two swimming areas. Compare the exact
+  // starter descriptions on both sides, leaving edited and older saves alone.
+  if (row===world && world.id==='world_bellwether_2005' && change.fields.description
+      && ['bw_pool_lanes','bw_lake_shallows'].every(id=>world.locations.some(p=>p.id===id && p.mapWater))) {
+   const description=entries.find(entry=>entry[0]==='description');
+   description[1]=Object.fromEntries(Object.entries(description[1]).map(([stage,text])=>
+       [stage,text.replace(/\d+ explorable places/,count=> (parseInt(count,10)+2)+' explorable places')]));
+  }
   const fits=entries.every(([key,values])=>{
    if(same(row[key],values.after))return true;
    if(key==='exits')return [values.before,values.after].some(expected=>same((row.exits||[]).map(e=>exitShape(world,e)),expected.map(e=>exitShape(world,e))));

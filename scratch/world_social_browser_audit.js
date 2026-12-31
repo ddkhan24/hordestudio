@@ -94,7 +94,7 @@ server.serve_forever()
         await page.goto(base);
         await page.waitForFunction(() => !!companionAgencyTimer && state.worlds.some(w => w.id === 'linnet_reach'));
         const ids = await page.evaluate(()=>state.worlds.filter(w=>w.socialRules).map(w=>w.id));
-        assert.equal(ids.length,6);
+        assert.equal(ids.length,8);
         for (const id of ids) {
             await boot(id,true);
             const before = await snapshot();
@@ -106,6 +106,7 @@ server.serve_forever()
             assert.equal(first.bond.label,before.bond.label,id);
             const winner = first.cast.findIndex(row => row.life?.plan?.type === 'collect');
             assert(winner >= 0,id + ' no physical plan');
+            assert((first.last.match(/Got a minute/g)||[]).length <= 1,id);
             assert(first.last.includes(first.item.name), id + ' no local evidence');
             assert(!first.last.includes(first.bond.reason),id + ' private relationship disclosed');
             assert.equal(first.asked, first.cast[0].id);

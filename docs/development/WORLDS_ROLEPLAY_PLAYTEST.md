@@ -4,7 +4,7 @@ Both OpenRouter narrators finished both Linnet Reach endings. The biggest improv
 
 ## Try it
 
-In **Labs**, enable **TinyBrain 3 · Preview** and **Worlds**, choose **Assist with clear actions**, and save the setup. Start a new Linnet Reach timeline with room action narration enabled. Choose a narrator and look for the following behavior.
+In **Labs**, enable **TinyBrain 3** and **Worlds**, choose **Assist with clear actions**, and save the setup. Start a new Linnet Reach timeline with room action narration enabled. Choose a narrator and look for the following behavior.
 
 | Try this | What should happen |
 | --- | --- |

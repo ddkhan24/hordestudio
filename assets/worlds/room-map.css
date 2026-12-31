@@ -187,3 +187,7 @@
 .rm-board .rm-service > input { flex:1 1 140px;min-width:0; }
 .rm-board .rm-service .rm-row input { width:78px; }
 .rm-board .rm-service .rm-row select { max-width:142px; }
+
+.rm-board .rm-swim { display:grid; grid-template-columns:minmax(70px,1fr) auto; gap:6px; margin-top:10px; }
+.rm-board .rm-swim button { font-size:12px; padding:7px; min-height:36px; }
+.rm-board .rm-swim small { grid-column:1/-1; overflow-wrap:anywhere; line-height:1.4; }

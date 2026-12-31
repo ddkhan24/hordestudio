@@ -152,8 +152,9 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures',
         await page.waitForFunction(() => document.getElementById('world-roll-btn')?.parentElement
             ?.classList.contains('world-toolbar-secondary'), { timeout: 5000 });
         const restoredDesktopTools = await page.evaluate(() =>
-            ['world-roll-btn', 'world-continue-btn', 'world-session-zero-btn'].every(id =>
-                document.getElementById(id).parentElement?.classList.contains('world-toolbar-secondary'))
+            ['world-roll-btn', 'world-continue-btn', 'world-reroll-btn'].every(id =>
+                document.getElementById(id).getClientRects().length > 0)
+            && document.querySelector('#world-more-actions #world-session-zero-btn') !== null
             && getComputedStyle(document.querySelector('.world-mobile-context')).display === 'none');
         assert.equal(restoredDesktopTools, true, 'resizing to desktop did not restore the direct tools');
         assert.deepEqual(errors, []);

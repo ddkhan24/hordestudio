@@ -390,7 +390,7 @@ function runLivingWorldTick(world, sess, options = {}) {
         const advanceNpc = (npc, view) => {
         const entState = sess.entityStates?.[npc.id];
         if (!entState || !(0, __hordeExtractPorts_.isNpcActive)(entState)) return;
-        if (sess.vehicleTrip && entState.location===sess.vehicleTrip.cabinId) return;
+        if (entState.swimPlan || sess.vehicleTrip && entState.location===sess.vehicleTrip.cabinId) return;
         const sleep = entState.rpgLife?.rest;
         if (sleep?.sleep) {
             if (sleep.locationId === entState.location && simulationMinute < sleep.until && routines.has(npc.id)) return;

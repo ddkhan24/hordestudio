@@ -107,6 +107,7 @@ function getHordeWorldPlayUiInstance() {
         get loadLivingWorldFile() { return loadLivingWorldFile; },
         get normalizePlayerRulesState() { return normalizePlayerRulesState; },
         get normalizeQuestState() { return normalizeQuestState; },
+        get normalizeWorldDiceConfig() { return normalizeWorldDiceConfig; },
         get normalizeWorldGameRules() { return normalizeWorldGameRules; },
         get normalizeWorldPresentation() { return normalizeWorldPresentation; },
         get openNpcDossier() { return openNpcDossier; },
@@ -713,6 +714,8 @@ let getHordeWorldAgentInstanceCache;
 
 function getHordeWorldAgentInstance() {
     if (!getHordeWorldAgentInstanceCache) getHordeWorldAgentInstanceCache = HordeWorldAgent.create({
+        get getWorldWeather() { return getWorldWeather; },
+        get resolveWorldExitTarget() { return resolveWorldExitTarget; },
         get addWorldNews() { return addWorldNews; },
         get advanceNpcJourney() { return advanceNpcJourney; },
         get applyWorldAgentProposals() { return applyWorldAgentProposals; },

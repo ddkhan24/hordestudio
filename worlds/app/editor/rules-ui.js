@@ -316,6 +316,25 @@ function loadWorldGameRuleControls(world) {
     if (document.getElementById('w-dice-default-difficulty')) document.getElementById('w-dice-default-difficulty').value = dice.defaultDifficulty;
     if (document.getElementById('w-dice-visibility')) document.getElementById('w-dice-visibility').value = dice.visibility;
     if (document.getElementById('w-dice-criticals')) document.getElementById('w-dice-criticals').checked = dice.criticals;
+    const resolution = document.getElementById('w-dice-resolution');
+    const visibility = document.getElementById('w-dice-visibility');
+    const die = document.getElementById('w-dice-sides');
+    const difficulty = document.getElementById('w-dice-default-difficulty');
+    if (resolution && visibility) {
+        resolution.onchange = () => {
+            if (resolution.value === 'automatic' && visibility.value === 'player_triggered') visibility.value = 'visible';
+        };
+        visibility.onchange = () => {
+            if (visibility.value === 'player_triggered') resolution.value = 'player';
+        };
+    }
+    if (die && difficulty) {
+        die.onchange = () => {
+            difficulty.max = String(Number(die.value) + 10);
+            if (Number(difficulty.value) > Number(difficulty.max)) difficulty.value = difficulty.max;
+        };
+        die.onchange();
+    }
     const capabilities = (0, ports.normalizeWorldCapabilities)(world);
     if (document.getElementById('w-capabilities-customizable')) document.getElementById('w-capabilities-customizable').checked = capabilities.customizable;
     if (document.getElementById('w-capability-budget')) document.getElementById('w-capability-budget').value = capabilities.startingPointBudget;

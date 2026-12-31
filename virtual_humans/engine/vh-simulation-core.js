@@ -211,7 +211,7 @@ function normalizeCompanionScheduleBlock(raw, index = 0) {
         withIds: (Array.isArray(block.withIds) ? block.withIds : [])
             .map(value => String(value).slice(0, 80)).filter(Boolean).slice(0, 8),
         availability: COMPANION_LIFE_AVAILABILITY.includes(block.availability) ? block.availability : 'busy',
-        flexibility: ['fixed', 'soft', 'optional'].includes(block.flexibility) ? block.flexibility : 'soft',
+        flexibility: block.flexibility === 'hard' ? 'fixed' : ['fixed', 'soft', 'optional'].includes(block.flexibility) ? block.flexibility : 'soft',
         outfitContext: ['sleep', 'home', 'work', 'social', 'active', 'formal', 'weather'].includes(block.outfitContext)
             ? block.outfitContext : 'home'
     };

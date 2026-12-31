@@ -46,6 +46,7 @@ If audio is blocked, press play or **Skip audio**. If **No TTS** is selected in 
 
 ## Read the life overview and reply status
 
+Open **Social** from a conversation to see posts, photos and clips. On a wide screen the contact panel has shortcuts to shared media. On a phone the **+** beside the composer opens additional message options. **Life status** shows the running state of this timeline.
 
 Live human → Overview is the first place to inspect what is happening now. The current activity and place describe simulation state; system health describes whether the service and connections are working.
 In Chat, Life status shows waiting reasons and controls such as Pause/Resume, activity editing and access to restart. A busy commitment can allow attention breaks; private time and sleep can defer a response. This is different from an HTTP error or missing model.

@@ -67,6 +67,39 @@ server.serve_forever()
             await page.locator('#labs-save-btn').click();
             await page.waitForFunction(p => HordeTinyBrain3.snapshot().policy === p, policy);
         };
+        await page.evaluate(()=>{
+            const w = state.worlds.find(w=>w.id==='cedar_station'), s = getCurrentWorldSession();
+            const testPeople = ['Kim','Lee','Pat'].map((name,i)=>({
+                type:'npc',id:'stranger_fixture_'+i,name,persona:'Hidden courier',
+                playerDescription:i===0?'A blue cap':''
+            }));
+            const oldCount = w.entities.length;
+            for (const npc of testPeople) {
+                w.entities.push(npc);
+                s.entityStates[npc.id]={location:s.playerLocation};
+            }
+            try {
+                renderWorldPlayState();
+                const row = document.querySelector('#world-present-list');
+                for (const label of ['The one in the blue cap','Stranger 1','Stranger 2'])
+                    if (!row.textContent.includes(label)) throw Error('Missing public label '+label);
+                if (/Hidden courier|Kim|Lee|Pat\b/.test(row.textContent)) throw Error('Private labels leaked');
+                const input=document.getElementById('world-user-input');
+                row.querySelector('[aria-label="Ask Stranger 1 for their name"]').click();
+                if (!input.value.includes('Stranger 1')) throw Error('Missing introduction draft');
+                input.value='Keep this draft';
+                row.querySelector('[aria-label="Ask Stranger 2 for their name"]').click();
+                if(input.value!=='Keep this draft') throw Error('Lost draft');
+                input.value='';
+                const scene=history=>HordeWorldPlayerView.scene(w,{...s,history}).people.find(p=>p.id===testPeople[1].id);
+                const intro={role:'dm',speechAttributions:[{speaker:testPeople[1].id,statement:'I’m Lee.',listeners:['player']}]};
+                if (scene([intro]).name!=='Lee'||scene([]).knownName) throw Error('Unreliable introduction');
+            } finally {
+                w.entities.length=oldCount;
+                for(const npc of testPeople) delete s.entityStates[npc.id];
+                renderWorldPlayState();
+            }
+        });
         let loads = 0;
         page.on('request', req => { if (req.url().includes('tinybrain/model.bin')) loads++; });
         assert.equal(await page.evaluate(() => HordeTinyBrain3.snapshot().status), 'idle');
@@ -78,6 +111,13 @@ server.serve_forever()
         await page.locator('#labs-save-btn').click();
         await page.waitForFunction(() => HordeTinyBrain3.snapshot().status === 'off');
         assert.match(await page.locator('#world-brain-mode').innerText(), /off/i);
+        await page.evaluate(() => HordeLabsUI.open());
+        await page.locator('#tb3-recommended').click();
+        assert(await page.locator('#labs-enabled').isChecked());
+        assert(await page.locator('#tb3-world').isChecked());
+        assert.equal(await page.locator('#tb3-policy').inputValue(),'assist');
+        await page.locator('#labs-save-btn').click();
+        await page.waitForFunction(()=>HordeTinyBrain3.enabled('world'));
         await enabled('review');
         assert.equal(loads, 0);
         await page.evaluate(() => {
@@ -123,8 +163,10 @@ server.serve_forever()
         assert.deepEqual(await current(),removed);
         assert.equal(await page.locator('#world-outfit-content').innerText(),'jeans, boots');
         assert.equal(await page.evaluate(()=>getCurrentWorldSession().turnEvents.at(-1).type),'outfit');
+        await page.locator('[data-world-status-tab="inventory"]').click();
         const gear = page.locator('.inv-chip').filter({hasText:'Blue Shirt'}).locator('.inv-chip-equip');
         await gear.click();
+        await page.locator('[data-world-status-tab="now"]').click();
         await page.waitForFunction(()=>!worldMutationInProgress);
         assert.deepEqual(await current(), ['cs_platform','jeans, boots, Blue Shirt','fixture_shirt',true]);
         await enabled('assist');

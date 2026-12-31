@@ -43,6 +43,18 @@ function setupChatLogic() {
     const panel = document.getElementById('chat-status-col');
     const toggleHud = document.getElementById('toggle-chat-hud-btn');
     const active = () => __hordeExtractPorts___.state.view === 'chat';
+    document.addEventListener('horde-memory-close', () => {
+        if (active()) renderChatPin(__hordeExtractPorts___.getCurrentSession());
+    });
+    const reader = document.getElementById('chat-reader');
+    const profile = document.getElementById('chat-reader-toggle');
+    profile.onclick = () => {
+        reader.hidden = !reader.hidden;
+        profile.setAttribute('aria-pressed', String(!reader.hidden));
+    };
+    reader.querySelectorAll('[data-reader-tool]').forEach(button => {
+        button.onclick = () => document.getElementById(button.dataset.readerTool)?.click();
+    });
     const layout = () => {
         tools.open = false;
         const memory = document.getElementById('open-vector-memory-btn');
@@ -50,7 +62,8 @@ function setupChatLogic() {
         for (const id of actions) {
             const control = document.getElementById(id);
             if (small.matches || (id === 'chat-session-tools' && narrow.matches)) extra.appendChild(control);
-            else header.insertBefore(control, memory);
+            else if (id === 'chat-session-tools') header.insertBefore(control, memory);
+            else document.getElementById('chat-writing-tools').appendChild(control);
         }
     };
     layout();
@@ -166,10 +179,17 @@ function setupChatLogic() {
         const session = (0, __hordeExtractPorts___.getCurrentSession)();
         if (!session) return;
         const roll = Math.floor(Math.random() * 6) + 1;
-        const rollMsg = `*You rolled a ${roll} on a 6-sided dice.*`;
-        session.messages.push({ id: (0, __hordeExtractPorts___.newChatMemoryId)('message'), role: 'user', content: rollMsg });
-        await (0, __hordeExtractPorts___.saveState)();
-        (0, __hordeExtractPorts___.appendMessageUI)('user', rollMsg);
+        const rollMsg = `*You rolled a ${roll} on a six-sided die.*`;
+        const message = { id: __hordeExtractPorts___.newChatMemoryId('message'), role: 'user', content: rollMsg };
+        session.messages.push(message);
+        try {
+            await __hordeExtractPorts___.saveState();
+        } catch (error) {
+            const index = session.messages.indexOf(message);
+            if (index !== -1) session.messages.splice(index, 1);
+            __hordeExtractPorts___.showToast('Could not save the roll. ' + error.message, 'error');
+        }
+        if (active() && __hordeExtractPorts___.getCurrentSession() === session) __hordeExtractPorts___.renderChat();
     };
     
     document.getElementById('download-chat-btn').onclick = () => (0, __hordeExtractPorts___.exportChatTranscript)();
@@ -210,8 +230,27 @@ function setupChatLogic() {
     };
 }
 
+// This is a view of an existing pin. Never create, merge or search another
+// continuity to fill an empty profile, including while switching rooms.
+function renderChatPin(session) {
+    const pin = document.getElementById('reader-pin');
+    const state = __hordeExtractPorts___.state;
+    const owner = state.activeRoomId || state.activeCharId;
+    const book = session?.continuityId && state.chatContinuities?.[session.continuityId];
+    const persona = session?.personaId ?? state.activePersonaId;
+    const valid = book && book.ownerId === owner && book.id === session.continuityId &&
+        state.chats[owner]?.includes(session) && Array.isArray(book.records);
+    const record = valid && book.records.slice().reverse().find(item =>
+        item?.pinned && item.text && item.status === 'active' && item.continuityId === book.id &&
+        (item.scope !== 'relationship' || !item.personaId || item.personaId === persona) &&
+        (book.shared === true || !item.sourceSessionId || item.sourceSessionId === session.id));
+    pin.hidden = !record;
+    pin.querySelector('p').textContent = record ? record.text : '';
+}
+
 function renderChat() {
     const sessionId = (0, __hordeExtractPorts___.state).activeRoomId || (0, __hordeExtractPorts___.state).activeCharId;
+    let description = '';
     let name = '';
     let modelName = '';
     let avatar = '';
@@ -245,6 +284,7 @@ function renderChat() {
         const char = (0, __hordeExtractPorts___.state).characters.find(c => c.id === (0, __hordeExtractPorts___.state).activeCharId);
         if (!char) return;
         name = char.name;
+        description = typeof char.desc === 'string' ? char.desc.trim() : '';
         modelName = (char.model || __hordeExtractPorts___.state.globalSettings.defaultModel || 'Choose a model').split('/').pop();
         avatar = char.avatar;
         bg = char.bg;
@@ -273,6 +313,33 @@ function renderChat() {
     
     const session = (0, __hordeExtractPorts___.getCurrentSession)();
     swapChatDraft(session);
+    const reader = document.getElementById('chat-reader');
+    const profile = document.getElementById('chat-reader-toggle');
+    reader.hidden = profile.getAttribute('aria-pressed') !== 'true';
+    const portrait = document.getElementById('reader-portrait');
+    const illustrated = !avatar && sessionId === 'char_aris_adv';
+    portrait.classList.toggle('hs-art', illustrated);
+    if (illustrated) portrait.dataset.art = 'aris';
+    else delete portrait.dataset.art;
+    portrait.style.backgroundImage = chatAvatar.style.backgroundImage;
+    portrait.textContent = illustrated ? '' : chatAvatar.textContent;
+    reader.querySelector('figcaption').textContent = name;
+    document.getElementById('reader-kind').textContent = __hordeExtractPorts___.state.activeRoomId ? 'Group room' : 'Character';
+    const summary = document.getElementById('reader-summary');
+    summary.textContent = description;
+    summary.hidden = !description;
+    renderChatPin(session);
+    document.getElementById('messages-container').dataset.sessionTitle = session?.name || '';
+    document.getElementById('reader-name').textContent = session?.name || 'New session';
+    const persona = __hordeExtractPorts___.chatPersona(session);
+    document.getElementById('reader-persona').textContent = 'Playing as ' + (persona?.name || 'yourself');
+    const count = session?.continuityId && (__hordeExtractPorts___.state.chats[sessionId] || [])
+        .filter(item => item.continuityId === session.continuityId).length;
+    document.getElementById('reader-scope').textContent = count > 1 ? count + ' linked sessions' : 'This session';
+    const studio = reader.querySelector('[data-reader-tool="open-in-studio-btn"]');
+    studio.firstChild.textContent = document.getElementById('open-in-studio-btn').textContent + ' ';
+    reader.querySelector('[data-reader-tool="toggle-chat-hud-btn"]').hidden = !!__hordeExtractPorts___.state.activeRoomId;
+    document.getElementById('chat-view').classList.toggle('chat-has-backdrop', !!bg);
     const messages = session ? session.messages : [];
     (0, __hordeExtractPorts___.renderChatHud)((0, __hordeExtractPorts___.state).activeRoomId ? null : (0, __hordeExtractPorts___.state).characters.find(c => c.id === (0, __hordeExtractPorts___.state).activeCharId), session);
     
@@ -378,6 +445,7 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
     div.innerHTML = `
         <div class="message-avatar${avatarUrl ? ' has-image' : ''}" style="${avatarUrl ? `background-image:url('${(0, __hordeExtractPorts___.cssUrl)(avatarUrl)}')` : ''}" aria-hidden="true">${avatarUrl ? '' : (0, __hordeExtractPorts___.escapeHTML)((0, __hordeExtractPorts___.displayInitials)(avatarName))}</div>
         <div class="message-body">
+            <span class="chat-speaker">${__hordeExtractPorts___.escapeHTML(avatarName)}</span>
             <div class="message-content">${(0, __hordeExtractPorts___.formatMessageContent)(content, role, isStreaming)}</div>
             <div class="chat-message-media"></div>
             <div class="chat-citations"></div>

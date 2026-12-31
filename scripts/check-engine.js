@@ -7,6 +7,7 @@ for (const file of ['ui/studio.js', 'worlds/transport.js', 'assets/worlds/room-p
     if (spawnSync(process.execPath,['--check',file],{cwd:root,stdio:'inherit'}).status !== 0) process.exit(1);
 }
 const suites = [
+    'world_catalog_audit',
     'tinybrain_audit', 'labs_cognition_audit', 'nanogpt_provider_audit',
     'world_npc_arrival_regression',
     'world_npc_goal_actions_audit',

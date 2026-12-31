@@ -575,12 +575,13 @@ function setupCompanionSearchableFields() {
             const matches = await (0, __hordeExtractPorts________________.searchCompanionRealLocations)(query, {
                 count: 50, signal: locationController.signal
             });
+            if (query !== locationInput.value.trim() || customLocationMode?.checked) return;
             showLocationMatches(matches);
             if (locationStatus) locationStatus.textContent = matches.length
                 ? `${matches.length} worldwide result${matches.length === 1 ? '' : 's'} · select one to set its timezone automatically.`
                 : 'No worldwide place matched. Check the spelling or enable fictional/custom location.';
         } catch (error) {
-            if (error.name === 'AbortError') return;
+            if (error.name === 'AbortError' || query !== locationInput.value.trim() || customLocationMode?.checked) return;
             console.warn('Worldwide place search failed:', error);
             const fallback = (0, __hordeExtractPorts________________.companionLocationOptions)().filter(option =>
                 `${option.label} ${option.timezone}`.toLowerCase().includes(query.toLowerCase())).map(option => ({
@@ -594,6 +595,7 @@ function setupCompanionSearchableFields() {
     };
     const scheduleLocationSearch = () => {
         clearTimeout(locationTimer);
+        locationController?.abort();
         locationTimer = setTimeout(searchLocations, 320);
     };
     const renderTimezones = () => {

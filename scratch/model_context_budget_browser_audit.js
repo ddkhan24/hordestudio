@@ -49,6 +49,29 @@ const requested = 26731;
             hideGlobalSettings();
         }, models);
 
+        // Escape dismisses only the top layer, including a list inside Settings.
+        await page.evaluate(() => showGlobalSettings());
+        const picker = page.locator('#global-default-model');
+        const choices = page.locator('#global-default-model-results');
+        await picker.fill('fixture/');
+        await choices.locator('[role=option]').first().waitFor({timeout: 5000});
+        await picker.press('ArrowDown');
+        assert(await picker.getAttribute('aria-activedescendant'));
+        const selectedId = await choices.locator('[aria-selected=true] .model-display-id').innerText({timeout: 3000});
+        await picker.press('Enter');
+        assert.equal(await picker.inputValue(), selectedId);
+        assert(!await choices.isVisible());
+        await picker.fill('fixture');
+        await choices.waitFor({timeout: 5000});
+        await picker.press('Escape');
+        assert(!await choices.isVisible());
+        assert(await page.locator('.settings-modal').isVisible());
+        await page.evaluate(() => showConfirmModal('Leave?', 'Test confirmation', () => {}));
+        await page.keyboard.press('Escape');
+        assert(!await page.locator('#confirm-modal-overlay').isVisible());
+        assert(await page.locator('.settings-modal').isVisible());
+        await page.locator('#close-modal-btn').click();
+
         const readBudget = async (id, value = requested) => {
             const input = page.locator(`#${id}`);
             assert.equal(await input.inputValue(), String(value), id);

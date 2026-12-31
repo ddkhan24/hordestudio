@@ -181,7 +181,8 @@ function setupSettingsNavigation() {
     if (cancel) cancel.onclick = hideGlobalSettings;
     document.addEventListener('keydown', event => {
         const modal = document.getElementById('modal-overlay');
-        if (!modal || modal.classList.contains('hidden')) return;
+        if (!modal || modal.classList.contains('hidden') || event.defaultPrevented) return;
+        if (document.querySelector('dialog[open]') || window.HordeAccessibility?.getVisibleDialog(document) !== modal) return;
         if (modal.classList.contains('show-welcome') && event.key !== 'Escape') return;
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
@@ -190,6 +191,7 @@ function setupSettingsNavigation() {
         } else if (event.key === 'Escape' && !document.getElementById('regex-modal-overlay')?.classList.contains('hidden')) {
             return;
         } else if (event.key === 'Escape') {
+            event.preventDefault();
             hideGlobalSettings();
         }
     });

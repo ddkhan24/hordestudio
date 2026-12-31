@@ -727,3 +727,19 @@
 @media(max-width:380px) {
     #app #companion-chat-view #vh-primary-chat .vh-person-links button { font-size:12px; padding-inline:6px; }
 }
+
+/* Use the same location plates as the play view. */
+[data-art="lake"] { --cover-column:1; --cover-row:0; --cover-sheet:url("art/places.webp"); }
+[data-art="camp"] { --cover-column:0; --cover-row:3; --cover-sheet:url("art/places-2.webp"); }
+:is(.hs-art,.char-card-banner):is([data-art="lake"],[data-art="camp"])::before {
+    --side:max(307cqw,616cqh);
+    background-image:var(--cover-sheet);
+    background-size:var(--side) var(--side);
+    background-position:calc(50cqw - (var(--cover-column) + .5) * var(--side) / 3) calc(50cqh - (var(--cover-row) + .5) * var(--side) / 6);
+}
+details.builder-warning-box {
+    display:block; max-height:30vh; overflow:auto; overflow-wrap:anywhere;
+    color:var(--text); background:var(--field); border-color:var(--border2);
+}
+details.builder-warning-box summary { cursor:pointer; font-weight:600; }
+details.builder-warning-box li { margin-block:.45rem; }

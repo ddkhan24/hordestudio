@@ -73,7 +73,7 @@ const root = path.resolve(__dirname, '..');
         assert.equal(await page.evaluate(()=>state.editingWorld.locations.filter(p=>p.mapFloor==='2').length),4);
         await click('Undo');
         await page.evaluate(()=>{state.editingWorld.hudConfig.stats=[{id:'gold',name:'Gold',value:20,min:0,max:100}];});
-        for(const type of ['Lake','Field','Summer camp','Rural school','Commercial district','Highway']){
+        for(const type of ['Pool','Lake','Sea','Forest','Field','Summer camp','Rural school','Commercial district','Highway']){
             const dialog=await generate(type,({'Lake':'Moon Lake','Summer camp':'Camp Heron','Rural school':'Hill Road','Commercial district':'Market Street'})[type]||type);
             if(type==='Rural school'){
                 assert.equal(await dialog.getByLabel('Travel mode').inputValue(),'bus');
@@ -95,6 +95,19 @@ const root = path.resolve(__dirname, '..');
                 const root=w.locations[0];
                 for(const p of w.locations)check(path(root,p),'no route to '+p.name);
                 if(type==='Lake')check(path(root,place('Far shore')).length===4,'crossed water');
+                if(['Pool','Lake','Sea','Summer camp'].includes(type)){
+                    const wet=w.locations.filter(p=>p.mapWater);
+                    const bank=type==='Summer camp'?place('Swimming beach'):root;
+                    check(wet.length===1 && wet[0].exits.length===1,'expected one swimming area and return route');
+                    const water=wet[0];
+                    check(water.exits[0].mode==='swim' && water.exits[0].travelTime===1 && path(water,bank).length===2,'return');
+                    check(!findWorldTravelPath(w,bank.id,water.id,{onFoot:true}),'walking on water');
+                    check(!findWorldTravelPath(w,bank.id,water.id,{npcId:'walker',explore:true}),'automatic swimmer');
+                    const links=HordeMapEditor.connections(w);
+                    const scene=HordeRoomPlan.layout(w.locations,links,bank.id,7);
+                    check(scene.points.has(water.id)&&!scene.points.get(water.id).shore,'swim marker should be in water');
+                    (window.swimFixtures||={})[type]=upgradeWorldSchemaData(w).world;
+                }
                 if(type==='Field')check(w.locations.length===1,'field split');
                 if(type==='Highway')check(root.exits[0].mode==='car'&&root.exits[0].travelTime===15,'drive');
                 if(type==='Summer camp'){
@@ -134,6 +147,24 @@ const root = path.resolve(__dirname, '..');
                 return [w.locations.length,w.entities.length];
             },type);
             console.log('PASS generated',type,report);
+            if(type==='Field'){
+                await room.getByLabel('Water type',{exact:true}).selectOption('Lake');
+                await room.getByLabel('Travel minutes',{exact:true}).fill('3');
+                await room.getByLabel('Name for the new place').fill('Hidden inlet');
+                await click('+ Swimming area');
+                assert.deepEqual(await page.evaluate(()=>{
+                    const w=state.editingWorld, water=w.locations.at(-1);
+                    return [water.mapWater,water.name,water.exits[0]?.mode,water.exits[0]?.travelTime,w.locations[0].exits.length];
+                }),['Lake','Hidden inlet','swim',3,1]);
+                const fieldPlan=await page.evaluate(()=>{
+                    const w=state.editingWorld, [anchor,wet]=w.locations;
+                    const points=HordeRoomPlan.layout(w.locations,HordeMapEditor.connections(w),anchor.id).points;
+                    const a=points.get(anchor.id),b=points.get(wet.id);
+                    return a&&b&&(Math.abs(a.x-b.x)>=170||Math.abs(a.y-b.y)>=96);
+                });
+                assert(fieldPlan,'swimmer obscured the shore');
+                await click('Undo');
+            }
             await click('Undo');
             assert.deepEqual(await page.evaluate(()=>[state.editingWorld.locations.length,state.editingWorld.entities.length]),[1,0]);
             if(type==='Commercial district'){
@@ -339,6 +370,130 @@ const root = path.resolve(__dirname, '..');
         });
         assert(!hidden.before.includes('Hidden grotto')&&!hidden.manifest.includes('Hidden grotto'));
         assert(hidden.ok&&hidden.after.includes('Hidden grotto'),JSON.stringify(hidden));
+        await page.setViewportSize({width:1380,height:910});
+        for(const type of ['Summer camp','Sea','Pool','Lake']) {
+            const report=await page.evaluate(async type=>{
+                const w=structuredClone(window.swimFixtures[type]);
+                w.actionRules={...w.actionRules,unified:type==='Pool'||type==='Lake'};
+                state.worlds=[w];state.activeWorldId=w.id;state.worldInstances={[w.id]:{sessions:[],activeSessionId:null}};
+                const s=prepareCurrentWorldSession();
+                const water=w.locations.find(p=>p.mapWater), bank=resolveWorldExitTarget(w,water.exits[0]);
+                s.playerLocation=bank.id;s.setupComplete=true;s.storyPrefs={narrateActions:false};
+                w.entities.push({id:'onShore',name:'Kay',type:'npc',startLocation:bank.id,knownToPlayer:true});
+                s.entityStates.onShore={location:bank.id,followingPlayer:true,observations:[]};
+                s.inventory=[{id:'towel',name:'Dry towel',quantity:1}];
+                s.outfit='Lifeguard uniform';
+                const clock=()=>getWorldTimeData(w,s).currentTotalMinutes;
+                const started=clock();
+                const send=async line=>{
+                    document.getElementById('world-user-input').value=line;
+                    return getHordeWorldPlayUiInstance().submitSceneAction();
+                };
+                const check=(ok,msg)=>{if(!ok)throw Error(type+': '+msg);};
+                const parse=line=>HordeWorldSceneControls.parse({worldForSession:w=>w,resolveWorldExitTarget,getExitDirection,getLocationRef,worldGameRulesForDisplay},w,s,line);
+                for(const text of ['I might go swimming.','I do not swim.','“I go for a swim.”','I dive in and wave.','I swim to shore if it rains.'])
+                    check(!parse(text),'ate dialogue '+text);
+                for(const text of ['I take a dip.','I go for a swim in the water.','I go swimming.','I swim in the '+water.mapWater.toLowerCase()+'.'])
+                    check(parse(text)?.locationId===water.id,'missed '+text);
+                const hidden={...water,hidden:true};
+                w.locations[w.locations.indexOf(water)]=hidden;
+                check(!parse('I go for a swim.') && !HordeWorldPlayerView.map(w,s,resolveWorldExitTarget).locations.some(p=>p.id===water.id),'leaked a hidden area');
+                w.locations[w.locations.indexOf(hidden)]=water;
+                const alternate={...water,id:'second_pool',name:'Other water'};
+                w.locations.push(alternate);
+                bank.exits.push({...bank.exits.find(e=>e.mode==='swim'),targetLocationId:alternate.id});
+                check(parse('Swim')?.kind==='blocked','ambiguous bank');
+                bank.exits.pop();w.locations.pop();
+                (s.locationStates||={})[water.id]={conditions:[{label:'Storm',blocksTravel:true}]};
+                renderWorldPlayState();
+                check(document.querySelector('#world-room-quick-actions button[aria-label^="Swim here"]')?.disabled,'storm enabled');
+                check(!(await send('I go for a swim.'))?.ok&&clock()===started&&s.playerLocation===bank.id,'storm bypass');
+                delete s.locationStates[water.id];
+                renderWorldPlayState();
+                if(w.actionRules.unified)check(!(await send('walk to '+water.name))?.ok && s.playerLocation===bank.id,'walked on water');
+                const stale=document.querySelector('#world-room-quick-actions button[aria-label^="Swim here"]');
+                const result=await send(type==='Sea'?'I dive into the sea.':type==='Pool'?'I jump in the pool.':'I go for a swim.');
+                check(result?.ok && s.playerLocation===water.id && !s.vehicleTrip && clock()===started+1,'entry '+JSON.stringify(result));
+                check((await stale.onclick())?.reason==='stale_timeline'&&clock()===started+1,'stale click');
+                check((await send('I swim for 7 minutes.'))?.ok&&clock()===started+8&&s.playerLocation===water.id,'swimming time');
+                check(s.entityStates.onShore.location===bank.id,'follower entered water');
+                check(s.inventory[0]?.id==='towel'&&s.outfit==='Lifeguard uniform','belongings changed');
+                const restored=JSON.parse(JSON.stringify(s));
+                state.worldInstances[w.id].sessions=[restored];
+                check(getCurrentWorldSession()===restored && restored.playerLocation===water.id,'session restore');
+                renderWorldPlayState();
+                (restored.locationStates||={})[water.id]={conditions:[{label:'Storm',blocksTravel:true}]};
+                const leave=await send('I get out of the water.');
+                delete restored.locationStates[water.id];
+                check(leave?.ok && restored.playerLocation===bank.id&&getWorldTimeData(w,restored).currentTotalMinutes===started+9,'get out '+JSON.stringify(leave));
+                renderWorldPlayState();
+                return [type,water.name,bank.name];
+            },type);
+            console.log('PASS swimming',report);
+        }
+        await page.evaluate(()=>renderWorldMap());
+        const swimTarget=map.locator('[data-water-target]');
+        assert.equal(await swimTarget.count(),1);
+        await swimTarget.evaluate(n=>n.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+        const swimButton=page.locator('#world-map-route-preview button');
+        assert.match(await swimButton.innerText(),/^Swim/);
+        await shot('swimming');
+        await swimButton.click();
+        await page.waitForFunction(()=>!worldMutationInProgress&&document.querySelector('#world-room-quick-actions button[aria-label^="Get out"]'));
+        const quick=page.locator('#world-room-quick-actions');
+        await button(quick,'Swim 5 min').click();
+        await page.waitForFunction(()=>!worldMutationInProgress && document.getElementById('world-room-action-feedback').textContent.includes('swim for 5'));
+        await shot('laps');
+        await page.setViewportSize({width:320,height:568});
+        await shot('laps-mobile');
+        assert(await page.locator('#world-messages-container').evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight<=2),'Lost latest action after mobile resize');
+        assert(await quick.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+        await page.setViewportSize({width:1380,height:910});
+        await quick.locator('button[aria-label^="Get out"]').click();
+        await page.waitForFunction(()=>!worldMutationInProgress&&document.querySelector('#world-room-quick-actions button[aria-label^="Swim here"]'));
+        await page.evaluate(()=>{
+            const w=structuredClone(window.swimFixtures.Pool);
+            const water=w.locations.find(p=>p.mapWater), bank=resolveWorldExitTarget(w,water.exits[0]);
+            w.gameRules.modules.livingWorld=true;
+            w.actionRules={unified:true,water:{depth:true,stamina:true,clothes:true,tides:true,npc:true}};
+            const npc={id:'local',name:'Robin',type:'npc',startLocation:bank.id,swimsForLeisure:true};
+            w.entities.push(npc);
+            state.worlds=[w]; state.activeWorldId=w.id; state.worldInstances={[w.id]:{sessions:[],activeSessionId:null}};
+            const s=prepareCurrentWorldSession();
+            s.playerLocation=bank.id; s.outfit='Shorts'; s.setupComplete=true;
+            const a=s.entityStates.local={location:bank.id,observations:[]};
+            const check=(ok,msg)=>{if(!ok)throw Error(msg+JSON.stringify(a).slice(0,400));};
+            const tick=t=>{HordeWorldTime.setAbsoluteMinutes(w,s,t);syncNPCSchedules(w,s);};
+            s.lastScheduleMinute=595;
+            w.actionRules.water.npc=false;
+            tick(596);check(!a.journey,'disabled departure');
+            w.actionRules.water.npc=true;
+            a.followingPlayer=true;tick(597);check(!a.journey,'follower departed');
+            delete a.followingPlayer;
+            (s.locationStates||={})[water.id]={conditions:[{label:'Closed',blocksTravel:true}]};
+            tick(598);check(!a.journey,'entered closed water');
+            delete s.locationStates[water.id];
+            npc.schedule=[{locationId:bank.id,time:'09:00',activity:'On duty'}];
+            tick(599);check(!a.journey,'scheduled departure');
+            delete npc.schedule;
+            tick(600);check(a.journey?.source==='swimming'&&!a.location,'no departure');
+            tick(601);check(a.location===water.id,'no arrival');
+            s.locationStates[bank.id]={conditions:[{label:'Closed',blocksTravel:true}]};
+            tick(606);check(a.location===water.id&&!a.journey,'closed bank bypassed');
+            delete s.locationStates[bank.id];
+            tick(607);check(a.journey?.destinationId===bank.id,'no return journey');
+            tick(608);check(a.location===bank.id&&!a.swimPlan,'no return');
+            const parse=line=>HordeWorldSceneControls.parse({worldForSession:w=>w,resolveWorldExitTarget,getExitDirection,getLocationRef,worldGameRulesForDisplay},w,s,line);
+            check(parse('I kick the sand off my feet, then wade into the pool for a swim.')?.locationId===water.id,'entry');
+            HordeSwimming.transfer(w,s,bank,water,1);s.playerLocation=water.id;tick(609);
+            check(parse('I tread water for three minutes.')?.minutes===3,'tread');
+            check(parse('I swim back to shore and climb out.')?.locationId===bank.id,'exit');
+            tick(623);check(!HordeSwimming.canSwim(w,s,water,2)&&HordeSwimming.canSwim(w,s,water,1),'endurance');
+            HordeSwimming.transfer(w,s,water,bank,1);s.playerLocation=bank.id;tick(624);
+            check(HordeSwimming.report(w,s).includes('Dry in 30'),'wet');
+            tick(654);check(!HordeSwimming.report(w,s).includes('Dry in'),'dry');
+            check(HordeSwimming.conditions(w,{mapWater:'Sea'},180).strong,'tide');
+        });
         const ride=await page.evaluate(async()=>{
             const w=window.schoolFixture;
             state.worlds=[w];state.activeWorldId=w.id;state.worldInstances={[w.id]:{sessions:[],activeSessionId:null}};
@@ -355,6 +510,12 @@ const root = path.resolve(__dirname, '..');
                 'stay aboard to Village green','finish the ride','get out']){
                 document.getElementById('world-user-input').value=text;
                 const r=await getHordeWorldPlayUiInstance().submitSceneAction();
+                if(s.vehicleTrip&&!s.vehicleTrip.atStop && text==='I take the bus to Lower field.'){
+                    const cabin=s.playerLocation, before=clock();
+                    document.getElementById('world-user-input').value='I swim in the lake.';
+                    const attempt=await getHordeWorldPlayUiInstance().submitSceneAction();
+                    if(attempt?.ok || s.playerLocation!==cabin || clock()!==before)throw Error('Swam mid-journey.');
+                }
                 log.push([text,r?.ok,r?.message,s.playerLocation,s.vehicleTrip?.to,clock()-started]);
                 if(!r?.ok)break;
             }

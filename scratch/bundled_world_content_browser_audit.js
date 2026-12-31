@@ -19,10 +19,10 @@ const {chromium,launchOptions}=require('./browser_runtime').browserRuntime();con
    migrations.push({id:old.id,skipped:report.skipped,sessionUnchanged:JSON.stringify(session)===before});
   }
   const templates=[...STARTER_WORLDS,...(window.HORDE_INCLUDED_WORLDS || [])]
-   .filter(world=>HordeBundledContent.worldIds.includes(world.id));const results=[];
+   .map(world=>safeJsonClone(world));const results=[];
   for(const authored of templates){
    for(const origin of [null,...(authored.startingLives||[])]){
-    const world=safeJsonClone(authored);world.model='fixture/model';world.contextSize=65536;
+    const world=safeJsonClone(authored);HordeBundledContent.update(world);normalizeAuthoredWorld(world);world.model='fixture/model';world.contextSize=65536;
     state.worlds=[world];state.worldInstances={[world.id]:{sessions:[],activeSessionId:null}};state.activeWorldId=world.id;
     const sess=prepareCurrentWorldSession();if(origin)applyStartingLifeToSession(world,sess,origin.id);sess.setupComplete=true;
     const start=sess.playerLocation,opening=sess.pendingOriginIntro||world.intro||'';let calls=0,roleHint=false;
@@ -164,7 +164,10 @@ const {chromium,launchOptions}=require('./browser_runtime').browserRuntime();con
  }
  assert.equal(simulated.flatMap(test => test.completions).length, 19, 'all six templates exercise their authored NPC plans');
  const preserved=await page.evaluate(async raw=>{
-  const world=state.worlds[0],sess=getCurrentWorldSession();
+  const world=safeJsonClone(HORDE_INCLUDED_WORLDS.find(w=>w.id===raw.id));
+  normalizeAuthoredWorld(world); state.worlds=[world]; state.activeWorldId=world.id;
+  state.worldInstances={[world.id]:{sessions:[],activeSessionId:null}};
+  const sess=prepareCurrentWorldSession();sess.setupComplete=true;
   // Reproduce the old one-time agenda pass on an installed Cedar definition.
   const legacyCedar=HordeCedarStationWorld.createCedarStationWorld();
   legacyCedar.gameRules={profileId:'story',modules:{inventory:true,schedules:true,livingWorld:true}};

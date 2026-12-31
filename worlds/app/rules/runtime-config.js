@@ -2,10 +2,11 @@
 (function (__hordeExtractRoot__) {
 function create(__hordeExtractPorts__) {
 function rollSecureDie(sides) {
-    const count = Math.max(2, parseInt(sides) || 20);
+    const count = Math.min(2 ** 32, Math.max(2, parseInt(sides) || 20));
     if (globalThis.crypto?.getRandomValues) {
         const values = new Uint32Array(1);
-        globalThis.crypto.getRandomValues(values);
+        const ceiling = 2 ** 32 - (2 ** 32 % count);
+        do { globalThis.crypto.getRandomValues(values); } while (values[0] >= ceiling);
         return 1 + (values[0] % count);
     }
     return 1 + Math.floor(Math.random() * count);
@@ -919,6 +920,7 @@ function performAuthoritativeChecks(world, sess, checks, options = {}) {
                 }
             }
         }
+        if (dice.visibility === 'hidden') result.hidden = true;
         sess.checkHistory.push({ ...result, turn });
         if (Array.isArray(sess.pendingChecks)) sess.pendingChecks = sess.pendingChecks.filter(item => item.id !== checkId);
         sess.pendingCheck = sess.pendingChecks?.[0] || null;

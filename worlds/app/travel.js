@@ -484,6 +484,7 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
         if (!current) continue;
         const neighbors = new Map();
         for (const exit of current.exits || []) {
+            if (exit?.mode==='swim' && (options.onFoot || options.npcId)) continue;
             if (options.onFoot && globalThis.HordeWorldTransport?.mode(exit)) continue;
             if (options.session && !options.npcId && !options.ignoreRequirements
                 && locationById.get(String(exit?.targetLocationId||'').toLowerCase())?.discoveryFrom
@@ -747,6 +748,8 @@ function getWorldTravelLeg(world, fromId, toId, session = null, npcId = '', opti
         && Number.isFinite(session.playerStats?.[exit.fare.resourceId])
         && session.playerStats[exit.fare.resourceId] >= exit.fare.amount;
     const exit = candidates.filter(candidate => {
+        if(candidate?.mode==='swim' && (options.onFoot || npcId && !options.swimming))return false;
+        if(options.swimming && candidate?.mode!=='swim')return false;
         if(options.onFoot && globalThis.HordeWorldTransport?.mode(candidate))return false;
         const target = (0, __hordeExtractPorts.resolveWorldExitTarget)(world, candidate);
         if (target?.id !== to.id || !(0, __hordeExtractPorts.worldExitRequirement)(session, candidate, from.id, npcId, world).ok) return false;
@@ -892,8 +895,12 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
         ? (origin.id === targetLocation.id ? [origin.id] : [origin.id, targetLocation.id])
         : (0, __hordeExtractPorts.findWorldTravelPath)(travelWorld, sess.playerLocation, targetLocation.id, { session: sess, onFoot:true });
     if (!path) {
-        if(transport && (0, __hordeExtractPorts.findWorldTravelPath)(travelWorld, sess.playerLocation, targetLocation.id, {session:sess}))
-            return {ok:false,moved:false,reason:'boarding_required',path:[]};
+        const alternative=(0, __hordeExtractPorts.findWorldTravelPath)(travelWorld, sess.playerLocation, targetLocation.id, {session:sess});
+        if(alternative){
+            const swim=alternative.slice(1).some((id,i)=>
+                (0, __hordeExtractPorts.getWorldTravelLeg)(travelWorld,alternative[i],id,sess)?.mode==='swim');
+            return {ok:false,moved:false,reason:swim?'swim_required':'boarding_required',path:[]};
+        }
         const guardedPath = (0, __hordeExtractPorts.findWorldTravelPath)(travelWorld, sess.playerLocation,
             targetLocation.id, { ignoreRequirements: true });
         const blockedId = guardedPath?.slice(1).find(id => (0, __hordeExtractPorts.worldLocationTravelBlock)(sess, id));
@@ -974,10 +981,12 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
             || sess.playerStats[resourceId] < amount)
             return { ok: false, moved: false, reason: 'insufficient_resource', path: [] };
     const travelMinutes = travelLegs.reduce((total, leg) => total + leg.travelTime, 0);
+    // Entering a swimming area does not order the whole party into the water.
+    const swimming=travelLegs.some(leg=>leg.mode==='swim');
     const followersMoved = (0, __hordeExtractPorts.sessionNpcs)(travelWorld, sess)
         .filter(npc => {
             const npcState = sess.entityStates?.[npc.id];
-            return (npcState?.followingPlayer === true || explicitCompanions.includes(npc.id))
+            return ((!swimming && npcState?.followingPlayer === true) || explicitCompanions.includes(npc.id))
                 && npcState.location === previousLocation
                 && !npcState.journey && (0, __hordeExtractPorts.isNpcActive)(npcState)
                 && hasPathAccess(npc.id);
@@ -1017,6 +1026,7 @@ function movePlayerAlongWorldPath(world, sess, targetLocation, options = {}) {
         result.explicitCompanionsMoved=explicitCompanions;
         return result;
     }
+    if(swimming)globalThis.HordeSwimming?.transfer(world,sess,origin,targetLocation,travelMinutes);
     sess.playerLocation = targetLocation.id;
     // A monotonic marker lets short-lived conditional promises distinguish
     // "the player never left" from "the player went away and quietly returned".

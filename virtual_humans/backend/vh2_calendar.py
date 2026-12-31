@@ -250,10 +250,19 @@ def context(state):
  result.update(personal_context(c,now.date()))
  result['ages']=[{'personId':ident,**record} for ident,record in c.get('vh2Calendar',{}).get('ages',{}).items()]
  result['ageScope']='Current ages follow explicit birth dates or a once-inferred year from an established birthday and authored age. Authored setup ages stay unchanged. Fictional month/day placeholders and unknown dates do not infer birth years. Leap-day chronological age changes March 1 in non-leap years; reminder celebrations may be February 28.'
+ # Include routine shifts even when they have no term boundaries.
+ places={p.get('id'):p.get('label') for p in c.get('lifeProfile',{}).get('places',[])}
+ shifts=[]
  for row in c.get('lifeProfile',{}).get('weeklySchedule',[]):
+  if (row.get('flexibility')=='fixed' and now.isoweekday()%7 in row.get('days',[])
+      and (row.get('startsOn') or date)<=date<=(row.get('endsOn') or date)
+      and not any(b['startsOn']<=date<=b['endsOn'] for b in row.get('breaks',[]))):
+   shifts.append({'startMinute':row.get('startMinute',0),'endMinute':row.get('endMinute',0),
+                  'place':places.get(row.get('placeId')),'activity':row.get('activity')})
   if not row.get('startsOn') and not row.get('endsOn') and not row.get('breaks'):continue
   phase='upcoming' if row.get('startsOn','')>date else 'ended' if row.get('endsOn') and row['endsOn']<date else 'in_term'
   breaks=[b for b in row.get('breaks',[]) if b['endsOn']>=date]
   current=next((b for b in breaks if b['startsOn']<=date),None)
   result['commitments'].append({'id':row['id'],'activity':row.get('activity'),'startsOn':row.get('startsOn'),'endsOn':row.get('endsOn'),'phase':'break' if current and phase=='in_term' else phase,'currentBreak':current,'upcomingBreaks':breaks[:6],'source':row.get('calendarSource','authored')})
+ if shifts:result['plannedToday']=sorted(shifts,key=lambda r:r['startMinute'])[:12]
  return result

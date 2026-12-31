@@ -151,6 +151,10 @@ function travel(o, session, words, line, clarify) {
         && hints.every(s => side(r) === direction(s)));
     const picked = one(options);
     if (!picked || !picked.target.id || picked.target.id === session.playerLocation) return hold();
+    if (picked.exit?.mode==='swim') {
+        clarify('Choose Swim or Get out in Exits to cross the water.');
+        return null;
+    }
     if (picked.exit?.fare || String(picked.exit?.cost || '').trim()) {
         clarify('This route has a cost. Choose that exit separately to confirm it.');
         return null;

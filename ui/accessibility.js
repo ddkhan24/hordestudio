@@ -92,11 +92,117 @@ function visibleControls(dialog) {
             && getComputedStyle(element).visibility === 'visible');
 }
 
+// Catalog, location and timezone pickers share the same interaction contract.
+// Keep the text field focused so exact IDs and normal editing remain available.
+function setupPickers(document) {
+    const lifetime = new AbortController();
+    const signal = lifetime.signal;
+    const observers = [];
+    for (const list of document.querySelectorAll('.searchable-dropdown-results')) {
+        const input = list.previousElementSibling;
+        if (!input?.matches('input') || !list.id) continue;
+        input.setAttribute('role','combobox');
+        input.setAttribute('aria-controls',list.id);
+        input.setAttribute('aria-autocomplete','list');
+        list.setAttribute('role','listbox');
+        let dismissed = false, active = -1, options = [];
+        const reset = () => {
+            options[active]?.setAttribute('aria-selected','false');
+            active = -1;
+            input.removeAttribute('aria-activedescendant');
+        };
+        const close = () => {
+            dismissed = true;
+            reset();
+            list.classList.add('hidden');
+            input.setAttribute('aria-expanded','false');
+        };
+        const sync = () => {
+            reset();
+            if (list.classList.contains('hidden')) {
+                input.setAttribute('aria-expanded','false');
+                return;
+            }
+            if (dismissed || document.activeElement !== input && !list.contains(document.activeElement)) {
+                close();
+                return;
+            }
+            options = Array.from(list.querySelectorAll('.searchable-dropdown-item:not(:disabled)'));
+            options.forEach((o,i) => {
+                o.id = list.id+'-choice-'+i;
+                o.tabIndex = -1;
+                o.setAttribute('role','option');
+                o.setAttribute('aria-selected','false');
+            });
+            input.setAttribute('aria-expanded','true');
+            const box = input.getBoundingClientRect();
+            const below = document.documentElement.clientHeight-box.bottom;
+            const above = box.top;
+            const up = below < 210 && above > below;
+            list.dataset.side = up ? 'above' : 'below';
+            list.style.setProperty('--list-space',Math.max(72,Math.min(288,(up?above:below)-16))+'px');
+            list.scrollTop = 0;
+        };
+        const observer = new root.MutationObserver(sync);
+        observer.observe(list,{attributes:true,attributeFilter:['class'],childList:true});
+        observers.push(observer);
+        input.setAttribute('aria-expanded','false');
+        input.addEventListener('focus',()=>{ dismissed=false; },{signal});
+        input.addEventListener('input',()=>{
+            dismissed=false;
+            reset();
+            options=[];
+            list.classList.add('hidden');
+            input.setAttribute('aria-expanded','false');
+        },{signal,capture:true});
+        input.addEventListener('blur',e=>{ if (!list.contains(e.relatedTarget)) close(); },{signal});
+        input.addEventListener('click',()=>{
+            if (dismissed && document.activeElement===input) input.dispatchEvent(new FocusEvent('focus'));
+        },{signal});
+        list.addEventListener('mousedown',e=>{ if (e.target.closest('.searchable-dropdown-item')) e.preventDefault(); },{signal});
+        list.addEventListener('click',close,{signal});
+        input.addEventListener('keydown',event=>{
+            if (event.isComposing || event.ctrlKey || event.metaKey) return;
+            const open = !list.classList.contains('hidden');
+            if (event.key === 'Tab') { close(); return; }
+            if (event.key === 'Escape' && (open || !dismissed)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                close();
+                return;
+            }
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                if (!open) {
+                    dismissed=false;
+                    input.dispatchEvent(new FocusEvent('focus'));
+                    event.preventDefault();
+                    return;
+                }
+                if (!options.length) return;
+                event.preventDefault();
+                options[active]?.setAttribute('aria-selected','false');
+                active = event.key === 'ArrowDown' ? (active+1)%options.length
+                    : active<=0 ? options.length-1 : active-1;
+                const option = options[active];
+                option.setAttribute('aria-selected','true');
+                input.setAttribute('aria-activedescendant',option.id);
+                option.scrollIntoView({block:'nearest'});
+            } else if (event.key === 'Enter' && open && active>=0 && options[active]?.isConnected) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                options[active].click();
+            }
+        },{capture:true,signal});
+    }
+    return () => { lifetime.abort(); observers.forEach(o=>o.disconnect()); };
+}
+
 function setupAccessibility(document = root.document) {
     enhanceAccessibility(document);
     if (bindings.has(document)) return;
 
     const binding = { observer: null, openers: new WeakMap(), timers: new Set(), onClick: null, onKeydown: null };
+    binding.disposePickers = setupPickers(document);
     binding.observer = new root.MutationObserver(records => {
         records.forEach(record => record.addedNodes.forEach(node => {
             if (node.nodeType === Node.ELEMENT_NODE) enhanceAccessibility(node);
@@ -124,7 +230,7 @@ function setupAccessibility(document = root.document) {
     document.addEventListener('click', binding.onClick, true);
 
     binding.onKeydown = event => {
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || event.target.closest?.('dialog[open]')) return;
         // Native controls inside a clickable card own their own keystrokes.
         const interactive = event.target.matches?.('[role="button"]:not(button, input, a, summary)')
             ? event.target : null;
@@ -139,7 +245,7 @@ function setupAccessibility(document = root.document) {
         if (event.key === 'Escape') {
             event.preventDefault();
             const close = visibleControls(dialog).find(control =>
-                control.matches('.modal-close, [id^="close-"], [id^="cancel-"], #confirm-cancel-btn, #labs-close-btn'));
+                control.matches('.modal-close, .labs-close-btn, [id^="close-"], [id^="cancel-"], #confirm-cancel-btn, #labs-close-btn'));
             if (close) close.click();
             else {
                 dialog.classList.add('hidden');
@@ -165,6 +271,7 @@ function setupAccessibility(document = root.document) {
 function dispose(document = root.document) {
     const binding = bindings.get(document);
     if (!binding) return;
+    binding.disposePickers();
     binding.observer.disconnect();
     document.removeEventListener('click', binding.onClick, true);
     document.removeEventListener('keydown', binding.onKeydown);

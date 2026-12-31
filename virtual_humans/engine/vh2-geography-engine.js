@@ -189,6 +189,22 @@ function routeGoal(c,goal,at,localAt){
  const minutes=(transport.arrivalTime(legs,at)-at)/MIN;
  if(at+minutes*MIN>Math.min(goal.expiresAt||Infinity,goal.deadline||Infinity)||minutes>(c.vh2Geography.maxTravelMinutes??60)||open(c.vh2Geography.places[goal.requiredPlaceId]||{},at+minutes*MIN,localAt,c,goal.requiredPlaceId)===false)return null;
  const homeId=c.vh2Travel?.residenceId||c.lifeProfile.places.find(place=>place.kind==='home')?.id;
+ // A voluntary outing must leave enough time to reach the next fixed commitment.
+ if(!essentialTravel&&legs.length){
+  const local=localAt(c,at),now=local.hour*60+local.minute;
+  const duration=(goal.steps||[]).reduce((ms,step)=>ms+Math.max(0,(step.durationMs||0)-(step.progressMs||0)),0);
+  for(const block of schedule(c)){
+   if(block.flexibility!=='fixed'||!block.placeId||block.placeId===goal.requiredPlaceId)continue;
+   const overnight=block.endMinute<=block.startMinute;
+   const offset=overnight&&now<block.endMinute?-1440:!overnight&&now>=block.endMinute?1440:0;
+   const until=block.startMinute+offset-now;
+   if(until>Math.max(180,minutes+duration/MIN+(c.vh2Geography.maxTravelMinutes??60)))continue;
+   const date=offset?localAt(c,at+offset*MIN):local;
+   if(!block.days.includes(date.weekday)||!require('./vh-world-engine').activeOn(block,date.dateKey))continue;
+   const via=travel.itinerary(c,[{placeId:goal.requiredPlaceId,stayMinutes:duration/MIN},{placeId:block.placeId}],at,actor.balance);
+   if(!via||transport.arrivalTime(via[1],transport.arrivalTime(via[0],at)+duration)>at+until*MIN)return null;
+  }
+ }
  if(!essentialTravel&&homeId&&goal.requiredPlaceId!==homeId){const returnActor={...actor,placeId:goal.requiredPlaceId,balance:actor.balance-legs.reduce((sum,leg)=>sum+Number(leg.cost||0),0),policy:{...actor.policy}};for(const leg of legs){if(leg.mode==='DRIVE')returnActor.carPlaceId=leg.to;if(leg.mode==='BICYCLE')returnActor.bikePlaceId=leg.to;}if(transport.route(c,returnActor,homeId,at+minutes*MIN)===null)return null;}
  return {geographic:true,legs,creditCost,penalty:minutes*.35+money*.5};
 }

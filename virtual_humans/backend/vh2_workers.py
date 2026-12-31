@@ -249,11 +249,28 @@ def asset_data(db,world,ident):
  if not row:raise ValueError('A frozen reference asset is missing.')
  return 'data:'+row['mime']+';base64,'+base64.b64encode(row['bytes']).decode()
 
+def capture_framing(mode,scene):
+ if mode=='mirror_selfie':
+  return 'One coherent mirror reflection. The visible phone is held in the reflected hand. Align the gaze, grip and perspective with the mirror.'
+ if mode!='front_camera_selfie':
+  return 'Natural personal photograph. Follow the requested framing; camera equipment and photographer remain outside the frame.'
+ framing=('Front-camera selfie from the subject’s own phone at arm length. The lens is the viewpoint. '
+          'Keep the phone and gripping hand out of frame. Use natural perspective without wide-angle stretching. '
+          'Unless otherwise requested, frame head and shoulders near eye level, cropping before the near elbow.')
+ if re.search(r'\b(?:sofa|couch|settee)\b',scene,re.I) and not re.search(r'\b(?:standing|beside|behind|near|next to|in front of)\b',scene,re.I):
+  framing+=(' Show the sofa cushion supporting the body, a relaxed shoulder line and a natural neck angle. '
+            'Use the room reference from the seat’s viewpoint. Show only the background that fits behind the subject.')
+ return framing
+
 def compile_image(db,world,state,snapshot,config,photo=None):
  c=snapshot['companion'];ctx=snapshot['photoContext'];refs=[];roles=[];ref_ids=[]
  scene_request=str(snapshot.get('scene') or ctx.get('scene') or '')
  explicit_clothing=bool(_EXPLICIT_CLOTHING.search(scene_request))
- explicit_setting=bool(_EXPLICIT_SETTING.search(scene_request))
+ settings=list(_EXPLICIT_SETTING.finditer(scene_request))
+ # 'At home' still needs the current apartment reference. A different room or
+ # location must continue to suppress stale background and continuity photos.
+ same_home=ctx.get('atResidence') is True
+ explicit_setting=any(not (same_home and re.fullmatch(r'(?:(?:at|in|inside)\s+(?:(?:your|her|his|the)\s+)?(?:home|apartment)|on\s+(?:(?:the|a|your|her|his)\s+)?(?:sofa|couch))',match.group(),re.I)) for match in settings)
  def add(value,role,ident):
   if value and value not in refs:refs.append(value);roles.append(role);ref_ids.append(ident)
  entries=snapshot.get('referenceAssets',[])
@@ -287,21 +304,26 @@ def compile_image(db,world,state,snapshot,config,photo=None):
  elif ctx.get('referenceStudy'):
   prompt=f"Neutral identity reference: {ctx['referenceStudy']}. Same {(_vh_import_module('.vh2_calendar',__package__).current_age(c) or 'unspecified-age')}-year-old person as the identity references. Preserve natural proportions and facial identity. Plain opaque clothing, neutral lighting and background. No phone, mirror, props, lettering or other people."
  else:
-  camera='The subject holds a visible phone reflected in a real mirror; physically coherent reflection and hands.' if snapshot['captureType']=='mirror_selfie' else ('Front-camera phone selfie, handheld at arm length by the subject; no external photographer.' if snapshot['captureType']=='front_camera_selfie' else 'Natural personal photograph. Follow the requested framing; camera equipment and photographer remain outside the frame.')
+  camera=capture_framing(snapshot['captureType'],scene_request)
   visible='' if explicit_setting else '; '.join(str(ctx[k]) for k in ('placeLabel','zoneDescription') if ctx.get(k))
-  if not explicit_clothing and ctx.get('outfit'):visible='; '.join(filter(None,(visible,str(ctx['outfit']))))
   present=[p for p in c.get('lifeProfile',{}).get('socialCircle',[]) if p['id'] in ctx.get('personIds',[]) or ('personIds' not in ctx and p.get('name') in ctx.get('withNames',[]))]
   cast='; '.join(p['name']+': '+(p.get('appearance') or 'use assigned person reference; appearance otherwise unspecified') for p in present)
-  prompt=f"One personal photograph of the {(_vh_import_module('.vh2_calendar',__package__).current_age(c) or 'unspecified-age')}-year-old person in the identity references. Preserve their face, age and natural proportions. Reference-sheet views identify ONE person; do not reproduce a sheet, collage or multiple views.\nScene request: {scene_request}\nCaptured setting and clothing: {visible}.\nOther people present: {cast or 'none established'}. Do not infer appearance from occupation, relationship or name.\n{camera}\n{('The scene request is the authoritative current instruction for garments, colors and body coverage; follow it exactly, including stated exclusions. Do not retain, add or substitute any saved or captured outfit.' if explicit_clothing else 'Preserve the established outfit and location unless the scene request changes them.') }"
-  if c.get('personality'):prompt+='\nPersonal style may affect expression and gesture only: '+str(c['personality'])[:2000]
+  prompt=f"One personal photograph of the {(_vh_import_module('.vh2_calendar',__package__).current_age(c) or 'unspecified-age')}-year-old person in the identity references. Preserve their face, age and natural proportions. Reference-sheet views identify ONE person; do not reproduce a sheet, collage or multiple views.\nScene request: {scene_request}\nCaptured setting: {visible or 'use the requested scene'}.\nOther people present: {cast or 'none established'}. Do not infer appearance from occupation, relationship or name.\n{camera}\n{('The scene request is the authoritative current instruction for garments, colors and body coverage; follow it exactly, including stated exclusions. Do not retain, add or substitute any saved or captured outfit.' if explicit_clothing else 'Preserve the established outfit and location unless the scene request changes them.') }"
+  if c.get('personality') and not re.search(r'\b(?:smil\w*|grin\w*|smirk\w*|laugh\w*|deadpan|expression|frown\w*)\b',scene_request,re.I):prompt+='\nPersonal style may affect expression and gesture only: '+str(c['personality'])[:2000]
   direction=str(c.get('photoDirection') or '')[:4000]
   if direction and not (explicit_clothing and _EXPLICIT_CLOTHING.search(direction)) and not (explicit_setting and _EXPLICIT_SETTING.search(direction)):
    prompt+='\nPersonal photo direction (follow only where compatible with the current scene): '+direction
   treatments={'realistic':'Natural phone-camera photograph, realistic skin texture, available light and subtle sensor grain.', 'illustrated':'Hand-painted animation illustration with textured shadows, expressive brushwork and casual phone framing.', 'film':'Candid 35mm consumer-film snapshot with fine grain and soft halation.', 'instant':'Instant-film photo with soft flash falloff, imperfect color dyes and spontaneous framing.', 'graphic_novel':'Painterly graphic-novel image with ink contours and textured color fills.'}
   prompt+='\nVisual treatment: '+treatments.get(c.get('photoStyle'),treatments['realistic'])
-  if c.get('photoStyle'):prompt+='\nPreferred visual style: '+str(c['photoStyle'])[:120]
+  if c.get('photoStyle') and c['photoStyle'] not in treatments:
+   style=re.split(r'(?<=[.!?])\s+',str(c['photoStyle'])[:240])
+   if ctx.get('outfit') or explicit_clothing:
+    style=[line for line in style if not (_EXPLICIT_CLOTHING.search(line) or re.search(r'\buniform\b',line,re.I))]
+   if style:prompt+='\nPreferred visual style: '+' '.join(style)
   if previous and not explicit_clothing:prompt+='\nFollow-up: preserve the previous photograph\'s exact clothing, room and lighting unless changed by the scene request.'
  prompt+='\nReference roles in attachment order: '+ '; '.join(str(i+1)+'. '+r for i,r in enumerate(roles))+'. Use references only for their assigned roles. Identity references establish face, hair and body, not clothing. '+('The current scene request establishes clothing, colors and coverage; do not copy or infer garments from any reference.' if explicit_clothing else 'Use the captured outfit description and assigned garment references for clothing colors, fabrics and cuts; do not copy clothing from identity or place references.')+' Do not render instructions as text.'
+ if ctx.get('outfit') and not explicit_clothing and not (ctx.get('assetStudy') or ctx.get('referenceStudy')):
+  prompt+='\nWardrobe for this capture: '+str(ctx['outfit'])[:500]+'. Leave out graphics, logos and layers visible only in the identity pictures.'
  if photo and photo.get('publicationIntent'):prompt+='\nPhotograph selected for this saved social post: '+photo['publicationIntent']['scene']+'\nKeep the captured place, clothing and identity references unchanged.'
  if explicit_clothing:prompt+='\nCurrent clothing priority: follow the scene request exactly, including colors and explicit coverage or exclusion instructions; do not retain, add or substitute saved clothing.'
  request={'model':config['model'],'prompt':prompt,'n':1,'input_references':[{'type':'image_url','image_url':{'url':r}} for r in refs],'provider':{'allow_fallbacks':False}}

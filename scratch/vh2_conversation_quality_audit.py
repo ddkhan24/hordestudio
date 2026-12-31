@@ -14,6 +14,12 @@ class Conversation(unittest.TestCase):
  queue=fixtures.Dialogue.queue
  def context(self):
   state=self.state();return self.s.dialogue.snapshot(self.w,self.s.projection(self.w)['revision'],state)[0]['context']
+ def test_completed_action_order_after_gap(self):
+  ctx={'conversationBrief':{'respondTo':[]},'exchangeTiming':{'lastReplyAt':100,'gapBeforeMessageMs':3600000},
+       'recentExperiences':[dict(kind='experienced_action',experiencedAt=i,summary=str(i)) for i in [200,90,150]]}
+  self.assertEqual(conversation.model_context(ctx)['sinceLastReply'],['150','200'])
+  ctx['exchangeTiming']['gapBeforeMessageMs']=200
+  self.assertNotIn('sinceLastReply',conversation.model_context(ctx))
  def test_multi_turn_short_answers_and_move_receipts(self):
   for user,reply,move in [('Are you busy?','Yep.','answer'),('Okay, talk later.','Later!','close'),('Actually, I meant tomorrow.','Tomorrow, got it.','acknowledge')]:
    self.cmd('receive_message',text=user);self.cmd('advance',steps=1)

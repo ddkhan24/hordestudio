@@ -24,6 +24,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def transport(config,key,messages):
     body={'model':config['model'],'messages':messages,'temperature':config['temperature'],
           'max_tokens':config['maxTokens'],'stream':False}
+    # Keep short dialogue envelopes within the configured completion budget.
+    if config['baseUrl'].rstrip('/') == 'https://openrouter.ai/api/v1' and config.get('vh2TextReply'):
+        model = config['model'].split(':')[0]
+        if model == 'aion-labs/aion-2.0' and config['maxTokens'] >= 1024:
+            body['reasoning'] = {'max_tokens':384,'exclude':True}
+        elif model == 'deepseek/deepseek-v4-flash':
+            body['response_format'] = {'type':'json_object'}
+            if config['maxTokens'] >= 1024:
+                body['reasoning'] = {'max_tokens':384,'exclude':True}
     headers={'Content-Type':'application/json'}
     if key:headers['Authorization']='Bearer '+key
     request=urllib.request.Request(config['baseUrl']+'/chat/completions',data=json.dumps(body).encode(),headers=headers,method='POST')

@@ -827,6 +827,7 @@ function renderCompanionThread() {
         statusEl.className='companion-chat-status available';
     }
 
+    if (typeof vhRenderContactSheet === 'function') vhRenderContactSheet(companion, activeTimeline, statusEl, avatar);
     const messages = thread;
     const emptyAvatar = document.getElementById('cc-empty-avatar');
     if (emptyAvatar) emptyAvatar.textContent = (0, __hordeExtractPorts___________________.companionInitials)(companion.name);
@@ -910,6 +911,7 @@ function renderCompanionThread() {
     const lastMessage = messages[messages.length - 1];
     if (lastMessage?.role === 'user' && lastMessage.deferredReason === 'mood' && lastMessage.deliveryState === 'read') {
         statusEl.textContent = `${life.label} · not in the mood to answer`;
+        if (typeof vhRenderContactSheet === 'function') vhRenderContactSheet(companion, activeTimeline, statusEl, avatar);
     }
 }
 

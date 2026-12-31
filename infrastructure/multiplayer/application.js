@@ -381,6 +381,12 @@ function applyMultiplayerSnapshot(context, snapshot, type) {
     document.getElementById('world-director-development')?.replaceChildren();
     document.getElementById('world-people-list')?.replaceChildren();
     document.getElementById('world-history-list')?.replaceChildren();
+    for (const id of ['world-nearby-map', 'world-objective', 'world-place-art', 'world-loc-address', 'world-voyage']) {
+        const local = document.getElementById(id);
+        if (!local) continue;
+        local.hidden = true;
+        if (id === 'world-objective' || id === 'world-nearby-map') local.replaceChildren();
+    }
     const hud = snapshot.hud || {};
     document.getElementById('world-dm-name').textContent = snapshot.worldName || snapshot.experienceName || context?.name || 'Shared World';
     document.getElementById('world-active-name').textContent = 'Shared living world';
@@ -391,8 +397,25 @@ function applyMultiplayerSnapshot(context, snapshot, type) {
     const clockSection = document.getElementById('hud-section-clock');
     if (clockSection) clockSection.style.display = hud.clock ? 'block' : 'none';
     document.getElementById('world-clock-display').textContent = hud.clock || '';
+    const adjust = document.getElementById('w-hud-adjust-time-btn');
+    if (adjust) {
+        adjust.disabled = true;
+        adjust.setAttribute('aria-label',hud.clock || 'Host time');
+    }
     document.getElementById('world-time-period').textContent = hud.period || '';
-    document.getElementById('world-weather-display').textContent = hud.weather || '';
+    const weather = document.getElementById('world-weather-display');
+    weather.onclick = null;
+    weather.tabIndex = -1;
+    weather.removeAttribute('role');
+    weather.removeAttribute('title');
+    weather.removeAttribute('aria-label');
+    weather.textContent = hud.weather || '';
+    document.getElementById('world-roll-results')?.replaceChildren();
+    document.getElementById('world-room-object-list')?.replaceChildren();
+    const inventoryTab = document.querySelector('[data-world-status-tab="inventory"]');
+    if (inventoryTab) inventoryTab.hidden = !Array.isArray(hud.inventory);
+    const questsSection = document.getElementById('hud-section-quests');
+    if (questsSection) questsSection.style.display = Array.isArray(hud.quests) ? 'block' : 'none';
 
     const stats = document.getElementById('world-stats-container');
     stats.innerHTML = (hud.stats || []).map(stat => {
@@ -404,6 +427,7 @@ function applyMultiplayerSnapshot(context, snapshot, type) {
     document.getElementById('world-ledger-content').textContent = hud.ledger || 'No public milestones recorded yet.';
     document.getElementById('world-ledger-status').textContent = 'Synchronized from the host.';
     const inventory = document.getElementById('world-inventory-list');
+    inventory.style.display = 'flex';
     inventory.innerHTML = (hud.inventory || []).map(item => `<span class="inv-chip"><span class="inv-chip-name">${(0, __hordeExtractPorts_______.escapeHTML)(globalThis.HordeRpgMechanics?.itemName(item) || item)}</span></span>`).join('') || '<span style="color:var(--text-3);font-size:.8rem">Empty</span>';
     const present = document.getElementById('world-present-list');
     present.innerHTML = (hud.present || []).map(name => `<div class="world-present-npc" style="padding:8px;background:var(--surface2);border-radius:6px">${(0, __hordeExtractPorts_______.escapeHTML)(name)}</div>`).join('') || '<div style="color:var(--text-3);font-size:.8rem">No one here</div>';

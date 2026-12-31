@@ -58,4 +58,21 @@ class PhotoReliability(unittest.TestCase):
    _,_,refs=vh2_workers.compile_image(None,'offline',state,snapshot,{'model':'fixture','maxReferences':2})
   self.assertEqual(refs,['face','mira-current'])
 
+ def test_home_selfie_keeps_apartment_but_not_unrelated_setting(self):
+  snapshot={'companion':{'age':30,'lifeProfile':{'socialCircle':[],'places':[{'id':'flat','kind':'home'}]}},
+   'photoContext':{'atMs':100,'atResidence':True,'placeId':'flat','placeLabel':'Maple Flats','garmentIds':[]},
+   'destination':'private_chat','captureType':'front_camera_selfie',
+   'referenceAssets':[{'role':'identity','assetId':'face','label':'Face'},{'role':'place','assetId':'flat','label':'Maple Flats'}]}
+  with patch.object(vh2_workers,'asset_data',side_effect=lambda db,world,asset:asset):
+   for scene,expected in [('selfie at home',['face','flat']),('on the sofa at home',['face','flat']),('on the couch in a hotel',['face']),('selfie at home in the garden',['face'])]:
+    _,_,refs=vh2_workers.compile_image(None,'offline',{},dict(snapshot,scene=scene),{'model':'fixture','maxReferences':2})
+    self.assertEqual(refs,expected)
+
+ def test_selfie_camera_respects_pose_and_mirror(self):
+  framing=vh2_workers.capture_framing
+  self.assertIn('cushion',framing('front_camera_selfie','lounging on the sofa'))
+  self.assertNotIn('cushion',framing('front_camera_selfie','standing behind the sofa'))
+  self.assertIn('visible phone',framing('mirror_selfie','on the couch'))
+  self.assertNotIn('arm length',framing('personal_photograph','on the sofa'))
+
 if __name__=='__main__':unittest.main()

@@ -12,6 +12,7 @@ const suites = [
     'world_room_scale_browser_audit',
     'world_transport_browser_audit',
     'world_mechanics_browser_audit',
+    'appearance_browser_audit',
     'world_npc_activity_persistence_browser_audit',
     'world_npc_debugger_browser_audit',
     'world_npc_free_goal_browser_audit',

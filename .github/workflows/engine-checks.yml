@@ -76,6 +76,7 @@ jobs:
           node scratch/worlds_starting_quests_browser_audit.js
           node scratch/human_package_browser_audit.js
           node scratch/v18_bundle_browser_audit.js
+          node scratch/ren_bundle_browser_audit.js
           python3 scripts/check-vh-ux.py --output /tmp/vh-ux-acceptance
 
   windows-workers:

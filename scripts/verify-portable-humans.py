@@ -5,7 +5,7 @@ root=pathlib.Path(sys.argv[1]);html=(root/'index.html').read_text()
 assert 'bundled-humans.js' in html and (root/'bundled-humans.js').is_file()
 for retired in ('ashlyn-reynolds-human.js','jane-harlow-human.js','Ashlyn Reynolds.horde_human'):
  assert retired not in html and not (root/retired).exists(),retired
-catalog=json.loads((root/'assets/bundled/humans.json').read_text());assert len(catalog['humans'])==1
+catalog=json.loads((root/'assets/bundled/humans.json').read_text());assert {h['id'] for h in catalog['humans']}=={'aslyn-jonas-v18','ren-kowalski-v20'} and len(catalog['humans'])==2
 for entry in catalog['humans']:
  path=root/entry['path'];a=json.loads(path.read_text());c=a['companion'];assert a['_kind']=='character-template' and c['bundledId']==entry['id']
  assert not a.get('timelines') and not a.get('vh2ServiceArchives')

@@ -23,6 +23,16 @@ For your own World, open **Studio → Systems, Stats & Quests → Resolve exact 
 
 For automatic movement, clothing and object handling, see [TinyBrain 3 and World actions](tinybrain-3.md). Assist can take up to three steps in order, such as “I pick up the blue mug and put it on the worktable.” A blocked step leaves the whole sequence unsaved.
 
+### Swim and return to shore
+
+In a new Bellwether World, try **Bellwether Municipal Pool** or **Lake Bellwether Public Beach**. In a new **Summer camp** plan, visit **Swimming beach**. In an older World you can add a swimming area in the Room builder.
+
+At the edge, choose **Swim here** or type “I go for a swim.” On the full map, choose the swimmer symbol to preview the trip, then confirm **Swim**. With one known swimming area you can select the water itself. When there are several choices, use the named exit.
+
+Once in the water, **Swim 5 min** keeps you there. For a different duration, type “I swim for 7 minutes.” **Get out** or “I swim back to shore” uses the return route. One minute in each direction and seven minutes swimming takes nine minutes on the World clock. Your belongings stay with you unless you set them down. Followers on the bank stay there. A boat ride has its own stops and fares.
+
+With optional rules on, watch the water status above the action buttons. A swim uses one endurance point per minute plus one each for deep water and strong currents. The sea cycles through low, rising, high and falling tides in three-hour phases. Currents are strong on rising and falling tides. You can always take an open exit. Rest on land to regain two points a minute up to 30. Your current outfit dries after 30 minutes ashore.
+
 ### Try the room controls in Cedar Station
 
 1. From Rain Platform, enter the Lobby. Type `take Studio Key` to see why it is out of reach. The closed Cabinet keeps it out of reach.
@@ -67,7 +77,9 @@ At a staffed shop, open **Room actions** and use **Buy**, or type “buy” foll
 ## Map, ledger, memory and state inspection
 
 
-The play map reveals visited places and nearby exits. The People tab and journal use the introductions and observations available on this timeline. An unfamiliar person can appear under a description until you learn their name. **Director** and **Debug** can reveal private information and future events. Avoid those views if you want to play without spoilers.
+Open **Now** for the current location, weather and a small live map. Select the map to preview a route. The header clock opens time controls. **Character** groups stats and outfit. Open **Inventory** for possessions and **Journal** for objectives. **Check** previews a roll and its modifiers when the rules allow it. A private GM check can hide its difficulty and odds.
+
+The play map reveals visited places and nearby exits. The People tab and journal use the introductions and observations available on this timeline. In **Here with you**, use **Ask name** to draft an introduction. Send or edit it as you like. Strangers use a visible description or a numbered label until you learn their name. Authors can set a visible label or mark a familiar face as already known in People. **Director** and **Debug** can reveal private information and future events. Avoid those views if you want to play without spoilers.
 The persistent ledger summarizes World continuity. Inventory, quests, stats, NPC state and consequence records are structured alongside readable narration. Use the status tabs and inspection tools to distinguish a remembered statement from an enforced rule.
 More > Memory opens World vector memories when configured. More > Summarize reduces readable history/context through the selected model. A summary is useful context, not a substitute for the playable save or a transcript archive.
 Inspect state after a surprising outcome before correcting it. Identify the specific location, item, stat, quest or NPC fact that is wrong. World Audit checks authored consistency; a current timeline correction addresses played state.

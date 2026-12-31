@@ -6,7 +6,16 @@ assert.match(require('./app_source').functionSource('renderCompanionsGrid'),/if\
 assert.match(html,/bundled-humans\.js/);assert.match(html,/<strong>Virtual Humans 2\.0<\/strong>/);
 assert.doesNotMatch(html,/ashlyn-reynolds-human\.js|jane-harlow-human\.js/);
 const catalog=JSON.parse(fs.readFileSync('assets/bundled/humans.json'));
-assert.equal(catalog.humans.length,1);
+assert.equal(catalog.humans.length,2);
+const ren=JSON.parse(fs.readFileSync(catalog.humans.find(e=>e.id==='ren-kowalski-v20').path)).companion;
+assert.equal(ren.startingReferences.length,29);
+assert.equal(ren.startingReferences.filter(r=>r.status==='approved').length,28);
+assert.equal(ren.startingReferences.find(r=>r.tags.includes('fitting')).status,'pending');
+assert.equal(ren.lifeProfile.places.length,15);
+assert.equal(ren.startingSocialPosts.length,7);
+assert.equal(ren.startingVideoClips.length,2);
+assert(ren.startingVideoClips.every(v=>fs.existsSync(v.bundledSrc)));
+assert.equal(ren.alwaysOnEnabled,false);
 const c=JSON.parse(fs.readFileSync(catalog.humans[0].path)).companion;
 assert.equal(c.name,'Aslyn Jonas');assert.equal(c.startingReferences.length,62);assert(c.startingReferences.every(r=>r.status==='approved'));
 assert.equal(c.startingReferences.filter(r=>r.role==='zone').length,6);assert(c.socialWorld.includes('private bedroom'));assert.equal(c.lifeSetupPolicies.expression.socialWorld,c.socialWorld);assert.equal(c.lifeSetupPolicies.expression.videoModel,'');assert.equal(c.lifeSetupPolicies.relationshipPolicy.positiveStep,.1);

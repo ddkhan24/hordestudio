@@ -137,7 +137,7 @@ The two Assist fixtures yielded 38 successful narration requests for saved actio
 
 ## Runtime limits
 
-The [service](../../infrastructure/labs/tinybrain/service.js) is opt-in. Observe only is the default policy. The worker accepts up to six pending jobs with a six-second startup deadline, 3.2 seconds once ready and a ten-second retry delay on failure. Updating the configuration cancels requests. The latest 20 diagnostics contain mode, label, optional step count, score, timing and outcome in memory. No raw input is stored in that diagnostic log. Ordinary chat, history, saves and remote narration retain their existing data paths.
+The [service](../../infrastructure/labs/tinybrain/service.js) defaults to Assist in Worlds on fresh installations. Existing configurations retain their chosen runtime and policy. The worker accepts up to six pending jobs with a six-second startup deadline, 3.2 seconds once ready and a ten-second retry delay on failure. Updating the configuration cancels requests. The latest 20 diagnostics contain mode, label, optional step count, score, timing and outcome in memory. No raw input is stored in that diagnostic log. Ordinary chat, history, saves and remote narration retain their existing data paths.
 
 Ordinary storytelling can still make its own interpretation when language is unsupported or the user chooses Send as story. The preview deliberately leaves combat, clock changes, purchases, explicit decisions, independent NPC commands and unrestricted paragraph-length plans outside learned automatic execution. Text-only removed garments are kept in `removedGarments`. They cannot generate paid inventory or modifiers.
 

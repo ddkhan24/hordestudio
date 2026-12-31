@@ -405,6 +405,12 @@ class Dialogue(unittest.TestCase):
         self.assertTrue(self.s.dialogue.finish(job['id'],job['token'],json.dumps({'reply':'Oh nice','appraisals':proposals})))
         self.assertEqual(before,self.state()['truth']['companion']['mood']['valence'])
 
+    def test_placeholder_is_not_a_delivered_message(self):
+        self.queue();job=self.s.dialogue.claim()
+        self.assertFalse(self.s.dialogue.finish(job['id'],job['token'],'{"reply":"... content ..."}'))
+        self.assertEqual('failed',self.status())
+        self.assertEqual(1,len(self.state()['communication']['messages']))
+
     def test_malformed_envelope_never_leaks(self):
         self.queue();job=self.s.dialogue.claim()
         self.assertFalse(self.s.dialogue.finish(job['id'],job['token'],'{"reply":"hello","appraisals":null}'))

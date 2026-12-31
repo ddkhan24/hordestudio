@@ -442,7 +442,13 @@ function closeCompanionSocialDrawer(){
     document.getElementById('companion-social-backdrop')?.classList.add('hidden');
     panel?.querySelectorAll('video').forEach(video=>video.pause());
     const launch=document.getElementById('companion-social-btn');launch?.setAttribute('aria-expanded','false');launch?.classList.remove('active');
-    if(panel?.contains(document.activeElement))launch?.focus({preventScroll:true});
+    if(panel?.contains(document.activeElement)) {
+        const trigger=panel._contactTrigger;
+        const current=trigger?.isConnected ? trigger :
+            document.querySelector('#vh-primary-chat [data-contact-tab="' + trigger?.dataset.contactTab + '"]');
+        (current?.offsetWidth ? current : launch)?.focus({preventScroll:true});
+    }
+    if(panel) panel._contactTrigger=null;
 }
 
 function syncCompanionSocialDrawer(panel,open){

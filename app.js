@@ -10,7 +10,7 @@ const WORLD_SHARD_FORMAT = 'gzip-json-v1';
 const SETTINGS_MIRROR_KEY = 'horde_settings_mirror_v1';
 // Bump this when publishing a GitHub Release. The checker accepts tags such as
 // v10.1.0, 10.1 or Horde-Studio-10.1.0.
-const HORDE_STUDIO_VERSION = '18.3.8';
+const HORDE_STUDIO_VERSION = '20.0.0';
 const HORDE_STUDIO_RELEASED_AT = '2026-12-09T10:39:55Z';
 const HORDE_STUDIO_RELEASE_API = 'https://api.github.com/repos/ddkhan24/hordestudio/releases/latest';
 const HORDE_STUDIO_RELEASES_URL = 'https://github.com/ddkhan24/hordestudio/releases/latest';
@@ -1095,6 +1095,8 @@ let state = {
         // userPersona moved to personas
     },
     theme: {
+        mode: 'system',
+        chatFontSize: 18,
         chatUserBg:      '#000000',
         chatUserText:    '#ffffff',
         chatUserBorder:  '#111111',
@@ -1374,7 +1376,7 @@ async function setupSearchableDropdown(prefix) {
 
     searchInput.onfocus = async () => {
         const models = await getOpenRouterModels();
-        renderResults(models, searchInput.value.trim());
+        if (document.activeElement === searchInput) renderResults(models, searchInput.value.trim());
     };
 
     document.addEventListener('click', (e) => {
@@ -1385,7 +1387,7 @@ async function setupSearchableDropdown(prefix) {
 
     searchInput.oninput = async () => {
         const models = await getOpenRouterModels();
-        renderResults(models, searchInput.value.trim());
+        if (document.activeElement === searchInput) renderResults(models, searchInput.value.trim());
     };
 
     function renderResults(models, query) {
@@ -1448,7 +1450,7 @@ async function setupConfigSearchableDropdown(prefix) {
     searchInput.onfocus = async () => {
         const models = await getOpenRouterModels();
         refreshContextLimit();
-        renderResults(models, searchInput.value.trim());
+        if (document.activeElement === searchInput) renderResults(models, searchInput.value.trim());
     };
 
     document.addEventListener('click', (e) => {
@@ -1463,7 +1465,7 @@ async function setupConfigSearchableDropdown(prefix) {
         refreshContextLimit();
         const models = await getOpenRouterModels();
         refreshContextLimit();
-        renderResults(models, searchInput.value.trim());
+        if (document.activeElement === searchInput) renderResults(models, searchInput.value.trim());
     };
 
     function renderResults(models, query) {
@@ -1754,82 +1756,21 @@ const THEME_DEFAULTS = {
 };
 
 function setupCustomizeModal() {
-    const btn     = document.getElementById('customize-modal-btn');
-    const overlay = document.getElementById('customize-modal-overlay');
-    const closeBtn= document.getElementById('close-customize-btn');
-    const saveBtn = document.getElementById('save-customize-btn');
-    const resetBtn= document.getElementById('reset-customize-btn');
-
-    // Map: [pickerId, textId, themeKey]
-    const FIELDS = [
-        ['c-user-bg',     'c-user-bg-text',     'chatUserBg'],
-        ['c-user-text',   'c-user-text-text',   'chatUserText'],
-        ['c-user-border', 'c-user-border-text', 'chatUserBorder'],
-        ['c-ai-bg',       'c-ai-bg-text',       'chatAiBg'],
-        ['c-ai-text',     'c-ai-text-text',     'chatAiText'],
-        ['c-ai-border',   'c-ai-border-text',   'chatAiBorder'],
-        ['c-italic',      'c-italic-text',      'chatItalic'],
-        ['c-bold',        'c-bold-text',        'chatBold'],
-        ['c-dialogue',    'c-dialogue-text',    'chatDialogue'],
-        ['c-narration',   'c-narration-text',   'chatNarration'],
-        ['c-accent',      'c-accent-text',      'chatAccent'],
-        ['c-bg',          'c-bg-text',          'appBg'],
-        ['c-surface',     'c-surface-text',     'appSurface'],
-        ['c-red',         'c-red-text',         'appRed'],
-        ['c-text',        'c-text-text',        'appText'],
-    ];
-
-    // Sync pickers <-> text inputs
-    FIELDS.forEach(([pickId, txtId]) => {
-        const pick = document.getElementById(pickId);
-        const txt  = document.getElementById(txtId);
-        if (!pick || !txt) return;
-        pick.addEventListener('input', () => { txt.value = pick.value; });
-        txt.addEventListener('input', () => { if (/^#[0-9A-Fa-f]{6}$/.test(txt.value)) pick.value = txt.value; });
+    HordeTheme.setup({
+        getTheme: () => state.theme,
+        defaults: THEME_DEFAULTS,
+        save: async theme => {
+            const previous = state.theme;
+            state.theme = theme;
+            try {
+                await HordeDB.set('theme', theme);
+            } catch (error) {
+                state.theme = previous;
+                throw error;
+            }
+        },
+        notify: showToast
     });
-
-    function populateFromState() {
-        const t = { ...THEME_DEFAULTS, ...(state.theme || {}) };
-        FIELDS.forEach(([pickId, txtId, key]) => {
-            const val = t[key] || '#000000';
-            const pick = document.getElementById(pickId);
-            const txt  = document.getElementById(txtId);
-            if (pick) pick.value = val;
-            if (txt)  txt.value  = val;
-        });
-
-        const fontSizeInput = document.getElementById('c-font-size');
-        if (fontSizeInput) fontSizeInput.value = t.chatFontSize || 15;
-    }
-
-    if (btn) btn.onclick = () => {
-        populateFromState();
-        overlay.classList.remove('hidden');
-    };
-    if (closeBtn) closeBtn.onclick = () => overlay.classList.add('hidden');
-
-    if (saveBtn) saveBtn.onclick = async () => {
-        if (!state.theme) state.theme = {};
-        FIELDS.forEach(([pickId,, key]) => {
-            const pick = document.getElementById(pickId);
-            if (pick) state.theme[key] = pick.value;
-        });
-
-        const fontSizeInput = document.getElementById('c-font-size');
-        if (fontSizeInput) state.theme.chatFontSize = parseInt(fontSizeInput.value) || 15;
-
-        await saveState();
-        applyTheme();
-        overlay.classList.add('hidden');
-        showToast('Theme saved!', 'success');
-    };
-
-    if (resetBtn) resetBtn.onclick = () => {
-        state.theme = { ...THEME_DEFAULTS };
-        populateFromState();
-        applyTheme();
-        showToast('Reset to defaults', 'info');
-    };
 }
 
 // --- Navigation ---

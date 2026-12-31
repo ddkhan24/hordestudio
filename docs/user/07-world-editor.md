@@ -17,6 +17,20 @@ For a bus or taxi, set a **Route name** so neighbouring legs belong to the same 
 
 **Rooms** arranges the local area for you. Use search, the floor controls and the exit list to explore larger plans. A symbol describes how a space is used. Add a real bed, key or other movable object in **Items & objects** when it needs its own state. **Layout** and **Graph** remain available for manual work. Run **Playtest draft** to check both directions, locks and the starting position before saving.
 
+### Build a place you can swim in
+
+Choose **Room builder → + Build a place**. **Pool** starts on a dry deck and adds lanes. **Lake** adds a walkable shoreline and shallows. **Sea** gives you a beach with a coastal path. **Summer camp** includes a swimming cove off the second stop, Swimming beach. A **Forest** has a trail fork, old growth and a creek bank. Rename the stops to suit your setting.
+
+For an existing spot, select the dry place on the map. Enter a name for the water and set the travel minutes. Pick **Pool**, **Lake** or **Sea** beside **+ Swimming area**. Read the two names and minutes underneath, then select **+ Swimming area**. It creates a destination and a return route in a single undo step. Try adding a pool to a hotel, a cove to a wooded trail or a bathing spot to a riverbank.
+
+A place can have several entries to different swimming areas. Each area leads back to its own bank. For a crossing, connect the two landings separately, for example with a boat. Keep the return route open. If a storm should prevent entry, block the water destination so a swimmer can still reach the bank.
+
+Open **Swimming and water** to enable depth, sea tides, endurance, wet outfits or leisure swims separately. Set **Water depth** on a swimming location to override automatic depth. Automatic pools are deep. Automatic seas become deep at high tide when tides are enabled.
+
+For autonomous swims, turn on Living World and leisure swims. In **People → Simulation**, enable **Swims for leisure** for an unscheduled person at the bank. Leave Independent routines off for that person. Between 8 am and 6 pm they can take a short swim if free, with a usable return route. They avoid strong currents and outdoor storms. After a departure they wait at least three hours before starting another swim.
+
+Under **Locations**, choose **Map terrain** on the parent area for a particular landscape. Use **Browse illustrations** to pick a scene image. Uploaded images take priority. Terrain and pictures change the view. Add an actual location with exits for any forest, building or stretch of water you want the player to enter.
+
 ## Locations, regions and connected exits
 
 

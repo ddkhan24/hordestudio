@@ -125,6 +125,7 @@ try:
                            ('/worlds/narration.js', b'HordeWorldNarration'),
                            ('/worlds/turn-context.js', b'HordeWorldTurnContext'),
                            ('/assets/worlds/map-editor.js', b'HordeMapEditor'),
+                           ('/worlds/swimming.js', b'HordeSwimming'),
                            ('/worlds/transport.js', b'HordeWorldTransport'),
                            ('/assets/worlds/room-plan.js', b'HordeRoomPlan'),
                            ('/assets/worlds/room-map.js', b'HordeRoomMap'),

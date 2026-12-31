@@ -227,7 +227,7 @@ function deletionFixture() {
     const document = {
         getElementById(id) {
             if (!controls.has(id)) controls.set(id, { addEventListener() {}, setAttribute() {},
-                insertBefore() {}, after() {}, closest() { return this; }, classList: { toggle() {}, remove() {} } });
+                insertBefore() {}, append() {}, after() {}, closest() { return this; }, classList: { toggle() {}, remove() {}, contains() { return false; } } });
             return controls.get(id);
         },
         querySelector: () => ({ insertBefore() {}, prepend() {}, append() {}, classList: { remove() {} } }),

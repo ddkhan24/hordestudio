@@ -201,7 +201,7 @@ function renderWorldNarrativeHtml(world, text, speechAttributions = [], playerVi
     const prose = source => (0, __hordeExtractPorts____.parseHordeMarkdown)(playerView
         ? pov.redactNarration(world, playerView, source) : String(source || ''));
     const publicSpeaker = speaker => playerView ? { ...speaker,
-        name: playerView.names.get(speaker.id) || speaker.playerLabel || 'An unfamiliar person' } : speaker;
+        name: globalThis.HordeWorldPlayerView.displayName(playerView,speaker) } : speaker;
     if (!segments.some(segment => segment.kind === 'dialogue')) return prose(text);
     return segments.map(segment => segment.kind === 'dialogue'
         ? (0, __hordeExtractPorts____.renderWorldDialogueCard)(world,publicSpeaker(segment.speaker),segment.text)
@@ -237,7 +237,7 @@ function worldMessageRenderSignature(msg, isLastEntry) {
     const versions = Array.isArray(msg.versions) ? msg.versions : [msg.text];
     const current = msg.currentVersion === undefined ? versions.length - 1 : msg.currentVersion;
     return JSON.stringify([
-        msg.id, msg.role, msg.text, versions.length, current, versions[current],
+        msg.id, msg.role, msg.text, msg.checkSummary, msg.checkAuthority, versions.length, current, versions[current],
         msg.location, msg.command, msg.ledgerEntry, msg.stateSource, msg.stateFallbackArmed,
         msg.worldAudit, msg.checkResults, msg.narrativeAuditWarnings, msg.callAudit, msg.turnDurationMs, msg.narratedMove,
         msg.speechAttributions,
@@ -289,6 +289,17 @@ function reconcileWorldMessages(world, sess, presentationMode) {
         container.addEventListener('pointerdown', event => {
             if (event.target === container && event.clientX >= container.getBoundingClientRect().right - 24) detach(true);
         });
+        // Reflow can leave several replies below the viewport on rotation.
+        // Follow only the active timeline and respect deliberate reading above it.
+        if (typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver(() => {
+                const view = __hordeExtractPorts____.worldMessageWindow;
+                if (view?.followLatest && !view.manualBrowse && !view.forceAnchor && view.end === view.total
+                    && view.key === container.dataset.worldRenderKey && container.clientHeight)
+                    container.scrollTop = container.scrollHeight;
+            });
+            observer.observe(container);
+        }
         container._worldScrollIntentBound = true;
     }
     const renderKey = `${world.id}|${sess.id}|${presentationMode}`;
@@ -369,7 +380,8 @@ function reconcileWorldMessages(world, sess, presentationMode) {
     for (let index = (0, __hordeExtractPorts____.worldMessageWindow).start; index < (0, __hordeExtractPorts____.worldMessageWindow).end; index++) {
         const msg = sess.history[index];
         const id = String(msg.id || `legacy-${index}`);
-        const signature = (0, __hordeExtractPorts____.worldMessageRenderSignature)(msg, index === sess.history.length - 1);
+        const signature = (0, __hordeExtractPorts____.worldMessageRenderSignature)(msg, index === sess.history.length - 1)
+            + (world.gameRules?.dice?.visibility === 'hidden' ? '|gm' : '');
         let node = existingById.get(id);
         if (!node || changedTimeline || node._worldRenderSignature !== signature) {
             node = (0, __hordeExtractPorts____.appendWorldMessageUI)(msg, index);
@@ -421,11 +433,18 @@ function appendWorldMessageUI(msg, index = null) {
     const div = document.createElement('div');
     div.className = `msg msg-${msg.role}`;
     const roomAction = msg.role === 'system' && !!msg.roomAction;
-    if (roomAction) div.classList.add('world-room-result');
+    if (roomAction) {
+        div.classList.add('world-room-result');
+        div.dataset.action = msg.roomAction;
+    }
     
     const versions = msg.versions || [msg.text];
     const currentVersionIdx = msg.currentVersion !== undefined ? msg.currentVersion : (versions.length - 1);
-    const displayText = versions[currentVersionIdx] || msg.text;
+    const rawText = versions[currentVersionIdx] || msg.text;
+    const authority = msg.role === 'system' && (msg.checkAuthority || String(rawText).startsWith('[CHECK CONSEQUENCE AUTHORITY]'));
+    const check = msg.role === 'system' && (msg.checkSummary || String(rawText).startsWith('[WORLD KERNEL — AUTHORITATIVE CHECK RESULT]'));
+    const displayText = authority ? 'Consequences applied to this timeline.'
+        : check ? String(msg.checkSummary || 'Check resolved') : rawText;
 
     // Per-message metadata line (revealed by the 👁️ Metadata toggle)
     const world = (0, __hordeExtractPorts____.state).worlds.find(w => w.id === (0, __hordeExtractPorts____.state).activeWorldId);
@@ -439,7 +458,10 @@ function appendWorldMessageUI(msg, index = null) {
         ? pov.project(world, activeSession, { beforeMessage: msg, includeMessage: true }) : null;
     const playerProse = playerView
         ? pov.redactNarration(world, playerView, pov.audibleNarration(displayText, msg.speechAttributions)) : displayText;
-    const messageHtml = msg.role === 'dm' && world?.activePresetId === FREAKY_FRANKENSTEIN_5_4_ID
+    const hiddenDice = world?.gameRules?.dice?.visibility === 'hidden';
+    const messageHtml = check || authority
+        ? __hordeExtractPorts____.escapeHTML(check && hiddenDice ? 'GM check resolved' : displayText)
+        : msg.role === 'dm' && world?.activePresetId === FREAKY_FRANKENSTEIN_5_4_ID
         && !msg.speechAttributions?.length
         ? renderFreakyPresetMessage(playerProse)
         : msg.role === 'dm' && (presentationMode !== 'classic'
@@ -506,8 +528,8 @@ function appendWorldMessageUI(msg, index = null) {
     const metaHtml = metaParts.length
         ? `<div class="world-msg-meta">${metaParts.join(' &nbsp;·&nbsp; ')}</div>`
         : '';
-    const checksHtml = msg.role === 'dm' && Array.isArray(msg.checkResults)
-        ? msg.checkResults.filter(check => check.actor_id === 'player').map(check => {
+    const checksHtml = !hiddenDice && msg.role === 'dm' && Array.isArray(msg.checkResults)
+        ? msg.checkResults.filter(check => !check.hidden && check.actor_id === 'player').map(check => {
             const details = [
                 ...check.values.map(value => `${value.key} ${value.actual}`),
                 ...check.modifiers.map(mod => `${mod.id} ${mod.value >= 0 ? '+' : ''}${mod.value}`),
@@ -553,10 +575,10 @@ function appendWorldMessageUI(msg, index = null) {
             ` : ''}
 
             <div class="msg-actions" style="display:flex; gap:8px; margin-top:8px; justify-content:flex-end;">
-                ${index !== null && !roomAction ? `
-                <button class="msg-edit-btn" style="background:none; border:none; color:var(--text-3); font-size:0.7rem; cursor:pointer;">✎ Edit</button>
+                ${index !== null && !roomAction && !check && !authority ? `
+                <button class="msg-edit-btn" style="background:none; border:none; color:var(--text-3); font-size:0.7rem; cursor:pointer;">Edit</button>
                 <button class="msg-cancel-edit-btn hidden" style="background:none; border:none; color:var(--text-3); font-size:0.7rem; cursor:pointer;">Cancel</button>
-                <button class="msg-del-btn" style="background:none; border:none; color:var(--text-3); font-size:0.7rem; cursor:pointer;">🗑️ Delete</button>
+                <button class="msg-del-btn" style="background:none; border:none; color:var(--text-3); font-size:0.7rem; cursor:pointer;">Delete</button>
                 ` : ''}
             </div>
         </div>
@@ -568,6 +590,9 @@ function appendWorldMessageUI(msg, index = null) {
         debugLink.textContent = `Turn ${msg.worldAudit?.turn ?? '—'} · Debug`;
         debugLink.onclick = () => {
             (0, __hordeExtractPorts____.setWorldStatusTab)('debug');
+            if (document.getElementById('world-status-panel').classList.contains('is-collapsed')) {
+                document.getElementById('world-hud-toggle').click();
+            }
             const rows = (0, __hordeExtractPorts____.worldTurnDebugRows)(world, activeSession);
             const match = rows.find(row => turnId && row.turnId === turnId && row.kind === 'committed')
                 || rows.find(row => msg.debugAttemptId && row.attemptId === msg.debugAttemptId);
@@ -576,7 +601,7 @@ function appendWorldMessageUI(msg, index = null) {
         };
     }
 
-    if (index !== null && !roomAction) {
+    if (index !== null && !roomAction && !check && !authority) {
         const editBtn = div.querySelector('.msg-edit-btn');
         const delBtn = div.querySelector('.msg-del-btn');
         const cancelBtn = div.querySelector('.msg-cancel-edit-btn');
@@ -718,7 +743,7 @@ function appendWorldMessageUI(msg, index = null) {
             controls.className = 'world-speech-controls';
             const fullTurnButton = document.createElement('button');
             fullTurnButton.type = 'button'; fullTurnButton.className = 'kokoro-tts-btn btn btn-ghost';
-            fullTurnButton.textContent = '🔊 Read full turn';
+            fullTurnButton.textContent = 'Read full turn';
             fullTurnButton.title = 'Read the player action first, then the full response, switching between narrator and speakers.';
             fullTurnButton.setAttribute('aria-label','Read the entire World turn aloud');
             fullTurnButton.onclick = event => {
@@ -731,7 +756,7 @@ function appendWorldMessageUI(msg, index = null) {
                 void (0, __hordeExtractPorts____.playWorldSpeechParts)(currentParts,currentWorld.id,session.id,fullTurnButton);
             };
             controls.append(fullTurnButton);
-            div.querySelector('.msg-actions')?.before(controls);
+            div.querySelector('.msg-actions')?.prepend(controls);
         }
     }
     if (roomAction) globalThis.HordeWorldSceneControls?.restoreImpression?.(div,activeSession,msg);

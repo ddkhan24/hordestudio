@@ -26,6 +26,7 @@ function create(ports) {
         el('vector-memory-list').replaceChildren();
         el('vector-test-query').value = '';
         compose(false);
+        document.dispatchEvent(new Event('horde-memory-close'));
     }
 
     function open(world) {

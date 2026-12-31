@@ -10,6 +10,28 @@ const newcomer = (id, name, playerLabel, persona, goal, schedule) => ({
 });
 const rival = (id, drive, purpose, surface) => ({ id, drive, purpose, surface });
 const worlds = {
+    heron_lake_water_rules: {
+        room: 'loc_1798737181675_udocsj', key:'hl_tag', item:'Brass Number Tag',
+        detail:'A little brass tag stamped 17, the wire loop freshly snipped.',
+        bids:[rival('hl_sal',75,'check the tag against the empty trophy case','Maintenance Tray'),
+              rival('hl_mo',68,'match the number to an unclaimed sports bag','Lost Property Box')],
+        cast:[newcomer('hl_mo','Mo Reed','a porter with a split eyebrow',
+            'Gives the time of day to the minute. Never says somebody stole something.',
+            'Get the lost property back before the last bus.',
+            [['14:00','loc_1798737181675_udocsj','sorting bags'],['16:10','loc_1798737181675_456inr','filing lost property']])],
+        ties:[['hl_sal','hl_mo',26,'gate duty','They take turns covering wet afternoons.'],
+            ['hl_jon','lake_local',31,'winter swimmers','They once towed a buoy ashore in a gale.'],
+            ['vendor_loc_1798737181676_n2z0b6','vendor_loc_1798737181676_uxgai9',-8,'neighbours','Both claim the alley delivery slot.'],
+            ['hl_sal','hl_jon',14,'relay alumni','They swam the last leg on different teams.']]
+    },
+    world_stillwater_last_summer_2006: {
+        room:'sw_arrivals', key:'sw_register', item:'Carbon Copy',
+        detail:'The blue impression of a cabin list. One name has been rubbed out.',
+        bids:[rival('sw_npc_leah',76,'challenge a cabin change before roll call','Appeals Tray'),
+              rival('sw_npc_priya',69,'compare the missing name with the bus list','Check-in Folder')],
+        ties:[['sw_npc_leah','sw_npc_priya',15,'bus neighbours','They saved each other seats at the rest stop.'],
+              ['sw_npc_nina','sw_npc_jo',28,'first aid team','They run dock drills together.']]
+    },
     world_vaelora_living_realm: {
         room: 'vs_manor', key: 'vs_seal', item: 'Last Waiver Seal',
         detail: 'The steward has cut one disc of red wax. Two petitions wait for it.',
@@ -175,6 +197,8 @@ function install(world, result) {
     // Familiar meeting places, not live tracking. Residents can miss one
     // another, get turned back at a door, or ask somebody else instead.
     const contacts = {
+        heron_lake_water_rules:[['hl_sal','hl_jon','loc_1798737181676_najsd2']],
+        world_stillwater_last_summer_2006:[['sw_npc_leah','sw_npc_ruby','sw_field'],['sw_npc_priya','sw_npc_nico','sw_music']],
         world_vaelora_living_realm: [['vs_reeve','vs_brother','vs_abbey'],['vs_lady_mara','vs_elin','vs_field']],
         world_bellwether_2005: [['bw_resident_1_a','bw_core_banker','bw_bank']],
         world_aldenmere: [['ent_quill','ent_maera','loc_griffin_tap'],['ent_pip','ent_brannoc','loc_forge']],

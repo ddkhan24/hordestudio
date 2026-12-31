@@ -180,38 +180,91 @@ function setupWorldPlayLogic() {
         document.getElementById('world-user-input').focus();
     };
     const compactWorldTools = window.matchMedia('(max-width: 600px)');
+    const narrowInfo = window.matchMedia('(max-width: 900px)');
+    const infoPanel = document.getElementById('world-status-panel');
+    const infoToggle = document.getElementById('world-hud-toggle');
+    const closeInfo = document.getElementById('world-panel-close');
+    const infoOpen = () => !infoPanel.classList.contains('is-collapsed');
+    const displayInfo = (open, focus = false) => {
+        infoPanel.classList.toggle('is-collapsed', !open);
+        infoToggle.setAttribute('aria-expanded', String(open));
+        infoToggle.textContent = open ? 'Hide info' : 'World info';
+        if (focus) (open ? (narrowInfo.matches ? closeInfo : infoPanel.querySelector('[aria-pressed=true]')) : infoToggle)?.focus();
+    };
+    closeInfo.onclick = () => displayInfo(false, true);
+    // matchMedia can report the new width before queuing its change event.
+    // Opening an info sheet during that frame must win over the delayed event.
+    let lastNarrow = narrowInfo.matches;
+    narrowInfo.addEventListener('change', () => {
+        if (lastNarrow !== narrowInfo.matches) displayInfo(!narrowInfo.matches);
+        lastNarrow = narrowInfo.matches;
+    });
+    // An open sheet covers the reading column on phones. Keep focus inside it
+    // until the player closes it or opens an actual dialog (map, outfit, etc.).
+    infoPanel.addEventListener('keydown', event => {
+        if (!narrowInfo.matches || !infoOpen() || event.defaultPrevented) return;
+        if (event.key === 'Escape' && !event.target.matches('select,input,textarea')) {
+            event.preventDefault();
+            closeInfo.click();
+        } else if (event.key === 'Tab') {
+            const items = [...infoPanel.querySelectorAll('button,select,summary,input,textarea,a[href],[tabindex]')]
+                .filter(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
+            const first = items[0], last = items.at(-1);
+            if (event.target === (event.shiftKey ? first : last)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first)?.focus();
+            }
+        }
+    });
+    for (const id of ['world-mobile-adjust','world-time-details']) {
+        document.getElementById(id).onclick = () => document.getElementById('w-hud-adjust-time-btn').click();
+    }
+    document.getElementById('world-nearby-map').onclick = () => __hordeExtractPorts.renderWorldMap();
+    document.getElementById('world-loc-map').onclick = () => __hordeExtractPorts.renderWorldMap();
+    document.getElementById('world-pending-roll').onclick = () => __hordeExtractPorts.openWorldCheckModal();
+    document.querySelectorAll('[data-show-world-tab]').forEach(button => {
+        button.onclick = () => {
+            if (button.closest('.multiplayer-guest-view')) return;
+            __hordeExtractPorts.setWorldStatusTab(button.dataset.showWorldTab);
+            displayInfo(true, true);
+        };
+    });
+    const moreActions = document.getElementById('world-more-actions');
+    moreActions.addEventListener('click', event => {
+        const action = event.target.closest('button');
+        if (!action || action.id === 'world-timeline-btn' || !moreActions.classList.contains('is-open')) return;
+        moreActions.classList.remove('is-open');
+        moreActions.closest('.world-toolbar-secondary').classList.remove('has-open-more');
+        const trigger = document.getElementById('world-more-btn');
+        trigger.setAttribute('aria-expanded', 'false');
+        if (document.activeElement === action) trigger.focus();
+    });
     const syncCompactWorldTools = () => {
         const row = document.querySelector('#world-play-view .world-toolbar-secondary');
         const actions = document.getElementById('world-more-actions');
         const map = document.getElementById('world-map-btn');
-        const ids = ['world-roll-btn', 'world-continue-btn', 'world-session-zero-btn'];
+        const roll = document.getElementById('world-roll-btn');
+        const narration = document.getElementById('world-story-actions');
+        const next = document.getElementById('world-continue-btn');
+        const reroll = document.getElementById('world-reroll-btn');
         const primary = document.querySelector('#world-play-view .world-toolbar-primary');
         const selector = document.getElementById('world-session-select').closest('.session-selector-wrap');
-        const studio = document.getElementById('world-studio-btn');
         const audio = document.getElementById('world-audio-toggle');
         const info = document.getElementById('world-hud-toggle');
         const exit = document.getElementById('world-exit-btn');
-        const badge = document.getElementById('world-model-name');
         closeTimelineActions();
+        if (actions.classList.contains('is-open')) document.getElementById('world-more-btn').click();
         if (compactWorldTools.matches) {
-            // A delayed media event must not close an already opened mobile panel.
-            if (primary.contains(info) && !document.getElementById('world-play-view').classList.contains('hidden')) {
-                document.querySelector('#world-play-view .world-status-col').classList.add('is-collapsed');
-                info.setAttribute('aria-expanded', 'false');
-                info.textContent = '◧ World info';
-            }
-            actions.prepend(selector, studio, audio, badge);
+            actions.prepend(roll, next, selector, audio);
             row.prepend(info);
+            row.insertBefore(reroll, document.getElementById('world-more-btn'));
             row.insertBefore(exit, actions);
-            for (const id of [...ids].reverse()) {
-                const button = document.getElementById(id);
-                actions.insertBefore(button, actions.firstChild);
-            }
         } else {
             primary.prepend(selector);
-            primary.append(studio, audio, info, exit);
-            document.getElementById('world-active-name').after(badge);
-            for (const id of ids) row.insertBefore(document.getElementById(id), map);
+            row.insertBefore(roll, map);
+            row.insertBefore(info, document.getElementById('world-more-btn'));
+            row.insertBefore(exit, actions);
+            narration.append(next, reroll, audio);
         }
     };
     compactWorldTools.addEventListener('change', syncCompactWorldTools);
@@ -271,11 +324,8 @@ function setupWorldPlayLogic() {
         // Synchronize before toggling if a resize happened in this same frame.
         if (compactWorldTools.matches && document.querySelector('#world-play-view .world-toolbar-primary #world-hud-toggle'))
             syncCompactWorldTools();
-        const hud = document.querySelector('#world-play-view .world-status-col');
-        const collapsed = hud.classList.toggle('is-collapsed');
-        const button = document.getElementById('world-hud-toggle');
-        button.textContent = collapsed ? '◧ World info' : '◫ Hide world info';
-        button.setAttribute('aria-expanded', String(!collapsed));
+        lastNarrow = narrowInfo.matches;
+        displayInfo(!infoOpen(), narrowInfo.matches);
     };
     document.getElementById('close-map-modal').onclick = () => {
         const map = document.getElementById('map-modal');
@@ -294,6 +344,7 @@ function setupWorldPlayLogic() {
         const world = (0, __hordeExtractPorts.state).worlds.find(w => w.id === (0, __hordeExtractPorts.state).activeWorldId);
         if (!sess || !world) return;
         
+        if (document.getElementById('world-play-view').classList.contains('multiplayer-guest-view')) return;
         const adjustedTotalMinutes = (0, __hordeExtractPorts.getWorldTimeData)(world, sess).currentTotalMinutes;
         
         const days = Math.floor(adjustedTotalMinutes / (24 * 60)) + 1;
@@ -744,7 +795,7 @@ function setupWorldPlayLogic() {
     document.getElementById('close-world-check-modal').onclick = (0, __hordeExtractPorts.closeWorldCheckModal);
     document.getElementById('cancel-world-check').onclick = (0, __hordeExtractPorts.closeWorldCheckModal);
     document.getElementById('confirm-world-check').onclick = (0, __hordeExtractPorts.resolveWorldCheckFromModal);
-    ['world-check-stat', 'world-check-difficulty', 'world-check-modifier'].forEach(id => {
+    ['world-check-label', 'world-check-stat', 'world-check-difficulty', 'world-check-modifier'].forEach(id => {
         document.getElementById(id).oninput = (0, __hordeExtractPorts.renderWorldCheckPreview);
         document.getElementById(id).onchange = (0, __hordeExtractPorts.renderWorldCheckPreview);
     });
@@ -834,7 +885,7 @@ function renderWorldPlayState() {
     if (urgentStakes) {
         const clock = (0, __hordeExtractPorts.getWorldTimeData)(world, sess);
         const visibleDeadlines = (sess.scheduledEvents || [])
-            .filter(event => event?.status === 'scheduled' && event.urgent === true)
+            .filter(event => event?.status === 'scheduled' && event.urgent === true && event.visibility !== 'hidden' && event.playerVisible !== false)
             .sort((a, b) => (0, __hordeExtractPorts.worldEventMinutesRemaining)(world, sess, a, clock)
                 - (0, __hordeExtractPorts.worldEventMinutesRemaining)(world, sess, b, clock));
         const recentAftermath = (sess.consequences || []).filter(item =>
@@ -874,13 +925,24 @@ function renderWorldPlayState() {
     const presentation = (0, __hordeExtractPorts.worldPresentationForDisplay)(world);
     const requestedPresentation = ['classic', 'cinematic'].includes(sess.presentationMode)
         ? sess.presentationMode : (presentation.enabled ? presentation.mode : 'classic');
-    const visualLocation = world.locations.find(location => location.id === sess.playerLocation);
+    const playWorldView = (0, __hordeExtractPorts.worldForSession)(world, sess);
+    const visualLocation = playWorldView.locations.find(location => location.id === sess.playerLocation);
     if ((0, __hordeExtractPorts.state).view === 'worldPlay' && !(0, __hordeExtractPorts.worldTurnInProgress) && !(0, __hordeExtractPorts.worldMutationInProgress)) {
         (0, __hordeExtractPorts.playWorldLocationBgm)(world, sess);
     }
     const locationBackground = (0, __hordeExtractPorts.worldMediaSource)(world, visualLocation?.visuals?.backgroundAssetId);
     const background = requestedPresentation === 'classic' ? world.banner : (locationBackground || world.banner);
     const activePresentation = requestedPresentation !== 'classic';
+    const art = document.getElementById('world-place-art');
+    const preset = globalThis.HordeStudioUI?.placeArt(visualLocation);
+    const blank = visualLocation?.visuals?.illustration === 'none';
+    const illustration = locationBackground || (!preset && !blank && world.banner);
+    const cover = blank ? '' : globalThis.HordeStudioUI?.coverFor(world.id);
+    art.hidden = !!(activePresentation && background) || !(illustration || cover || preset);
+    art.style.backgroundImage = illustration ? "url('" + __hordeExtractPorts.cssUrl(illustration) + "')" : '';
+    globalThis.HordeStudioUI?.paintPlace(art, !illustration ? preset : null);
+    if (!illustration && !preset && cover) art.dataset.art = cover;
+    else delete art.dataset.art;
     const presentationButton = document.getElementById('world-presentation-btn');
     if (presentationButton) {
         presentationButton.style.display = presentation.playerCanOverride ? '' : 'none';
@@ -906,8 +968,11 @@ function renderWorldPlayState() {
     const statsContainer = document.getElementById('world-stats-container');
     if (statsContainer) {
         statsContainer.innerHTML = '';
-        statsContainer.style.display = (ruleModules.stats || ruleModules.conditions) ? 'flex' : 'none';
+        statsContainer.style.display = (ruleModules.stats || ruleModules.conditions || ruleModules.health) ? 'flex' : 'none';
         const playerState = (0, __hordeExtractPorts.normalizePlayerRulesState)(world, sess);
+        const alert = document.getElementById('world-panel-alert');
+        alert.hidden = !ruleModules.health || playerState.status === 'active';
+        alert.textContent = alert.hidden ? '' : playerState.status === 'dead' ? 'Game over' : 'Recover before travelling';
         if ((ruleModules.health && playerState.status !== 'active')
             || (ruleModules.conditions && playerState.conditions.length)) {
             const statusCard = document.createElement('div');
@@ -946,8 +1011,30 @@ function renderWorldPlayState() {
     if (rollButton) {
         rollButton.style.display = ruleModules.checks ? '' : 'none';
         const pending = (Array.isArray(sess.pendingChecks) ? sess.pendingChecks[0] : null) || sess.pendingCheck;
-        rollButton.textContent = pending ? `🎲 Roll: ${String(pending.label || 'check').slice(0, 24)}` : '🎲 Check';
+        rollButton.textContent = pending ? `🎲 Roll: ${String(pending.label || 'check').slice(0, 24)}` : 'Check';
         rollButton.classList.toggle('pending-check', !!pending);
+        const reminder = document.getElementById('world-pending-roll');
+        reminder.hidden = !(ruleModules.checks && pending);
+        reminder.textContent = reminder.hidden ? '' : 'Roll required · ' + (pending.label || 'Resolve check');
+        const dice = __hordeExtractPorts.normalizeWorldDiceConfig(world);
+        const log = document.getElementById('world-roll-results');
+        log.replaceChildren();
+        const rolls = ruleModules.checks && dice.visibility !== 'hidden'
+            ? (sess.checkHistory || []).filter(r => r && !r.hidden && Number.isFinite(r.roll)).slice(-10).reverse() : [];
+        document.getElementById('world-roll-log').hidden = !rolls.length;
+        for (const r of rolls) {
+            const entry = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.textContent = r.label + ' · ' + (r.critical ? 'Critical ' : '') + (r.success ? 'success' : 'failure');
+            const math = document.createElement('p');
+            math.textContent = 'd' + r.sides + ' rolled ' + r.roll + ' · ' + r.total + ' vs ' + r.difficulty;
+            const terms = document.createElement('small');
+            terms.textContent = [['Stat',r.statModifier],['Skill',r.capabilityModifier],
+                ['Equipment',r.equipmentModifier],['Situation',r.situationalModifier]]
+                .filter(([,v]) => v).map(([name,v]) => name + ' ' + (v>0?'+':'') + v).join(' · ') || 'No modifiers';
+            entry.append(summary, math, terms);
+            log.append(entry);
+        }
         rollButton.title = pending
             ? `Resolve ${pending.label} against difficulty ${pending.difficulty}`
             : 'Create a check or roll one requested by the DM';
@@ -963,8 +1050,7 @@ function renderWorldPlayState() {
     }
 
     // 3. Location & Exits
-    const playWorldView = (0, __hordeExtractPorts.worldForSession)(world, sess);
-    const loc = playWorldView.locations.find(l => l.id === sess.playerLocation); // session-scoped geography
+    const loc = visualLocation; // session-scoped geography
     document.getElementById('world-loc-name').textContent = loc ? loc.name : 'Unknown Realm';
     const address = document.getElementById('world-loc-address');
     if (address) {
@@ -976,13 +1062,27 @@ function renderWorldPlayState() {
     document.getElementById('world-loc-desc').textContent = trip ? (trip.mode==='car' ? 'At the wheel' : 'Passenger') : loc ? (loc.playerDescription || loc.description) : 'The surroundings are indistinct.';
     document.getElementById('world-mobile-loc-name').textContent = loc ? loc.name : 'Unknown Realm';
 
+    if (trip && address) address.hidden = true;
+    const voyage = document.getElementById('world-voyage');
+    voyage.hidden = !trip;
+    if (trip) {
+        voyage.querySelector('span').textContent = trip.heading;
+        voyage.querySelector('progress').value = trip.progress;
+    }
+
     const exitList = document.getElementById('world-exits-list');
     exitList.innerHTML = '';
     const mobileExits = document.getElementById('world-mobile-exits-list');
     mobileExits.replaceChildren();
     const knownExits = globalThis.HordeWorldPlayerView.allowedExits(playWorldView, sess, loc,
         (0, __hordeExtractPorts.resolveWorldExitTarget));
+    const waterStatus=document.getElementById('world-water-status');
+    if(waterStatus){
+        waterStatus.textContent=playView.classList.contains('multiplayer-guest-view')?'':globalThis.HordeSwimming?.report(playWorldView,sess,loc)||'';
+        waterStatus.hidden=!waterStatus.textContent;
+    }
     const exitCount = knownExits.length;
+    const routeControls = new Map();
     document.getElementById('world-mobile-exit-count').textContent = trip ? (trip.atStop?'At stop':'In transit') : `${exitCount} exit${exitCount === 1 ? '' : 's'}${exitCount > 4 ? ' · scroll for more' : ''}`;
     if (loc) {
         knownExits.forEach(({ exit, index: exitIndex, target: destination }) => {
@@ -999,7 +1099,9 @@ function renderWorldPlayState() {
             btn.style.textAlign = 'left'; btn.style.fontSize = '0.8rem';
             btn.textContent = '→ ' + exitText + (oneWay ? ' [One-Way]' : '');
             const exitDetails = [];
+            if(exit?.mode==='swim')btn.textContent=(destination.mapWater?'Swim → ':'Get out → ')+destination.name+(oneWay?' [One-Way]':'');
             const transport=globalThis.HordeWorldTransport?.label(exit);
+            if (!transport && Number(exit?.travelTime) > 0) btn.textContent += ' · ' + Number(exit.travelTime) + ' min';
             if(transport)btn.textContent=transport+' → '+destination.name+(oneWay?' [One-Way]':'');
             if (requirement.unlocked) exitDetails.push('🔓');
             else if (requirement.requiredItem) exitDetails.push(requirement.ok
@@ -1021,6 +1123,11 @@ function renderWorldPlayState() {
             
             btn.onclick = async () => {
                 const movement = await (0, __hordeExtractPorts.travelThroughWorldExit)(sourceWorld, sourceSess, exit, exitIndex);
+                if (movement.ok && movement.moved && window.matchMedia('(max-width: 900px)').matches
+                    && (0, __hordeExtractPorts.getCurrentWorldSession)() === sourceSess
+                    && !document.getElementById('world-status-panel').classList.contains('is-collapsed')) {
+                    document.getElementById('world-panel-close').click();
+                }
                 if (movement.ok && movement.moved && !movement.linkedTurn
                     && (0, __hordeExtractPorts.state).activeWorldId === sourceWorld.id
                     && (0, __hordeExtractPorts.getCurrentWorldSession)() === sourceSess) void (0, __hordeExtractPorts.executeWorldTurn)('look');
@@ -1056,6 +1163,7 @@ function renderWorldPlayState() {
                 hint.textContent = btn.disabled ? btn.title : exitDetails.join(' · ');
                 btn.append(hint);
             }
+            routeControls.set(exitIndex,btn);
             exitList.appendChild(btn);
             const mobileExit = btn.cloneNode(true);
             mobileExit.onclick = () => btn.click();
@@ -1070,7 +1178,7 @@ function renderWorldPlayState() {
     }
     if (loc && !playView.classList.contains('multiplayer-guest-view')) {
         globalThis.HordeWorldSceneControls.render(__hordeExtractPorts, sourceWorld, sourceSess,
-            playWorldView, sess, ruleModules);
+            playWorldView, sess, routeControls);
     } else {
         document.getElementById('world-room-objects').hidden = true;
         const ride=document.getElementById('world-ride');
@@ -1091,7 +1199,25 @@ function renderWorldPlayState() {
     if (ledgerSection) ledgerSection.style.display = (world.hudConfig?.showLedger !== false) ? 'block' : 'none';
 
     const invList = document.getElementById('world-inventory-list');
-    invList.style.display = (ruleModules.inventory && world.hudConfig?.showInventory !== false) ? 'flex' : 'none';
+    const inventoryTab = document.querySelector('[data-world-status-tab="inventory"]');
+    inventoryTab.hidden = !ruleModules.inventory || world.hudConfig?.showInventory === false;
+    const filter = document.getElementById('world-item-search');
+    const filterKey = JSON.stringify([world.id, sess.id]);
+    const allowFilter = sess.inventory.length > 7 && !inventoryTab.hidden;
+    if (filter.dataset.session !== filterKey || !allowFilter) filter.value = '';
+    filter.dataset.session = filterKey;
+    document.getElementById('world-item-filter').hidden = !allowFilter;
+    filter.oninput = () => {
+        const search = filter.value.toLocaleLowerCase().trim();
+        let matches = 0;
+        for (const chip of invList.querySelectorAll('.inv-chip')) {
+            chip.hidden = !chip.querySelector('.inv-chip-name').textContent.toLocaleLowerCase().includes(search);
+            if (!chip.hidden) matches++;
+        }
+        document.getElementById('world-empty-filter').hidden = !search || matches > 0;
+    };
+    if (inventoryTab.hidden && __hordeExtractPorts.worldStatusTab === 'inventory') __hordeExtractPorts.setWorldStatusTab('now');
+    invList.style.display = inventoryTab.hidden ? 'none' : 'flex';
     invList.innerHTML = '';
     if (!sess.inventory.length) {
         invList.innerHTML = '<div style="color:var(--text-3); font-size:0.8rem;">Inventory empty</div>';
@@ -1103,15 +1229,33 @@ function renderWorldPlayState() {
             const chip = document.createElement('span');
             chip.className = `inv-chip${equipped ? ' equipped' : ''}`;
             chip.innerHTML = `
-                <span class="inv-chip-name" title="${(0, __hordeExtractPorts.escapeHTML)([item?.id ? `World ID: ${item.id}` : '', detail || `Examine ${itemName}`].filter(Boolean).join(' · '))}">${(0, __hordeExtractPorts.escapeHTML)(itemName)}${item?.quantity > 1 ? ` ×${item.quantity}` : ''}</span>
+                <button type="button" class="inv-chip-name" title="${(0, __hordeExtractPorts.escapeHTML)([item?.id ? `World ID: ${item.id}` : '', detail || `Examine ${itemName}`].filter(Boolean).join(' · '))}">${(0, __hordeExtractPorts.escapeHTML)(itemName)}${item?.quantity > 1 ? ` ×${item.quantity}` : ''}</button>
                 ${ruleModules.equipment && item?.slot ? `<button class="inv-chip-btn inv-chip-equip" title="${equipped ? 'Unequip' : `Equip in ${(0, __hordeExtractPorts.escapeHTML)(item.slot)}`}">${equipped ? '◆' : '◇'}</button>` : ''}
                 <button class="inv-chip-btn" title="Use ${(0, __hordeExtractPorts.escapeHTML)(itemName)}">▶</button>
                 <button class="inv-chip-btn inv-chip-drop" title="Prepare drop action for ${(0, __hordeExtractPorts.escapeHTML)(itemName)}">✕</button>
             `;
+            for (const button of chip.querySelectorAll('.inv-chip-btn')) {
+                const caption = button.classList.contains('inv-chip-equip') ? equipped ? 'Unequip' : 'Equip'
+                    : button.classList.contains('inv-chip-drop') ? 'Drop' : 'Use';
+                button.type = 'button';
+                button.textContent = caption;
+                button.setAttribute('aria-label', caption + ' ' + itemName);
+            }
+            if (detail) {
+                const hint = document.createElement('small');
+                hint.textContent = detail;
+                chip.querySelector('.inv-chip-name').after(hint);
+            }
             const inputEl = document.getElementById('world-user-input');
             const sendIntent = (text) => {
                 if ((0, __hordeExtractPorts.worldTurnInProgress)) return (0, __hordeExtractPorts.showToast)('The DM is still responding — please wait.', 'info');
-                inputEl.value = text;
+                if (inputEl.value.trim()) {
+                    const start = inputEl.selectionStart ?? inputEl.value.length;
+                    const pad = start && !/\s/.test(inputEl.value[start-1]) ? ' ' : '';
+                    inputEl.setRangeText(pad + text + (start < inputEl.value.length ? ' ' : ''), start, start, 'end');
+                } else inputEl.value = text;
+                inputEl.dispatchEvent(new Event('input'));
+                if (window.matchMedia('(max-width: 900px)').matches) document.getElementById('world-panel-close').click();
                 inputEl.focus();
             };
             chip.querySelector('.inv-chip-name').onclick = () => sendIntent(`I examine the ${itemName}.`);
@@ -1141,6 +1285,8 @@ function renderWorldPlayState() {
         });
     }
 
+    filter.oninput();
+
     // 5. Cast (NPCs Present)
     const presList = document.getElementById('world-present-list');
     presList.innerHTML = '';
@@ -1149,6 +1295,24 @@ function renderWorldPlayState() {
     const presentNPCs = (0, __hordeExtractPorts.sessionNpcs)(world, activeSess).filter(ent =>
         activeSess.entityStates[ent.id]?.location === activeSess.playerLocation && (0, __hordeExtractPorts.isNpcActive)(activeSess.entityStates[ent.id]));
     const visiblePeople = globalThis.HordeWorldPlayerView.scene(playWorldView, activeSess).people;
+
+    const nearby = document.getElementById('world-nearby-map');
+    if (nearby) {
+        nearby.hidden = true;
+        nearby.replaceChildren();
+        if (loc && globalThis.HordeRoomMap?.preview && !nearby.closest('.multiplayer-guest-view')) {
+            try {
+                const known = globalThis.HordeWorldPlayerView.map(playWorldView, sess, __hordeExtractPorts.resolveWorldExitTarget);
+                const blocked = new Set(knownExits.map(row => row.target.id));
+                knownExits.forEach(({target}, i) => {
+                    if (!exitList.children[i]?.disabled) blocked.delete(target.id);
+                });
+                globalThis.HordeRoomMap.preview(nearby, known, loc.id, visiblePeople, trip, blocked);
+            } catch (error) {
+                console.warn('Local map preview unavailable', error);
+            }
+        }
+    }
 
     if (visiblePeople.length) {
         visiblePeople.forEach(person => {
@@ -1174,6 +1338,28 @@ function renderWorldPlayState() {
             div.onmouseenter = () => { div.style.background = 'var(--surface3)'; };
             div.onmouseleave = () => { div.style.background = 'var(--surface2)'; };
             presList.appendChild(div);
+            if (!person.knownName && person.reachable && !playView.classList.contains('multiplayer-guest-view')) {
+                const ask = document.createElement('button');
+                ask.type = 'button';
+                ask.className = 'tool-btn world-introduce';
+                ask.textContent = 'Ask name';
+                ask.setAttribute('aria-label','Ask '+person.name+' for their name');
+                ask.onclick = () => {
+                    const input = document.getElementById('world-user-input');
+                    if (!input.value.trim() && sourceSess === (0, __hordeExtractPorts.getCurrentWorldSession)() && sourceSess.playerLocation===loc.id) {
+                        const topic = npc?.dialogueTopics?.find(t=>t.topic==='your name' && t.reply);
+                        input.value = topic && world.actionRules?.unified
+                            ? 'Ask '+person.name+' about your name'
+                            : 'I turn to '+person.name.replace(/^The /,'the ')+'. “Hey, what should I call you?”';
+                        input.dispatchEvent(new Event('input',{bubbles:true}));
+                    }
+                    input.focus();
+                };
+                const row = document.createElement('div');
+                row.className = 'world-stranger-row';
+                presList.appendChild(row);
+                row.append(div,ask);
+            }
         });
     } else {
         presList.innerHTML = '<div style="color:var(--text-3); font-size:0.8rem; padding: 4px;">No one here</div>';
@@ -1183,7 +1369,11 @@ function renderWorldPlayState() {
     if (!sess.turnCount) sess.turnCount = 1;
     const clockDisplay = document.getElementById('world-clock-display');
     const smallClock = document.getElementById('world-mobile-clock');
+    document.getElementById('w-hud-adjust-time-btn').disabled = false;
     if (smallClock) smallClock.hidden = !world.hudConfig?.showClock;
+    document.getElementById('world-mobile-adjust').hidden = !world.hudConfig?.showClock;
+    const timeDetails = document.getElementById('world-time-details');
+    document.getElementById('world-conditions').hidden = !world.hudConfig?.showClock;
     const periodDisplay = document.getElementById('world-time-period');
     const clockSection = document.getElementById('hud-section-clock');
     if (clockSection) clockSection.style.display = world.hudConfig?.showClock ? 'block' : 'none';
@@ -1204,8 +1394,10 @@ function renderWorldPlayState() {
         clockDisplay.textContent = [...heading, timeStr].join(' • ');
         const period = globalThis.HordeWorldTime.period(hours24);
         periodDisplay.textContent = period;
-        periodDisplay.style.color = ['Deep Night','Evening'].includes(period) ? '#A78BFA'
-            : ['Dawn','Sunset'].includes(period) ? '#F4A261' : 'var(--accent)';
+        timeDetails.textContent = clockDisplay.textContent + ' · ' + period;
+        timeDetails.setAttribute('aria-label','Adjust clock · ' + timeDetails.textContent);
+        document.getElementById('w-hud-adjust-time-btn').setAttribute('aria-label','Adjust clock · ' + timeDetails.textContent);
+        document.getElementById('world-mobile-adjust').setAttribute('aria-label','Adjust clock · ' + timeDetails.textContent);
         if (smallClock) {
             if (date) smallClock.dateTime = date.date + 'T' + smallClock.dateTime;
             smallClock.title = clockDisplay.textContent + ' • ' + period;
@@ -1218,11 +1410,24 @@ function renderWorldPlayState() {
     if (weatherDisplay) {
         const cur = (0, __hordeExtractPorts.getWorldWeather)(world, sess);
         weatherDisplay.innerHTML = `${cur.emoji} ${(0, __hordeExtractPorts.escapeHTML)(cur.label)}${sess.weatherOverride ? ' <span style="opacity:0.55; font-size:0.65rem;">(manual)</span>' : ''}`;
+        const sky = document.getElementById('world-sky');
+        if (sky) {
+            sky.hidden = !world.hudConfig?.showClock || playView.classList.contains('multiplayer-guest-view');
+            sky.textContent = cur.emoji+' '+cur.label;
+        }
+        weatherDisplay.tabIndex = 0;
+        document.getElementById('world-time-period').title = cur.label;
+        weatherDisplay.setAttribute('role', 'button');
+        weatherDisplay.setAttribute('aria-label', 'Change weather, currently ' + cur.label + (sess.weatherOverride ? ', manual' : ', automatic'));
         weatherDisplay.onclick = () => {
+            weatherDisplay.removeAttribute('role');
+            weatherDisplay.removeAttribute('aria-label');
+            weatherDisplay.tabIndex = -1;
             weatherDisplay.onclick = null; // don't rebuild while the picker is open
             const sel = document.createElement('select');
             sel.className = 'form-select';
-            sel.style.cssText = 'font-size:0.75rem; padding:4px;';
+            sel.setAttribute('aria-label','Weather override');
+            sel.style.cssText = 'padding:6px;';
             sel.innerHTML = `<option value="">🔄 Auto (shifts with the hours)</option>` +
                 (0, __hordeExtractPorts.WORLD_WEATHER_TYPES).map(w => `<option value="${w.id}" ${sess.weatherOverride === w.id ? 'selected' : ''}>${w.emoji} ${w.label}</option>`).join('');
             weatherDisplay.innerHTML = '';
@@ -1235,11 +1440,22 @@ function renderWorldPlayState() {
                     return true;
                 });
             };
-            sel.onblur = () => (0, __hordeExtractPorts.renderWorldPlayState)();
+            sel.onkeydown = event => {
+                if (event.key !== 'Escape') return;
+                event.preventDefault();
+                sel.blur();
+                weatherDisplay.focus();
+            };
+            sel.onblur = () => { if (sel.isConnected) __hordeExtractPorts.renderWorldPlayState(); };
         };
     }
 
     // Render Quests
+    const objective = document.getElementById('world-objective');
+    if (objective) {
+        objective.hidden = true;
+        objective.textContent = '';
+    }
     const questList = document.getElementById('world-quest-list');
     const questCount = document.getElementById('quest-count');
     const questSection = document.getElementById('hud-section-quests'); 
@@ -1250,6 +1466,11 @@ function renderWorldPlayState() {
         const activeQuests = sess.quests.filter(quest => quest.status === 'active');
         const resolvedQuests = sess.quests.filter(quest => quest.status !== 'active').slice(-5).reverse();
         if (questCount) questCount.textContent = activeQuests.length;
+        if (objective && activeQuests.length) {
+            objective.hidden = false;
+            objective.textContent = 'Journal  /  ' + activeQuests[0].title +
+                (activeQuests.length > 1 ? '  +' + (activeQuests.length - 1) : '');
+        }
         
         if (activeQuests.length === 0) {
             questList.innerHTML = '<div style="color:var(--text-3); font-size:0.75rem; font-style:italic;">No active quests.</div>';
@@ -1396,7 +1617,7 @@ function renderWorldPlayState() {
             const progressed = sess.livingWorldActivity.goals || 0;
             cards.push(`🎯 ${activeGoals.length} autonomous agenda${activeGoals.length === 1 ? '' : 's'} active${progressed ? ` · ${progressed} advanced this turn` : ''}`);
         }
-        const upcoming = sess.scheduledEvents.filter(event => event.status === 'scheduled')
+        const upcoming = sess.scheduledEvents.filter(event => event.status === 'scheduled' && event.visibility !== 'hidden' && event.playerVisible !== false)
             .sort((a, b) => (0, __hordeExtractPorts.worldEventMinutesRemaining)(world, sess, a)
                 - (0, __hordeExtractPorts.worldEventMinutesRemaining)(world, sess, b))
             .slice(0, 3);
@@ -1441,8 +1662,7 @@ function renderWorldPlayState() {
             cards.push(`🌐 ${hiddenChanges} off-screen world change${hiddenChanges === 1 ? '' : 's'} advanced this turn`);
         }
         if (!cards.length) cards.push('🌐 Simulation active — no persistent developments are currently registered.');
-        const visibleCards = cards.slice(0, 10);
-        visibleCards.forEach(text => {
+        cards.forEach(text => {
             const div = document.createElement('div');
             div.className = 'world-card';
             div.style.padding = '8px 12px';
@@ -1451,7 +1671,7 @@ function renderWorldPlayState() {
             div.textContent = text;
             livingList.appendChild(div);
         });
-        if (livingCount) livingCount.textContent = visibleCards.length;
+        if (livingCount) livingCount.textContent = cards.length;
     }
 
     const worldInput = document.getElementById('world-user-input');
@@ -1588,9 +1808,15 @@ async function renderWorldMap(refresh = false) {
         (0, __hordeExtractPorts.renderSemanticWorldMap)(container, director ? view : known, {
             currentLocationId: sess?.playerLocation || '',
             live: {
-                people, director, switchView, state:mapState, trip,
+                people, director, switchView, state:mapState, trip, currentLocationId:sess.playerLocation,
                 time: String(clock.hours24).padStart(2,'0') + ':' + String(clock.mins).padStart(2,'0'),
-                requirement: entry => __hordeExtractPorts.worldExitRequirement(sess,entry.exit,entry.from.id,'',view),
+                requirement: entry => {
+                    const block = __hordeExtractPorts.worldLocationTravelBlock(sess,entry.to.id);
+                    if (block) return {ok:false,closure:block.label || 'Closed'};
+                    if (__hordeExtractPorts.worldActorEntryPermission?.(view,sess,'player',entry.to.id)?.allowed===false)
+                        return {ok:false,closure:'Access restricted'};
+                    return __hordeExtractPorts.worldExitRequirement(sess,entry.exit,entry.from.id,'',view);
+                },
                 wait: guest() || !globalThis.HordeWorldSceneControls?.execute ? null : async () => {
                     if (!current() || guest() || mapState.waiting) return;
                     mapState.waiting = true;
@@ -1630,7 +1856,7 @@ async function renderWorldMap(refresh = false) {
                 const travel = document.createElement('button');
                 travel.type = 'button';
                 travel.className = 'tool-btn';
-                const mode=globalThis.HordeWorldTransport?.label(exit.exit);
+                const mode=exit.exit?.mode==='swim' ? (exit.target.mapWater?'Swim':'Get out') : globalThis.HordeWorldTransport?.label(exit.exit);
                 travel.textContent = mode ? mode+' → '+places[1].name : `Travel to ${places[1].name}`;
                 travel.onclick = async () => {
                     if ((0, __hordeExtractPorts.getCurrentWorldSession)() !== sess

@@ -66,7 +66,7 @@ The two missed compounds paused. Fourteen unnecessary pauses across 78 prose cas
 
 ## Reproduce
 
-In Labs, check **Enable Labs**, choose **TinyBrain 3 · Preview**, enable **Worlds**, select **Assist with clear actions**, then **Save Labs setup**. A fresh setup can otherwise observe without executing.
+Fresh installations default to Worlds Assist. For older profiles choose **Set up TinyBrain 3 for Worlds** in Labs, then **Save Labs setup**.
 
 Run from the source root with the browser and bridge dependencies in the [development guide](DEVELOPMENT_GUIDE.md). The standard gates passed 167 engine suites and 38 Worlds browser suites, including the [27 mechanical assertions](../../scratch/world_mechanics_browser_audit.js). The portable checks also extracted the archive and ran five focused browser suites against the packaged app.
 

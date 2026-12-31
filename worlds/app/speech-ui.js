@@ -50,7 +50,7 @@ function worldSpeechParts(world,text,speechAttributions = [], playerView = null)
     const provider = (0, __hordeExtractPorts_____.state).globalSettings.ttsProvider;
     if (provider === 'none') return [];
     const publicName = speaker => playerView
-        ? playerView.names.get(speaker.id) || speaker.playerLabel || 'An unfamiliar person' : speaker.name;
+        ? globalThis.HordeWorldPlayerView.displayName(playerView,speaker) : speaker.name;
     const audible = speechAttributions.filter(item => !Array.isArray(item?.listeners) || item.speaker === 'player' || item.listeners.includes('player'));
     if (playerView) text = globalThis.HordeWorldPlayerView.audibleNarration(text, speechAttributions);
     const segments = (0, __hordeExtractPorts_____.worldNarrativeSegments)(world,text,audible);

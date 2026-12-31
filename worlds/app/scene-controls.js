@@ -198,12 +198,59 @@ const blocked = message => ({ kind: 'blocked', message });
 const transitionAction = step => ({ kind: 'transition', id: step.object.id, to: step.to });
 const topicAction = entry => ({ kind: 'ask', id: entry.person.id, topic: entry.topic });
 
+// Only an authored, visible swimming route can turn a short command into
+// movement. Scenery, dialogue and the names of distant places cannot.
+function swimAction(ports, world, session, text) {
+    if (!session || activeBout(session)) return null;
+    // Only collapse incidental gestures and redundant descriptions of the same
+    // crossing. Leave speech, decisions and additional actions to roleplay.
+    const line=String(text).trim().replace(/^I\s+/i,'').replace(/[.!]$/,'').trim()
+        .replace(/^(?:kick (?:the )?sand off my feet|take a deep breath|hold my breath|brace myself),? (?:and |then )(?:I )?(?=(?:wade|dive|jump|step|swim)\b)/i,'')
+        .replace(/^((?:step|wade|get|jump|dive) into (?:the )?(?:lake|pool|water|sea|ocean)) for a (?:swim|dip)$/i,'$1')
+        .replace(/^(swim (?:back )?to (?:the )?(?:shore|beach|deck|bank)) and (?:climb|get|step) out$/i,'$1');
+    if (!/^(?:tread|swim|go|take|jump|dive|wade|get|climb|step|return|head|leave)\b/i.test(line)
+        || line.length>140 || /[\n?!;"“”*]|\b(?:and|then|while|unless|if|or|before|after)\b/i.test(line)) return null;
+    const leave=/^(?:(?:get|climb|step|swim|wade) out(?: of (?:the )?(water|lake|pool|sea|ocean))?|leave (?:the )?(water|lake|pool|sea|ocean)|(?:return|head|swim|wade)(?: back)? to (?:the )?(?:shore|beach|deck|bank)|swim (?:back|ashore))$/i.exec(line);
+    const entry=line.replace(/^(?:(?:go for|take) a (?:swim|dip)|go swimming)(?= in |$)/i,'swim');
+    const enter=/^(?:swim(?: laps)?|(?:jump|dive|wade) in|(?:swim|go|jump|dive|wade|get|step) (?:in|into) (?:the )?(water|lake|pool|sea|ocean))$/i.exec(entry);
+    const named=/^swim (?:back )?to (.+)$/i.exec(line);
+    const timed=/^(?:swim(?: laps)?|tread water)(?: for)? (\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten) ?(?:m|mins?|minutes?)$/i.exec(line);
+    if(!leave && !enter && !named && !timed)return null;
+    if(session.vehicleTrip)return /\b(?:swim|swimming|water|pool|sea|lake|ocean)\b/i.test(line) ?
+        blocked('Get out at a stop first. Choose a swimming area from shore.') : null;
+    const source=session.playerLocation;
+    const view=ports.worldForSession(world,session);
+    const here=view.locations.find(p=>p.id===source);
+    const wet=here?.mapWater;
+    if(!wet && (!here?.exits?.some(exit=>exit?.mode==='swim') || leave))return null;
+    const routes=root.HordeWorldPlayerView.allowedExits(view,session,here,ports.resolveWorldExitTarget)
+        .filter(r=>r.exit?.mode==='swim');
+    if(!routes.length&&!wet)return null;
+    const kind=key(enter?.[1] || leave?.[1] || leave?.[2]).replace(/^ocean$/,'sea');
+    const accepts=value=>!kind || kind==='water' || key(value)===kind;
+    if(wet && !accepts(wet))return blocked('Check the current swimming area in Exits.');
+    if(!wet && timed)return blocked('Enter the water first. Choose a swimming area in Exits.');
+    if(wet && (timed||enter)){
+        if(enter && /^(?:jump|dive|wade|get|step) /i.test(line))return blocked('You are already in the water.');
+        const duration=key(timed?.[1]);
+        return {kind:'wait',minutes:!duration?5:Number(duration)||'zero one two three four five six seven eight nine ten'.split(' ').indexOf(duration),swimming:true,source};
+    }
+    const choices=leave ? routes.filter(r=>!r.target.mapWater)
+        : named ? routes.filter(r=>matches(r.target,named[1]))
+        : routes.filter(r=>r.target.mapWater && accepts(r.target.mapWater));
+    if(choices.length!==1)return blocked(choices.length?'Choose a swimming route in Exits.':'There is no swimming route that way. Check Exits.');
+    const {target,index,exit}=choices[0];
+    return {kind:'travel',source,locationId:target.id,exitIndex:index,exit};
+}
+
 function parse(ports, world, session, text) {
     if (!session || !text) return null;
     if(!activeBout(session)) {
         const transport=root.HordeWorldTransport?.parse(ports,world,session,text)
             || root.HordeWorldTransport?.withSpeech(ports,world,session,text);
         if(transport)return transport;
+        const swim=swimAction(ports,world,session,text);
+        if(swim)return swim;
     }
     const line = String(text).trim().replace(/^I\s+/i, '').replace(/[.!]$/, '').trim();
     if(!activeBout(session)&&/^(?:buy|sell) /i.test(line)&&!/[\n?!;"“”*]/.test(line)){
@@ -258,7 +305,7 @@ function parse(ports, world, session, text) {
             || key(exit.text || exit) === query || key(ports.getExitDirection(exit)) === query);
         const mapped = view.locations.some(place => matches(place, query));
         const walking=/^walk /i.test(line);
-        const paths=walking ? routes.filter(r=>!root.HordeWorldTransport?.mode(r.exit)) : routes;
+        const paths=walking ? routes.filter(r=>r.exit?.mode!=='swim' && !root.HordeWorldTransport?.mode(r.exit)) : routes;
         return choose(paths.length?paths:routes, r => ({kind:'travel', locationId:r.target.id, exitIndex:r.exitIndex,
             ...(walking && !paths.length ? {onFoot:true} : {})}),
             mapped || /^(north|east|south|west|up|down)$/.test(query) ? 'There is no direct exit that way. Choose a connected route.' : '');
@@ -373,7 +420,7 @@ function reason(result, requiredItem) {
         return 'Requires ' + (result.requiredItem || requiredItem) + '.';
     if (result.blockedLabel) return 'Route closed: ' + result.blockedLabel;
     return { no_driver:'There is no available driver for this vehicle.', car_elsewhere:'Your car is parked elsewhere.', world_full:'This World has no room for a vehicle interior.',
-        boarding_required:'Choose the transport route in Exits.', aboard:'Get out at the stop first.',
+        swim_required:'Choose the swimming route in Exits.', boarding_required:'Choose the transport route in Exits.', aboard:'Get out at the stop first.',
         access_denied: 'Access restricted.', insufficient_resource: 'You cannot afford the fare.',
         unpriced_route_cost: 'This fare has no payment rule.', locked_exit: 'This exit is locked.',
         door_locked: 'The door is locked.', actor_cannot_manipulate_items: 'You cannot handle items right now.',
@@ -553,6 +600,8 @@ function applyRoomAction(ports, world, session, view, o, action, stop) {
             && (action.exitIndex == null || route.exitIndex === action.exitIndex)
             && (action.exit == null || JSON.stringify(action.exit) === JSON.stringify(route.exit)));
         if (routes.length !== 1) return stop('Choose a single connected exit.', 'invalid_exit');
+        if (routes[0].exit?.mode==='swim' && action.onFoot)
+            return stop('Swimming is required here. Choose the swimming route in Exits.', 'swim_required');
         if (root.HordeWorldTransport?.mode(routes[0].exit)&&action.onFoot)
             return stop('This route requires transport. Choose it in Exits to board.', 'boarding_required');
         const { target, exit } = routes[0];
@@ -565,7 +614,9 @@ function applyRoomAction(ports, world, session, view, o, action, stop) {
         }
         else {
             ports.rollForScenePopulation(target.id, false);
-            message = 'You move to ' + target.name + '.';
+            message = exit?.mode==='swim'
+                ? (target.mapWater ? 'You swim into ' : 'You climb out at ') + target.name + '.'
+                : 'You move to ' + target.name + '.';
         }
     } else if (action.kind === 'wear' || action.kind === 'remove') {
         if (!root.HordeWorldActionBinding.applyClothing(session, o.modules, action))
@@ -579,9 +630,12 @@ function applyRoomAction(ports, world, session, view, o, action, stop) {
         minutes = action.minutes;
         if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
             return stop('Wait between 1 and 1,440 minutes.');
-        message = 'You wait ' + minutes + (minutes === 1 ? ' minute.' : ' minutes.');
+        if(action.swimming && !o.location?.mapWater)return stop('Enter the water first.');
+        if(action.swimming && root.HordeSwimming && !root.HordeSwimming.canSwim(world,session,o.location,minutes))
+            return stop('Too tired for that swim. Try fewer minutes or get out and rest on shore.', 'swim_exhausted');
+        message = (action.swimming ? 'You swim for ' : 'You wait ') + minutes + (minutes === 1 ? ' minute.' : ' minutes.');
         source = 'engine_wait';
-        Object.assign(event, { type: 'time', minutes_elapsed: minutes });
+        Object.assign(event, { type: 'time', minutes_elapsed: minutes, ...(action.swimming?{action:'swim'}:{}) });
     } else if (action.kind === 'ask') {
         const entry = o.topics.find(t => t.person.id === action.id && t.topic === action.topic);
         if (!entry) return stop('That conversation is no longer available.');
@@ -711,7 +765,10 @@ async function executeSequence(ports,world,session,plan) {
     stopNarrating();
     const report = text => {
         const box = document.getElementById('world-room-action-feedback');
-        if (box && ports.getCurrentWorldSession() === session) box.textContent = text;
+        if (box && ports.getCurrentWorldSession() === session) {
+            box.removeAttribute('data-duplicate');
+            box.textContent = text;
+        }
     };
     let failure, last, moved = false, subject;
     const saved = await ports.commitWorldPlayerStateChange(world,session,questOptions => {
@@ -761,6 +818,7 @@ async function executeSequence(ports,world,session,plan) {
     if (moved && ports.getCurrentWorldSession() === session) ports.playWorldLocationBgm(ports.worldForSession(world,session),session);
     const inspection = ['look','inspect'].includes(last.action.kind);
     report(inspection ? last.message : last.message.split('\n')[0]);
+    if (!inspection) document.getElementById('world-room-action-feedback')?.setAttribute('data-duplicate','true');
     void describeRoomResult(ports,world,session,last.action,last.message);
     return { ok:true, linkedTurn:true, text:last.message, steps:plan.steps.length };
 }
@@ -769,7 +827,10 @@ async function executeSequence(ports,world,session,plan) {
 async function execute(ports, world, session, action) {
     const feedback = document.getElementById('world-room-action-feedback');
     const report = text => {
-        if (ports.getCurrentWorldSession() === session && feedback) feedback.textContent = text;
+        if (ports.getCurrentWorldSession() === session && feedback) {
+            feedback.removeAttribute('data-duplicate');
+            feedback.textContent = text;
+        }
     };
     const fail = (message, reason = 'blocked') => {
         report(message);
@@ -815,11 +876,13 @@ async function execute(ports, world, session, action) {
     // Keep the complete result in the transcript. The composer only needs a
     // short confirmation on travel, even on a very crowded platform.
     report(['spar', 'bout'].includes(action.kind) ? message : message.split('\n')[0]);
+    if (ports.getCurrentWorldSession() === session && session.history?.at(-1)?.text === message)
+        feedback?.setAttribute('data-duplicate','true');
     if(!action.speech)void describeRoomResult(ports, world, session, action, message);
     return { ...movement, ok: true, linkedTurn: true, text: message };
 }
 
-function render(ports, sourceWorld, sourceSession, world, session) {
+function render(ports, sourceWorld, sourceSession, world, session, routeControls) {
     clearReview();
     const section = document.getElementById('world-room-objects');
     const list = document.getElementById('world-room-object-list');
@@ -842,6 +905,7 @@ function render(ports, sourceWorld, sourceSession, world, session) {
         control.type = 'button';
         control.className = 'tool-btn';
         control.textContent = label;
+        if (group === quick && action.kind) control.dataset.action = action.kind;
         control.disabled = (!canAct || fighting && action.kind !== 'bout')
             && !['inspect', 'look'].includes(action.kind) && action.verb !== 'withdraw';
         control.onclick = () => execute(ports, sourceWorld, sourceSession,
@@ -874,7 +938,24 @@ function render(ports, sourceWorld, sourceSession, world, session) {
             if(trip.remaining>1)button(quick,trip.remaining>1440?'Ride 24 hours':'To stop · '+trip.remaining+' min',
                 {kind:'wait',minutes:Math.min(1440,trip.remaining)});
         }
-    }else button(quick, 'Wait 5 min', { kind: 'wait', minutes: 5 });
+    }else {
+        const swimming=o.routes.filter(r=>r.exit?.mode==='swim');
+        if(swimming.length===1){
+            const {target,exit,exitIndex}=swimming[0];
+            const label=(target.mapWater?'Swim here':'Get out')+(exit.travelTime?' · '+exit.travelTime+' min':'');
+            const control=button(quick,label,{kind:'travel',locationId:target.id,exitIndex,exit});
+            const option=routeControls?.get(exitIndex);
+            control.disabled ||= !!option?.disabled;
+            control.title=option?.title||target.name;
+            control.setAttribute('aria-label',label+' · '+target.name);
+        }
+        if(o.location?.mapWater){
+            const duration=root.HordeSwimming?.canSwim(world,session,o.location,5)===false ? 1 : 5;
+            const laps=button(quick,'Swim '+duration+' min',{kind:'wait',minutes:duration,swimming:true});
+            laps.disabled ||= root.HordeSwimming?.canSwim(world,session,o.location,duration)===false;
+        }
+        button(quick, 'Wait 5 min', { kind: 'wait', minutes: 5 });
+    }
     const row = (title, detail = '') => {
         const element = document.createElement('div');
         element.className = 'world-room-object';
@@ -946,7 +1027,7 @@ function render(ports, sourceWorld, sourceSession, world, session) {
         const seen = new Set();
         const events = (session.turnEvents || []).filter(e => e?.type === 'social'
             && e.location_id === o.location.id && e.status === 'completed' && e.committed === true
-            && e.witnessed_by?.includes('player')).slice(-6).reverse();
+            && e.item && e.witnessed_by?.includes('player')).slice(-6).reverse();
         for (const event of events) {
             const item = world.entities.find(n => n.id === event.item && n.type === 'item');
             if (!item || seen.has(item.id) || !item.name || item.hidden || item.secret || item.visible === false) continue;
@@ -1161,13 +1242,10 @@ function submit(ports) {
     if (!text?.trim()) return false;
     const brain = root.HordeTinyBrain3;
     const active = allowsLocalReading(world) && brain?.enabled('world') && root.HordeWorldActionBinding && !activeBout(session);
-    if (!active && !world.actionRules?.unified && !activeBout(session) && !session.vehicleTrip
-        && !root.HordeWorldTransport?.parse(ports,world,session,text)
-        && !root.HordeWorldTransport?.withSpeech(ports,world,session,text)
-        && !world.locations.some(p=>p.discoveryFrom===session.playerLocation || p.id===session.playerLocation&&p.shop?.length)) return false;
+    const action = parse(ports, world, session, text) || (activeBout(session) ? blocked(boutHint) : null);
+    if (!active && !action) return false;
     if (reading?.session === session && reading.text === text) return Promise.resolve({ ok:false, reason:'busy' });
     clearReview();
-    const action = parse(ports, world, session, text) || (activeBout(session) ? blocked(boutHint) : null);
     if (active && !action && brain.snapshot().policy !== 'shadow') {
         const request = reading = { session,text };
         input.setAttribute('aria-busy','true');

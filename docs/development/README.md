@@ -8,6 +8,7 @@ This is the maintained guide to the current source tree. Read the relevant secti
 | Find the owner and entry point for a feature | [Module map](MODULE_MAP.md) |
 | Run locally, add a module or route, bundle content, or prepare a release | [Development guide](DEVELOPMENT_GUIDE.md) |
 | Review first-time setup, editor usability and long-form roleplay research | [Guided Studio review](GUIDED_STUDIO_REVIEW.md) |
+| Test terrain, swimming, play controls and the reading view | [Play interface](PLAY_INTERFACE.md) |
 | Test Chat meters, memory boundaries and mobile navigation | [Chat and interface review](CHAT_UI_REVIEW.md) |
 | Investigate roleplay interruptions, movement and narrator evidence | [Worlds roleplay playtest](WORLDS_ROLEPLAY_PLAYTEST.md) |
 | Audit Worlds mechanics and replay the Linnet Reach campaigns | [Living Worlds playtest](LIVING_WORLDS_PLAYTEST.md) |

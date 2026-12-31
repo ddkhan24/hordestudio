@@ -849,9 +849,9 @@ function enterWorld(worldId) {
     const hud = document.querySelector('#world-play-view .world-status-col');
     const hudToggle = document.getElementById('world-hud-toggle');
     if (hud && hudToggle) {
-        const compact = window.matchMedia('(max-width: 600px)').matches;
+        const compact = window.matchMedia('(max-width: 900px)').matches;
         hud.classList.toggle('is-collapsed', compact);
-        hudToggle.textContent = compact ? '◧ World info' : '◫ Hide world info';
+        hudToggle.textContent = compact ? 'World info' : 'Hide info';
         hudToggle.setAttribute('aria-expanded', String(!compact));
     }
     (0, __hordeExtractPorts__.renderWorldPlayState)();
@@ -865,7 +865,7 @@ function enterWorld(worldId) {
 }
 
 async function travelThroughWorldExit(world, sess, exit, selectedExitIndex = null) {
-    if ((world?.actionRules?.unified || globalThis.HordeWorldTransport?.mode(exit) || globalThis.HordeWorldSceneControls?.activeBout?.(sess)) && sess?.setupComplete) {
+    if ((world?.actionRules?.unified || exit?.mode==='swim' || globalThis.HordeWorldTransport?.mode(exit) || globalThis.HordeWorldSceneControls?.activeBout?.(sess)) && sess?.setupComplete) {
         const target = __hordeExtractPorts__.resolveWorldExitTarget(__hordeExtractPorts__.worldForSession(world, sess), exit);
         return __hordeExtractPorts__.executeSceneAction(world, sess, { kind: 'travel',
             source: sess.playerLocation, exitIndex: selectedExitIndex, exit, locationId: target?.id });

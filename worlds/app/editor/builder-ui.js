@@ -1,6 +1,25 @@
 /* Living Worlds: builder-ui. Existing implementation relocated; application bindings are live ports. */
 (function (root) {
 function create(ports) {
+function showMapReview(world) {
+    const host = document.getElementById('w-builder-warning-container');
+    if (!host) return;
+    host.replaceChildren();
+    const warnings = ports.validateWorldPathways(world);
+    if (!warnings.length) return;
+    const panel = document.createElement('details');
+    panel.className = 'builder-warning-box';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Review map before playing (' + warnings.length + ')';
+    const list = document.createElement('ul');
+    for (const message of warnings) {
+        const entry = document.createElement('li');
+        entry.textContent = message;
+        list.append(entry);
+    }
+    panel.append(summary, list);
+    host.append(panel);
+}
 function setupWorldBuilderModelControl() {
     const searchWorld = document.getElementById('w-builder-model-search');
     if (searchWorld) {
@@ -193,19 +212,7 @@ Respond ONLY with a valid JSON block.`;
                 
                 ports.state.generatedWorld = parsedWorld;
 
-                const warningList = (0, ports.validateWorldPathways)(parsedWorld);
-                const warningContainer = document.getElementById('w-builder-warning-container');
-                if (warningContainer) {
-                    warningContainer.innerHTML = '';
-                    if (warningList.length > 0) {
-                        warningContainer.innerHTML = `
-                            <div class="builder-warning-box">
-                                <span>⚠️ Pathway Check: ${warningList.length} warning(s) found. Exits will still connect in simulation.</span>
-                            </div>
-                        `;
-                        console.warn("World Generator Path Warnings:", warningList);
-                    }
-                }
+                showMapReview(parsedWorld);
 
                 document.getElementById('w-preview-identity').textContent = `${parsedWorld.name || 'Unnamed'} — ${parsedWorld.description || 'No description'}`;
                 document.getElementById('w-preview-locations-count').textContent = `${parsedWorld.locations?.length || 0} locations`;
@@ -435,18 +442,7 @@ function setupWorldBuilderRecovery() {
                     (0, ports.validateWorldData)((0, ports.extractJSON)(rawText), 'Generated world'), ports.state.editingWorld);
                 ports.state.generatedWorld = parsedWorld;
                 
-                const warningList = (0, ports.validateWorldPathways)(parsedWorld);
-                const warningContainer = document.getElementById('w-builder-warning-container');
-                if (warningContainer) {
-                    warningContainer.innerHTML = '';
-                    if (warningList.length > 0) {
-                        warningContainer.innerHTML = `
-                            <div class="builder-warning-box">
-                                <span>⚠️ Pathway Check: ${warningList.length} warning(s) found. Exits will still connect in simulation.</span>
-                            </div>
-                        `;
-                    }
-                }
+                showMapReview(parsedWorld);
 
                 document.getElementById('w-preview-identity').textContent = `${parsedWorld.name || 'Unnamed'} — ${parsedWorld.description || 'No description'}`;
                 document.getElementById('w-preview-locations-count').textContent = `${parsedWorld.locations?.length || 0} locations`;

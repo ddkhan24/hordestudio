@@ -15,6 +15,13 @@ class Calendar(unittest.TestCase):
   source['calendarVenueConfirmed']=True
   vh2_feeds.ingest(c,source,self.calendar('STATUS:CANCELLED'),self.now+1,self.now+1);changed=c['vh2Signals']['signals'][0]
   self.assertEqual(len(c['vh2Signals']['signals']),1);self.assertEqual(changed['eventStatus'],'cancelled');self.assertNotEqual(changed['versionKey'],original['versionKey']);self.assertEqual(c['vh2Signals']['known'],[])
+ def test_fixed_shift_without_term_dates(self):
+  shift=dict(flexibility='fixed',days=[1],startMinute=840,endMinute=1080,activity='Serve customers',placeId='work')
+  c={'id':'ren','name':'Ren','age':21,'timezone':'America/Detroit','lifeProfile':{'weeklySchedule':[shift],'places':[dict(id='work',label='Shop')]}}
+  state={'truth':{'companion':c},'simAt':1788793200000}
+  self.assertEqual(vh2_calendar.context(state)['plannedToday'][0]['place'],'Shop')
+  state['simAt']+=86400000
+  self.assertNotIn('plannedToday',vh2_calendar.context(state))
  def test_timezone_and_floating_times(self):
   self.assertEqual(vh2_calendar.parse(self.calendar(start='DTSTART:20260910T120000',end='DTEND:20260910T140000'),self.source,self.now),[])
   rows=vh2_calendar.parse(self.calendar(start='DTSTART;TZID=Europe/London:20260910T120000',end='DTEND;TZID=Europe/London:20260910T140000'),self.source,self.now);self.assertEqual(rows[0]['startsAt'],1789038000000)

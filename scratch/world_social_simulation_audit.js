@@ -13,7 +13,7 @@ const { definitions } = require('./bundled_world_fixtures');
 const worlds = definitions();
 const key = (a,b) => [a,b].sort().join('|');
 let people = 0, ties = 0;
-assert.equal(worlds.length,6);
+assert.equal(worlds.length,8);
 for (const world of worlds) {
     bundles.update(world);
     const saved = JSON.stringify(world);
@@ -53,7 +53,7 @@ for (const world of worlds) {
     social.tick(world,session,1,cast);
     assert.equal(JSON.stringify(session),before);
 }
-console.log('PASS',people,'residents and',ties,'authored ties, six reversible claims and repeat-safe migration');
+console.log('PASS',people,'residents and',ties,'authored ties, eight reversible claims and repeat-safe migration');
 const old = definitions().find(w => w.id === 'world_bellwether_2005');
 const edited = {a:'bw_resident_1_a',b:'bw_resident_1_y',score:-17,label:'My edit'};
 old.relationships = [edited];

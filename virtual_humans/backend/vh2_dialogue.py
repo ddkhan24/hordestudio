@@ -277,6 +277,22 @@ class DialogueQueue:
             'unavailableReason':explicit_reason if explicit_photo else auto_reason,
             'scope':'A photo action queues one real image job after this reply is accepted. The image arrives as a separate chat message only after the provider returns it. Never describe a photo as sent, attached, shown or already visible unless this response includes the action.',
             'captureTypes':['front_camera_selfie','mirror_selfie','personal_photograph'],'sceneLimit':600}}
+        current = context.get('current') or {}
+        movement = current.get('movement') or {}
+        location = current.get('location') or {}
+        places = {p['id']:p for p in (c.get('lifeProfile') or {}).get('places',[]) if p.get('id')}
+        scene = {'activity': current.get('activity')}
+        if movement.get('status') == 'travelling':
+            scene.update(inTransit=True, mode=movement.get('mode'),
+                         origin=places.get(movement.get('from'),{}).get('label'),
+                         destination=places.get(movement.get('to'),{}).get('label'))
+        elif location.get('status') == 'established':
+            scene.update(here=location.get('label'), setting=str(places.get(location.get('id'),{}).get('detail') or '')[:350])
+        context['whereaboutsNow'] = scene
+        # Surface the actual relationship premise beside the reply, scoped to this contact.
+        history = context['relationship']['authoredContext'].get('relationshipContext')
+        if history:
+            context['yourSharedPast'] = history
         context['conversationBrief']=vh2_conversation.brief(context)
         # An unread follow-up changes the response batch without leaking its text.
         pending=[m['id'] for m in state.get('communication',{}).get('messages',[]) if m.get('awaitingReply')]
@@ -310,6 +326,20 @@ class DialogueQueue:
                 request['messages'][0]['content'] += ' If this person chooses to take and send a photo now, include one optional photoAction object with exactly {"decision":"send","scene":"a concrete, physically possible description of the photograph","captureType":"personal_photograph"}. Choose captureType personal_photograph, front_camera_selfie or mirror_selfie. The action queues the image; phrase the visible reply as an intention or brief lead-in, never as though the image is already attached, delivered or visible. Omit photoAction when declining, postponing or only discussing a photo.'
             else:
                 request['messages'][0]['content'] += ' Photo sending is unavailable for this turn ('+str(photo_policy.get('unavailableReason') or 'not enabled')+'). Do not include photoAction and do not say or imply that a photo was sent, attached or is visible. Reply conversationally and explain the limitation only if relevant.'
+        request['messages'][0]['content'] += (
+            ' Respond immediately with compact JSON. Keep private deliberation short. Do not overthink casual texts.'
+            ' For nostalgia use yourSharedPast, the established opening and earlier evidence. If asked to remember something outside that history, say you do not recall that part. No invented alternative version. Let one real detail carry the emotion.'
+            ' Answer ALL parts of the latest questions directly in character. Show personality with a specific reaction, not stock banter. Use whereaboutsNow for the present, never a usual shift, plan or past scene.'
+            ' Check calendar.plannedToday before saying you are free today. Scheduled times are minutes after local midnight. These are plans only.'
+            ' For a catch-up use sinceLastReply in chronological order, ending at whereaboutsNow. Mention one completed thing naturally. Never infer completed visits from plans or departures.'
+            ' In transit you have left the origin and have not arrived. Stick to established surroundings.'
+            ' A leading question about a shared memory is a suggestion. Only confirm details independently supported by established history.'
+            ' Otherwise push back or express doubt in your own voice, without inventing witnesses, quotes, habits or anecdotes.'
+            ' Respect the latest correction. Knowing a person exists does not mean knowing their job. Keep the exchange concise.')
+        if re.search(r"\b(?:remember|used to|was that|wasn.t it|you always|back then|when we|didn.t we|did we|that night)\b",user_text,re.I):
+            request['messages'][0]['content'] += (
+                ' This turn tests a recollection. Do not agree with any new suggested detail, even a color or an ambition.'
+                ' If unsupported, give a brief personal reaction or question it. Draw specifics only from established memories.')
         return request,digest
 
     def queue(self,db,world_id,revision,state,body):
@@ -505,6 +535,8 @@ class DialogueQueue:
                     if re.search(r'<(?:\|(?:channel|im_start|im_end)|/?(?:think|analysis|reasoning)\b)',output,re.I):raise ValueError()
                 except (ValueError,TypeError):
                     self.transition(db,job,'failed','Malformed structured reply; no metadata was delivered.');return False
+            if any(re.fullmatch(r'\s*(?:\.{3}|…)\s*(?:content|reply|message)\s*(?:\.{3}|…)\s*',part,re.I) for part in (parts or [output])):
+                self.transition(db,job,'failed','Malformed structured reply; no metadata was delivered.');return False
             revision,state=s.read(db,job['world_id']);state=vh2_conversations.job_view(state,job)
             if state['kernelVersion']!=s.kernel_version:
                 self.transition(db,job,'superseded','World engine changed during expression.');return False
@@ -609,6 +641,8 @@ class DialogueQueue:
             try:
                 config,secret=credentials
                 from . import vh2_attachments
+                if (job['snapshot']['context'].get('call') or {}).get('status') != 'active':
+                    config = dict(config, vh2TextReply=True)
                 response=(provider_transport or transport)(config,secret,vh2_attachments.inputs(self.service,job['world_id'],job['snapshot']))
                 self.record_token_usage(job,response)
                 output=parse_response(response)

@@ -9,7 +9,7 @@
         street: ['Street', 'route'], area: ['Area', 'area'], region: ['Region', 'region']
     };
     const districts=['City block','Commercial district','Village'];
-    const terrain=['Park','Forest','Woods','Lake','Field','Trail','Road','Street','Highway','Summer camp','Rural school'];
+    const terrain=['Park','Forest','Woods','Lake','Sea','Pool','Field','Trail','Road','Street','Highway','Summer camp','Rural school'];
     const natural=(...names)=>[['Trailhead',...names.map(name=>['outside',name,1])]];
     const district=(...entries)=>[['Street',...entries.map(([key,count=1])=>['building',key,count])]];
     const stores={
@@ -20,7 +20,7 @@
     const isDistrict=type=>districts.includes(type);
     const isOutdoor=type=>terrain.includes(type);
     const isRoute=type=>['Road','Street','Trail','Highway'].includes(type);
-    const defaultMinutes=type=>({Highway:15,Road:8,Street:3,Trail:5,Lake:5,'Summer camp':4,'Rural school':10})[type]||2;
+    const defaultMinutes=type=>({Highway:15,Road:8,Street:3,Trail:5,Lake:5,Sea:6,Pool:1,'Summer camp':4,'Rural school':10})[type]||2;
     const districtPart=label=>Object.hasOwn(presets,label)&&!isDistrict(label)&&label!=='Custom'?label:'Shop';
     // [hall name, [room purpose, display name, number of copies], ...]
     // Districts compose these same plans. No district may recursively contain itself.
@@ -55,6 +55,8 @@
         Forest: natural('Moss clearing','Trail fork','Old growth','Creek bank'),
         Woods: natural('Footbridge','Fallen oak','Glade'),
         Field: natural(),
+        Pool: natural(),
+        Sea: natural('Tide pools','Breakwater','Fishing pier','Headland'),
         Lake: natural('Pebble beach','Reed bed','Far shore','Fishing cove','Boat landing'),
         Trail: natural('Switchback','Stream crossing','Lookout'),
         Street: natural('Corner','Crosswalk','Square'),
@@ -76,11 +78,13 @@
         if(key==='Nature')return ['Forest',[{hall:'Path',rooms:['Nature trail','Stream bend','Fern hollow','Cave mouth','Hidden grotto'].map(label=>({role:'outside',label,count:1}))}]];
         return [key,blueprint(key)];
     }
+    const swimPresets = {Pool:'Pool lanes',Lake:'Lake shallows',Sea:'Sea shallows','Summer camp':'Swimming cove'};
     function checkBlueprint(type,floors) {
         const outdoors=isDistrict(type)||isOutdoor(type);
         if(!Object.hasOwn(presets,type) || !Array.isArray(floors) || !floors.length || floors.length>(outdoors?1:20))
             throw Error('Choose a valid set of floors.');
         let total=outdoors?0:1;
+        if(Object.hasOwn(swimPresets,type)) total++;
         for(const f of floors) {
             if(!f.hall?.trim()) throw Error('Name each hall or path.');
             let count=0;
@@ -119,6 +123,24 @@
     // Edits are applied by the editor as a single history step. Always use the
     // standard connection factory on isolated endpoints so it cannot overwrite
     // an existing exit, then pair the physical doors in the full draft.
+    // Stable, editable sensory details. Never imply an exit, a usable prop or a resident.
+    function firstImpression(place) {
+        const options = {
+            bedroom:['The air is still and close.','A band of softer colour runs along one wall.'],
+            bathroom:['The air smells faintly of soap.','Even a quiet breath sounds loud here.'],
+            kitchen:['A trace of toasted spice hangs in the air.','The smell of a recent meal lingers here.'],
+            lounge:['The floor is worn smooth in the middle.','Voices carry softly across the room.'],
+            stairs:['Footsteps echo between the levels.'],
+            hall:['A low echo follows each step.','The light fades towards the far end.'],
+            outside:['A gust brushes the back of your neck.','A faint ripple passes through the air.','The ground feels uneven underfoot.'],
+            building:['The light changes abruptly at the threshold.','Signs of wear cluster around the entrance.'],
+            street:['The surface is smoother along the centre line.'],
+            room:['There is a patch of wear just past the threshold.','A faint hum is louder near the wall.','Sounds here have a short, sharp echo.']
+        };
+        const choices=options[place.roomType] || options.room;
+        const seed=Array.from(place.name).reduce((n,c)=>(n*31+c.codePointAt(0))>>>0,0);
+        return choices[seed%choices.length];
+    }
     function builder(world, ports) {
         const places = world.locations;
         const names = new Set(places.map(p => String(p.name || '').trim().toLowerCase()));
@@ -133,6 +155,7 @@
             const place = ports.createWorldLocationRecord(world, region || parent?.regionId || '', parent?.id || '', roles[role][1]);
             Object.assign(place, { name: label, roomType: role, mapFloor: String(floor ?? ''),
                 explicitAccessOnly: true });
+            if (!place.description) place.description=firstImpression(place);
             places.push(place);
             byId.set(place.id, place);
             return place;
@@ -232,6 +255,20 @@
             }
             return byId.get(place?.parentLocationId)?.mapType==='building'?byId.get(place.parentLocationId):place;
         }
+        // A swimming area has one real entry and return. It never connects other banks by proximity.
+        function swimmingSpot(from, kind, label, minutes=1) {
+            if (!from || from.mapWater || from.vehicleLine || !['Lake','Pool','Sea'].includes(kind))
+                throw Error('Choose a deck, beach or shore first.');
+            const parent=from.mapTerrain || ['area','region','building'].includes(from.mapType) ? from : byId.get(from.parentLocationId);
+            const spot=make('outside',String(label||'').trim() || swimPresets[kind],parent,from.mapFloor,from.regionId);
+            spot.mapWater=kind;
+            spot.mapGlyph='swimmer';
+            spot.description=kind==='Pool' ? 'Lane ropes bob beside you. A ladder leads back to the deck.'
+                : kind==='Sea' ? 'A swell lifts you. Beyond the surf the tide line gleams on the beach.'
+                : 'The water gets cooler below the surface. Small waves lap against the bank.';
+            join(from,spot,'swim',minutes);
+            return spot;
+        }
         function construct(from,type,label,floors,options={}) {
             const count=checkBlueprint(type,floors);
             const blank=from && world.locations.length===1 && from.name==='The Void' && !from.exits?.length
@@ -248,6 +285,7 @@
                 names.add(name.toLowerCase());
                 Object.assign(door,{roomType:rootRole,name,mapType:roles[rootRole][1],description:'',explicitAccessOnly:true});
             }
+            if (!door.description) door.description=firstImpression(door);
             if(anchor)join(anchor,door,block||park?'passage':'door',options.connectionMinutes ?? 1);
             if(block) {
                 if (anchor?.mapType==='building' && !anchor.parentLocationId) {
@@ -262,18 +300,29 @@
             }
             if(park) {
                 door.mapTerrain=type;
+                door.description=({
+                    Lake:'A low bank of smooth pebbles slopes into the lake. A footpath follows the shore.',
+                    Sea:'Waves leave a lace of foam on the sand. A path runs along the coast.',
+                    Pool:'The deck tiles are warm underfoot. A ladder leads down between the lane ropes.',
+                    Forest:'A trail leads away from the verge, winding between the trees.'
+                })[type] || door.description || firstImpression(door);
                 const stops=[door];
                 const minutes=options.minutes ?? defaultMinutes(type);
                 const mode=options.mode || (type==='Highway'?'car':type==='Rural school'?'bus':'walk');
                 for(const r of floors[0].rooms)for(let i=0;i<r.count;i++){
                     const p=make('outside',r.label,door,'',door.regionId);
-                    if(['Lake','Summer camp'].includes(type))p.mapGlyph='lake';
+                    if(['Lake','Summer camp','Sea'].includes(type))
+                        p.mapGlyph=/jetty|pier|boat landing/i.test(p.name)?'pier':'outside';
                     if(isRoute(type))p.mapGlyph=type==='Trail'?'outside':'street';
                     const prior=stops.at(-1);
                     join(prior,p,mode==='walk'?'passage':mode,minutes,'',options);
                     stops.push(p);
                 }
                 if(['Lake','Summer camp','Park','Field'].includes(type)&&stops.length>2)join(stops.at(-1),door,mode==='walk'?'passage':mode,minutes,'',options);
+                if(Object.hasOwn(swimPresets,type)) {
+                    const camp=type==='Summer camp';
+                    swimmingSpot(camp?stops[2]:door,camp?'Lake':type,swimPresets[type],type==='Pool'?minutes:1);
+                }
                 for(const [n,key,name] of attachments(type)){
                     const [child,blue]=attachedPlan(key);
                     const p=construct(stops[n],child,name,blue,{staff:options.staff});
@@ -317,7 +366,7 @@
             return first;
         }
 
-        return {make, join, add, kit, wrap, construct, entrance};
+        return {make, join, add, kit, wrap, construct, entrance, swimmingSpot};
     }
 
     function adjacency(links) {
@@ -337,6 +386,7 @@
     const padding = 32;
     function rect(points,place,x,y,w,h,type='room') {
         const box={place,x:x+w/2,y:y+h/2,w,h,type};
+        if(place.mapWater)box.icon='swimmer';
         points.set(place.id,box);
         return box;
     }
@@ -436,23 +486,89 @@
             box.drive = [[x,cy-side*h/2],[x,y+side*28]];
             box.side=side;
         }
-        return {kind:'street',points,axis:street,bend,group:group||road,levels:[],width:span+2*padding,height:mid*2};
+        return {kind:'street',terrain:terrainOf(road)||'City',points,axis:street,bend,group:group||road,levels:[],width:span+2*padding,height:mid*2};
     }
-    function landscape(group, places) {
-        const points=new Map(), terrain=group?.mapTerrain||'Field', linear=isRoute(terrain)||['Rural school','Woods','Forest'].includes(terrain);
-        const n=places.length, lake=['Lake','Summer camp'].includes(terrain);
-        const width=linear?Math.max(460,n*211+40):Math.max(700,n*83+240);
-        const height=linear?418:Math.max(438,n*49+178);
-        for(const [i,p] of places.entries()){
+    // Resolve visual terrain only from known geography. Never use private prose,
+    // plot tags or inaccessible neighbours to infer a map. A visual override
+    // cannot make a parent traversable or change the room builder hierarchy.
+    const terrainChoices = ['Field','Forest','Lake','Sea','Pool','Marsh','Coast','Hills','Desert','Village','City','Plain'];
+    function terrainOf(place) {
+        if (!place) return '';
+        const override = place.visuals?.terrain;
+        if (terrainChoices.includes(override)) return override;
+        if (terrain.includes(place.mapTerrain)) return place.mapTerrain;
+        if (['Lake','Sea','Pool'].includes(place.mapWater)) return place.mapWater;
+        if (place.mapType === 'room') return '';
+        const name = String(place.name || '').replace(/[_-]/g,' ');
+        if (/\b(marsh|marshes|swamp|wetlands?|bog|fen|bayou|reed bed|causeway)\b/i.test(name)) return 'Marsh';
+        if (/\b(lake|lakeside|pond|reservoir|loch|lagoon)\b/i.test(name)) return 'Lake';
+        if (/\b(coast|coastal|shore|beach|dock|bay|sea|ocean|island|pier|port|harbou?r|wharf|river|canal|jetty|marina)\b/i.test(name)) return 'Coast';
+        if (/\b(desert|dunes?|mesa|oasis|wasteland)\b/i.test(name)) return 'Desert';
+        if (/\b(mountains?|ridge|hills?|hillside|peak|plateau|cliffs?|valley|ravine)\b/i.test(name)) return 'Hills';
+        if (/\b(forest|grove|woods|woodland|glade|pines?|trail|clearing|park|campground)\b/i.test(name)) return 'Forest';
+        if (/\b(meadow|farm|grassland|field|fields|orchard|pasture|garden|country|countryside)\b/i.test(name)) return 'Field';
+        if (/\b(village|hamlet|village green|town square)\b/i.test(name)) return 'Village';
+        if (/\b(city|district|downtown|avenue|metro|plaza|boulevard|alley|crosswalk)\b/i.test(name)) return 'City';
+        return '';
+    }
+    function scenery(group,places) {
+        const terrain = terrainOf(group);
+        if (terrain) return terrain;
+        // Stable for the same set of known places regardless of the selection.
+        const hints = new Set(places.map(terrainOf));
+        return ['Pool','Sea','Marsh','Lake','Coast','Hills','Desert','Forest','Village','City','Field']
+            .find(kind=>hints.has(kind)) || 'Field';
+    }
+    function landmark(place) {
+        if (place.mapWater) return 'swimmer';
+        if (place.mapGlyph) return place.mapGlyph;
+        if (place.mapType === 'building') return 'building';
+        const terrain = terrainOf(place);
+        if (['Lake','Coast','Marsh','Sea','Pool'].includes(terrain)) return 'lake';
+        if (['Forest','Woods','Park','Trail'].includes(terrain)) return 'forest';
+        if (['City','Village'].includes(terrain)) return 'village';
+        if (['Field','Hills','Desert'].includes(terrain)) return 'field';
+        return symbol(place);
+    }
+
+
+    function landscape(group, places, adj) {
+        const points=new Map(), terrain=scenery(group, places);
+        const coastal=['Coast','Sea','Marsh'].includes(terrain);
+        const linear=coastal || isRoute(terrain)||['Rural school','Woods','Forest'].includes(terrain);
+        const lake=['Lake','Summer camp','Pool'].includes(terrain);
+        const water=places.filter(p=>p.mapWater);
+        const land=places.filter(p=>!p.mapWater);
+        const n=land.length;
+        const width=Math.max(linear?Math.max(460,n*211+40):Math.max(700,n*83+240),
+            (water.length-1)* (coastal?210:410) + 400);
+        const height=linear?(coastal && water.length ? 478:418):Math.max(438,n*49+178);
+        const separate=!!water.length && !lake && !coastal;
+        for(const [i,p] of land.entries()){
             const angle=Math.PI+2*Math.PI*i/n;
-            const x=n===1?width/2:linear?112+i*(width-224)/(n-1):width/2+(width/2-115)*Math.cos(angle);
-            const y=n===1?height/2:linear?height/2+98*Math.sin(i*2.2-.8):height/2+(height/2-70)*Math.sin(angle);
+            const x=n===1&&!lake?width/2:linear?112+i*(width-224)/(n-1):width/2+(width/2-115)*Math.cos(angle);
+            const y=coastal?height*.325+49*Math.sin(i*2.2-.8):
+                n===1?height/2:linear?height/2+98*Math.sin(i*2.2-.8):height/2+(height/2-70)*Math.sin(angle);
             const box=rect(points,p,x-90,y-46,180,92,'landmark');
             box.linear=linear;
-            box.icon=p.mapGlyph || (p===group ? terrain.toLowerCase() : 'outside');
+            box.icon=landmark(p);
             if(lake)box.shore={angle,center:[width/2,height/2],n};
         }
-        return {kind:'landscape',group,terrain,points,levels:[],width,height,lake,linear};
+        // Keep dry landmarks in their original order. Paths to the water are
+        // straight, while the ring between adjacent banks follows the shore.
+        const bank=p=>points.get([...(adj.get(p.id)||[])].find(id=>points.has(id)));
+        water.sort((a,b)=>(bank(a)?.x||0)-(bank(b)?.x||0));
+        for(const [i,p] of water.entries()) {
+            const entry=bank(p);
+            const angle=entry?.shore?.angle;
+            const offset=water.length===1 && angle!=null && terrain!=='Pool';
+            const x=water.length===1 && coastal && entry ? entry.x :
+                width/2+(i-(water.length-1)/2)*200+(offset ? .068*width*Math.cos(angle):0);
+            const y=separate ? height+72 : coastal ? height*.79 : height/2+(offset ? .064*height*Math.sin(angle):0);
+            const box=rect(points,p,x-90,y-46,180,92,'landmark');
+            box.icon='swimmer';
+        }
+        return {kind:'landscape',group,terrain,points,levels:[],width,height:height+(separate?162:0),lake,linear};
     }
     function layout(places, links, start, limit = 24, outside = false) {
         const byId=new Map(places.map(p=>[p.id,p]));
@@ -477,9 +593,11 @@
         const nearby=adj.get(focus.id)||new Set();
         if(focus.vehicleLine)return {kind:'ride',points:new Map(),levels:[],group:focus,width:630,height:350};
         if(group?.mapTerrain) {
-            const slice=local.slice(0,limit);
-            if(!slice.includes(focus))slice[slice.length-1]=focus;
-            return landscape(group,slice);
+            const priority=new Set([focus.id,...nearby,group.id]);
+            const first=local.filter(p=>priority.has(p.id));
+            const chosen=new Set([focus,...first,...local]);
+            const visible=new Set([...chosen].slice(0,limit));
+            return landscape(group,local.filter(p=>visible.has(p)),adj);
         }
         const street = isStreet(group) ? group : isStreet(focus) ? focus :
             rooms.find(p=>isStreet(p) && nearby.has(p.id) && (!group || group.mapType==='outdoor'));
@@ -504,8 +622,12 @@
         }
         if(group && rooms.length<=limit) rooms.forEach(p=>included.add(p.id));
         const visible=rooms.filter(p=>included.has(p.id));
-        if((group?.mapType==='outdoor'||!group&&focus.mapType==='outdoor')&&!rooms.some(p=>p.mapType==='room'&&p.parentLocationId))
-            return landscape(group,visible);
+        const interiors = group && (group.mapType === 'building' || rooms.some(p=>p.mapType==='room' && p.parentLocationId));
+        const outdoors = p => ['outdoor','region','transit'].includes(p?.mapType) ||
+            (p?.mapType !== 'room' && p?.mapType !== 'building' && (p?.mapType==='area' || !!terrainOf(p)));
+        if (!interiors && levels.length <= 1 && (outdoors(group) || visible.some(outdoors)) &&
+            (group || !visible.some(p=>p.mapType==='room' && !p.vehicleLine)))
+            return landscape(group,visible,adj);
         const base=Math.ceil((Math.max(...[...floors.values()].map(f=>f.length))-1)/2);
         return floorPlan(visible,adj,byId,base,group,levels,level);
     }
@@ -524,13 +646,24 @@
         }
         return null;
     }
-    function route(a,b) {
+    function route(a,b,crossing=false) {
         if(a.type==='landmark'&&b.type==='landmark'){
             const start=a.shore?.angle, last=b.shore?.angle;
             const angle=(last-start+3*Math.PI)%(2*Math.PI)-Math.PI;
             return Array.from({length:31},(_,i)=>{
                 const t=i/30;
-                if(a.shore && a.shore.n>2 && Math.abs(angle)<=2*Math.PI/a.shore.n+.0001) {
+                if(crossing && a.shore && b.shore) {
+                    // Bow a boat crossing around the central swimming marker.
+                    // Stable endpoint ordering keeps both directions on the same curve.
+                    const [cx,cy]=a.shore.center;
+                    const dx=b.x-a.x,dy=b.y-a.y;
+                    const distance=Math.hypot(dx,dy)||1;
+                    const side=(dx*(a.y-cy)-dy*(a.x-cx))/distance;
+                    const sign=Math.abs(side)<1 ? (a.place.id<b.place.id?1:-1) : -Math.sign(side);
+                    const bow=sign*Math.min(.25*distance,Math.max(80,Math.abs(side)))*Math.sin(Math.PI*t);
+                    return [a.x+t*dx-bow*dy/distance,a.y+t*dy+bow*dx/distance];
+                }
+                if(a.shore && b.shore && a.shore.n>1 && Math.abs(angle)<=2*Math.PI/a.shore.n+.0001) {
                     const [x,y]=a.shore.center;
                     return [x+(x-115)*Math.cos(start+t*angle),y+(y-70)*Math.sin(start+t*angle)];
                 }
@@ -558,6 +691,6 @@
         return {id:person.id, name:person.name, at, to,
             progress:span > 0 && Number.isFinite(start) ? Math.max(0,Math.min(1,(minute-start)/span)) : 0};
     }
-    root.HordeRoomPlan = { roles, symbol, builder, presets, stores, isDistrict, isOutdoor, isRoute, defaultMinutes, blueprint, checkBlueprint, layout, threshold, route, actorMark, floorOf, floorName, padding };
+    root.HordeRoomPlan = { roles, terrainOf, terrainChoices, symbol, builder, presets, stores, isDistrict, isOutdoor, isRoute, defaultMinutes, blueprint, checkBlueprint, layout, threshold, route, actorMark, floorOf, floorName, padding };
     if (typeof module !== 'undefined') module.exports = root.HordeRoomPlan;
 })(globalThis);

@@ -39,7 +39,8 @@ function voice(world, npc) {
 
 function direction(world, session, includePrefs = true) {
     const setting = style(world, includePrefs ? session : null);
-    return [sceneCraft, speechCraft, setting && 'Writing direction only. ' + setting].filter(Boolean).join('\n');
+    const water=session && root.HordeSwimming?.report(world,session);
+    return [sceneCraft, speechCraft, water && 'Confirmed water conditions: '+water+'. Keep the player at the confirmed location. Describe sensations without quoting meters or inventing movement.', setting && 'Writing direction only. ' + setting].filter(Boolean).join('\n');
 }
 
 // In a crowded room the speaker's history is smaller than the DM transcript.

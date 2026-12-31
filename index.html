@@ -13,8 +13,9 @@
     <link rel="stylesheet" href="style.css?v=20261231-guide">
     <link rel="stylesheet" href="virtual_humans/frontend/vh-workspace.css?v=20261009-chat-diagnostics">
 <link rel="stylesheet" href="horde-support.css?v=20261010-pip-rag">
-<link rel="stylesheet" href="ui/studio.css?v=3">
+<link rel="stylesheet" href="ui/studio.css?v=5">
 <link rel="stylesheet" href="assets/worlds/room-map.css">
+<link rel="stylesheet" href="ui/appearance.css">
 </head>
 <body>
 <div id="app">
@@ -59,7 +60,7 @@
         </button>
         <button class="settings-btn" id="customize-modal-btn" style="margin-bottom: 5px;">
             <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 000 20"/><path d="M12 7v5l3 3"/></svg>
-            Customize
+            Appearance
         </button>
         <button class="settings-btn labs-sidebar-btn" id="labs-modal-btn" style="margin-bottom: 5px;" title="Optional private cognition powered by a tiny local model">
             <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 001.7 3h10.6a2 2 0 001.7-3l-5-9V3"/><path d="M7.5 16h9"/></svg>
@@ -473,6 +474,7 @@
                         <button class="tool-btn" id="continue-chat-btn" title="Continue without a new message">Continue</button>
                         <button class="tool-btn" id="reroll-chat-btn" title="Get another version of the last reply">Reroll</button>
                         <button class="tool-btn" id="impersonate-btn" title="Draft a message for me">Write for me</button>
+                        <button class="tool-btn" type="button" id="chat-reader-toggle" aria-controls="chat-reader" aria-pressed="true">Profile</button>
                         <button class="tool-btn" id="open-vector-memory-btn" title="View and manage chat memory">Memory</button>
                         <button class="tool-btn hidden" id="toggle-chat-hud-btn" aria-controls="chat-status-col">Meters</button>
                         <details id="chat-more-tools" class="chat-disclosure">
@@ -507,6 +509,7 @@
                         <div class="context-track-fill" id="context-meter" style="width:0%"></div>
                     </div>
                     
+                    <div id="chat-writing-tools"></div>
                     <div class="chat-routing-bar" id="chat-routing-bar" style="display:none; padding-bottom: 8px; gap: 8px; flex-wrap: wrap;">
                         <!-- Dynamic buttons injected here -->
                     </div>
@@ -537,6 +540,18 @@
                     </div>
                 </div>
             </div>
+            <aside id="chat-reader" aria-label="Current chat" hidden>
+                <p class="reader-kicker" id="reader-kind"></p>
+                <figure><div id="reader-portrait"></div><figcaption></figcaption></figure>
+                <p id="reader-summary" hidden></p>
+                <p class="reader-kicker">This conversation</p>
+                <h3 id="reader-name"></h3>
+                <div id="reader-persona"></div>
+                <section id="reader-pin" hidden><div class="reader-kicker">Pinned memory</div><p></p></section>
+                <button data-reader-tool="open-vector-memory-btn" type="button">Memory <small id="reader-scope"></small></button>
+                <button data-reader-tool="open-in-studio-btn" type="button">Character Studio <span aria-hidden="true">↗</span></button>
+                <button data-reader-tool="toggle-chat-hud-btn" type="button">Meters <span aria-hidden="true">↗</span></button>
+            </aside>
             <aside id="chat-status-col" class="chat-status-col hidden" aria-label="Chat status">
                 <div class="chat-hud-head">
                     <div><span id="chat-hud-controller" class="vh-eyebrow"></span><h3 id="chat-hud-title">Status</h3></div>
@@ -561,11 +576,15 @@
                             <div>
                                 <div class="chat-name" id="world-dm-name">Untitled World</div>
                                 <div id="world-active-name" style="font-size:0.65rem; color:var(--red); font-weight:800; text-transform:uppercase; letter-spacing:1px; margin-bottom:2px;">Living World</div>
-                                <div id="world-model-name" class="chat-model-badge" style="opacity:0.7;">Model: None</div>
+                                <div id="hud-section-clock">
+                                    <button type="button" id="w-hud-adjust-time-btn" aria-haspopup="dialog" title="Adjust clock">
+                                        <span id="world-clock-display"></span><span id="world-time-period"></span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                         <div class="chat-toolbar world-toolbar">
-                            <!-- Row 1: Primary Controls & Context -->
+                            <!-- Timeline selection -->
                             <div class="world-toolbar-row world-toolbar-primary">
                                 <div class="session-selector-wrap">
                                     <select id="world-session-select" aria-label="Active timeline" class="tool-select"></select>
@@ -591,28 +610,27 @@
                                         </div>
                                     </div>
                                 </div>
-                                <div class="toolbar-divider"></div>
-                                
-                                <div id="world-context-meter-wrap" class="world-story-size" title="Approximate total saved story and world text. The next model request uses a selected context window; this is not its token bill or usage.">
-                                    <span>STORY</span>
-                                    <span id="world-context-label">~0 tokens</span>
-                                </div>
-                                
-                                <button class="tool-btn" id="world-studio-btn" title="Open World in Studio">Studio</button>
-                                <button class="tool-btn world-audio-toggle" id="world-audio-toggle" type="button" title="Mute world sounds" aria-label="Mute world sounds" aria-pressed="false">🔊</button>
-                                <button class="tool-btn world-hud-toggle" id="world-hud-toggle" type="button" aria-controls="world-status-panel" aria-expanded="true" title="Show or hide world information">◫ Hide world info</button>
+                                <button class="tool-btn world-hud-toggle" id="world-hud-toggle" type="button" aria-controls="world-status-panel" aria-expanded="true" title="Show or hide world information">Hide info</button>
                                 <button class="tool-btn tool-btn-danger" id="world-exit-btn" title="Exit World">✕ Exit</button>
                             </div>
 
-                            <!-- Row 2: Secondary / Narrative Tools -->
+                            <!-- Navigation and additional commands -->
                             <div class="world-toolbar-row world-toolbar-secondary">
                                 <button class="tool-btn" id="world-roll-btn" title="Roll Dice">Roll</button>
-                                <button class="tool-btn" id="world-continue-btn" title="DM continues without your input">Continue</button>
-                                <button class="tool-btn" id="world-session-zero-btn" title="Open session identity and story preferences">Session Setup</button>
                                 <button class="tool-btn" id="world-map-btn" title="Toggle Map View">Map</button>
-                                <button class="tool-btn" id="world-reroll-btn" title="Reroll last DM response">Reroll</button>
                                 <button class="tool-btn world-more-btn" id="world-more-btn" type="button" aria-expanded="false" aria-controls="world-more-actions">••• More</button>
                                 <div class="world-more-actions" id="world-more-actions">
+                                    <button class="tool-btn" id="world-session-zero-btn" title="Open session identity and story preferences">Session Setup</button>
+                                    <div id="world-model-name" class="chat-model-badge" style="opacity:0.7;">Model: None</div>
+                                    <div id="world-context-meter-wrap" class="world-story-size" title="Approximate total saved story and world text. The next model request uses a selected context window; this is not its token bill or usage.">
+                                        <span>STORY</span>
+                                        <span id="world-context-label">~0 tokens</span>
+                                    </div>
+
+                                    <button class="tool-btn" id="world-studio-btn" title="Open World in Studio">Studio</button>
+                                    <button type="button" class="tool-btn" id="world-appearance-btn">Appearance</button>
+                                    <button type="button" class="tool-btn world-author-action" data-show-world-tab="director">Director · spoilers</button>
+                                    <button type="button" class="tool-btn world-author-action" data-show-world-tab="debug">Debug</button>
                                     <button class="tool-btn" id="world-toggle-headers-btn" title="Toggle Message Metadata">👁️ Metadata</button>
                                     <button class="tool-btn" id="world-presentation-btn" title="Switch between Classic and Cinematic presentation">🎨 View</button>
                                     <button class="tool-btn" id="world-system-btn" title="Inject System Instruction">🖥️ System</button>
@@ -628,7 +646,7 @@
                     <section class="world-mobile-context" aria-label="Current place and exits">
                         <div class="world-mobile-context-heading">
                             <div><span>Current place</span><strong id="world-mobile-loc-name">Unknown Realm</strong></div>
-                            <time id="world-mobile-clock" hidden></time>
+                            <button type="button" id="world-mobile-adjust" aria-haspopup="dialog"><time id="world-mobile-clock" hidden></time></button>
                             <span id="world-mobile-exit-count">Exits</span>
                         </div>
                         <div id="world-mobile-exits-list" class="world-mobile-exits" aria-label="Travel routes"></div>
@@ -653,15 +671,24 @@
                     </div>
                     <div class="input-wrap">
                         <div id="world-brain-review" class="world-room-quick-actions" role="group" aria-label="Review World action" hidden></div>
+                        <button type="button" id="world-pending-roll" class="tool-btn" hidden></button>
+                        <div id="world-environment"><span id="world-sky" hidden></span><span id="world-water-status" role="status" hidden></span></div>
                         <div id="world-ride" role="status" hidden></div>
-                        <div id="world-room-quick-actions" class="world-room-quick-actions"></div>
+                        <div class="world-play-actions">
+                            <div id="world-room-quick-actions" class="world-room-quick-actions"></div>
+                            <div id="world-story-actions" role="group" aria-label="Narration">
+                                <button class="tool-btn" id="world-continue-btn" title="DM continues without your input">Continue</button>
+                                <button class="tool-btn" id="world-reroll-btn" title="Reroll last DM response">Reroll</button>
+                                <button class="tool-btn world-audio-toggle" id="world-audio-toggle" type="button" title="Mute world sounds" aria-label="Mute world sounds" aria-pressed="false">🔊</button>
+                            </div>
+                        </div>
                         <div class="world-action-notice">
                             <p id="world-room-action-feedback" role="status" aria-live="polite"></p>
                             <button type="button" aria-label="Dismiss action result" class="tool-btn" id="world-action-dismiss">✕</button>
                         </div>
                         <div id="world-turn-error" class="world-turn-error hidden" role="alert" aria-live="assertive">
                             <span id="world-turn-error-text"></span>
-                            <button id="world-turn-error-debug" type="button" class="tool-btn" hidden>Versuch · Debug</button>
+                            <button id="world-turn-error-debug" type="button" class="tool-btn" hidden>Turn · Debug</button>
                             <button id="world-turn-error-dismiss" type="button" aria-label="Dismiss World turn error">✕</button>
                         </div>
                         <div class="input-row">
@@ -674,41 +701,45 @@
                 </div>
 
                 <!-- Status & Info Column -->
-                <aside class="world-status-col" id="world-status-panel" data-tab="now" aria-label="World information">
+                <aside class="world-status-col" id="world-status-panel" data-tab="now" aria-label="World information" tabindex="-1">
+                    <div class="world-panel-title"><strong>World info</strong>
+                        <button type="button" class="tool-btn" id="world-panel-close" aria-label="Close world info">Close ×</button>
+                    </div>
                     <nav class="world-status-tabs" aria-label="Explore this world">
                         <button type="button" data-world-status-tab="now" aria-pressed="true">Now</button>
+                        <button type="button" data-world-status-tab="character" aria-pressed="false">Character</button>
+                        <button type="button" data-world-status-tab="inventory" aria-pressed="false">Inventory</button>
                         <button type="button" data-world-status-tab="people" aria-pressed="false">People</button>
-                        <button type="button" data-world-status-tab="threads" aria-pressed="false">Threads</button>
+                        <button type="button" data-world-status-tab="threads" title="Quests, threads, secrets and ledger" aria-pressed="false">Journal</button>
                         <button type="button" data-world-status-tab="history" aria-pressed="false">History</button>
-                        <button type="button" data-world-status-tab="director" aria-pressed="false">Director</button>
-                        <button type="button" data-world-status-tab="debug" aria-pressed="false">Debug</button>
                     </nav>
-                    <!-- Player HUD (Phase 2 RPG Mechanics) -->
-                    <!-- World Time & Atmosphere -->
-                    <section class="world-status-section" id="hud-section-clock" data-world-panel="now" style="margin-top:0;">
-                        <div class="world-card" style="text-align:center; padding:15px; background: linear-gradient(135deg, var(--surface2), var(--bg));">
-                            <div id="world-clock-display" style="font-size:1.6rem; font-family:'Outfit',sans-serif; font-weight:700; color:var(--accent);">8:00 AM</div>
-                            <div id="world-time-period" style="font-size:0.7rem; color:var(--text-3); text-transform:uppercase; letter-spacing:1px; margin-top:4px; margin-bottom:8px;">Daylight</div>
-                            <div id="world-weather-display" style="font-size:0.8rem; color:var(--text-2); margin-bottom:8px; cursor:pointer;" title="Click to change the weather"></div>
-                            <button id="w-hud-adjust-time-btn" class="tool-btn" style="font-size:0.65rem; padding: 4px 8px; border: 1px dashed var(--accent); color:var(--text-1);">Adjust Clock</button>
-                        </div>
-                    </section>
-
+                    <section id="world-panel-alert" class="world-status-section" role="status" hidden></section>
+                    <section class="hs-art" id="world-place-art" aria-hidden="true" data-world-panel="now" hidden></section>
                     <section class="world-status-section" data-world-panel="now">
-                        <h3>Current Location</h3>
+                        <div class="world-location-heading">
+                            <h3>Current location</h3>
+                            <button type="button" id="world-loc-map" class="tool-btn">Map ↗</button>
+                        </div>
                         <div id="world-loc-card" class="world-card">
                             <h4 id="world-loc-name" style="margin-bottom:8px; font-family:'Outfit',sans-serif;">Unknown</h4>
+                            <div id="world-voyage" hidden><span></span><progress max="1" aria-label="Journey progress"></progress></div>
                             <div id="world-loc-address" hidden></div>
                             <p id="world-loc-desc" style="font-size:0.85rem; color:var(--text-2); line-height:1.4;">Waiting to enter...</p>
+                            <button id="world-nearby-map" type="button" aria-label="Open full map" hidden></button>
+                            <button id="world-objective" type="button" data-show-world-tab="threads" hidden></button>
                         </div>
                     </section>
 
-                    <section class="world-status-section" data-world-panel="now">
+                    <div id="world-conditions" data-world-panel="now">
+                        <button id="world-time-details" type="button" aria-haspopup="dialog"></button>
+                        <div id="world-weather-display" role="button" tabindex="0" title="Change weather"></div>
+                    </div>
+                    <section class="world-status-section" data-world-panel="character">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
                             <h3 style="margin:0;">Character</h3>
                             <div style="display:flex; gap:5px;">
-                                <button id="edit-player-stats-btn" class="tool-btn" style="font-size:0.65rem; padding:2px 6px;">Stats</button>
-                                <button id="edit-outfit-btn" class="tool-btn" style="font-size:0.65rem; padding:2px 6px;">Outfit</button>
+                                <button id="edit-player-stats-btn" class="tool-btn" style="font-size:0.65rem; padding:2px 6px;">Edit stats</button>
+                                <button id="edit-outfit-btn" class="tool-btn" style="font-size:0.65rem; padding:2px 6px;">Edit outfit</button>
                             </div>
                         </div>
                         <div id="world-stats-container" style="display:flex; flex-direction:column; gap:8px;">
@@ -720,22 +751,17 @@
                         </div>
                     </section>
 
-                    <section class="world-status-section" id="hud-section-ledger" data-world-panel="threads">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                            <h3 style="margin:0;">World Ledger</h3>
-                            <button id="edit-ledger-btn" class="tool-btn" style="font-size:0.7rem; padding:2px 6px;">Edit</button>
-                        </div>
-                        <div id="world-ledger-card" class="world-card" style="max-height:150px; overflow-y:auto; border-left: 3px solid var(--red);">
-                            <div id="world-ledger-content" style="font-size:0.8rem; color:var(--text-2); line-height:1.5; font-style:italic; white-space: pre-wrap;">No milestones recorded yet.</div>
-                        </div>
-                        <div id="world-ledger-status" style="margin-top:5px; font-size:0.62rem; color:var(--text-3);"></div>
-                    </section>
-
                     <section class="world-status-section" data-world-panel="now">
                         <h3>Exits & Surroundings</h3>
                         <div id="world-exits-list" style="display:flex; flex-direction:column; gap:6px; margin-bottom:12px;"></div>
-                        <div id="world-inventory-list" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;"></div>
+                        <h3>Here with you</h3>
                         <div id="world-present-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+                    </section>
+                    <section class="world-status-section" data-world-panel="inventory">
+                        <h3>Inventory</h3>
+                        <label id="world-item-filter" hidden>Find an item<input type="search" id="world-item-search" class="form-input" autocomplete="off"></label>
+                        <div id="world-inventory-list" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;"></div>
+                        <p id="world-empty-filter" class="form-hint" hidden>No matching items.</p>
                     </section>
                     <section class="world-status-section" id="world-room-objects" data-world-panel="now" hidden>
                         <h3>Room actions</h3>
@@ -774,7 +800,18 @@
                         </div>
                     </section>
 
-                    <section class="world-status-section" id="hud-section-living-world" data-world-panel="now">
+                    <section class="world-status-section" id="hud-section-ledger" data-world-panel="threads">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                            <h3 style="margin:0;">World Ledger</h3>
+                            <button id="edit-ledger-btn" class="tool-btn" style="font-size:0.7rem; padding:2px 6px;">Edit</button>
+                        </div>
+                        <div id="world-ledger-card" class="world-card" style="max-height:150px; overflow-y:auto; border-left: 3px solid var(--red);">
+                            <div id="world-ledger-content" style="font-size:0.8rem; color:var(--text-2); line-height:1.5; font-style:italic; white-space: pre-wrap;">No milestones recorded yet.</div>
+                        </div>
+                        <div id="world-ledger-status" style="margin-top:5px; font-size:0.62rem; color:var(--text-3);"></div>
+                    </section>
+
+                    <section class="world-status-section" id="hud-section-living-world" data-world-panel="threads">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
                             <h3 style="margin:0;">Living World</h3>
                             <span id="living-world-count" class="mini-tag">0</span>
@@ -789,6 +826,10 @@
                         <label class="world-insight-search-label" for="world-people-search">Find a person</label>
                         <input id="world-people-search" class="form-input" type="search" placeholder="Search names" autocomplete="off">
                         <div id="world-people-list" class="world-insight-list"></div>
+                    </section>
+                    <section class="world-status-section" data-world-panel="history" id="world-roll-log" hidden>
+                        <h3>Recent rolls</h3>
+                        <div id="world-roll-results"></div>
                     </section>
                     <section class="world-status-section world-insight-section" data-world-panel="history" aria-label="Story history">
                         <div class="world-insight-heading"><h3>Story history</h3><span id="world-history-count" class="mini-tag">0</span></div>
@@ -843,6 +884,10 @@
                         <h3 class="world-director-subheading">Recent turn receipts</h3>
                         <div id="world-director-receipts" class="world-insight-list"></div>
                     </section>
+                    <div class="world-author-nav" aria-label="Author tools" role="group">
+                        <button type="button" class="tool-btn" data-world-status-tab="director" aria-pressed="false">Director</button>
+                        <button type="button" class="tool-btn" data-world-status-tab="debug" aria-pressed="false">Debug</button>
+                    </div>
                 </aside>
             </div>
         </section>
@@ -851,18 +896,18 @@
         <div id="world-check-modal" class="modal-bg hidden">
             <div class="modal world-check-modal" role="dialog" aria-labelledby="world-check-title">
                 <div class="modal-hd">
-                    <div><span class="vh-eyebrow">AUTHORITATIVE CHECK</span><h2 id="world-check-title">Roll the dice</h2></div>
+                    <div><span class="vh-eyebrow">Dice check</span><h2 id="world-check-title">Roll the dice</h2></div>
                     <button class="tool-btn" id="close-world-check-modal" type="button" aria-label="Close check dialog">✕</button>
                 </div>
                 <div class="modal-body">
                     <div id="world-check-pending-note" class="world-check-pending-note hidden"></div>
                     <div class="world-check-form-grid">
-                        <div class="world-check-label-field"><label class="form-label">What is being attempted?</label><input id="world-check-label" class="form-input" maxlength="120" placeholder="Sneak past the guards"></div>
-                        <div><label class="form-label">Relevant stat</label><select id="world-check-stat" class="form-select"><option value="">No stat</option></select></div>
-                        <div><label class="form-label">Difficulty</label><input id="world-check-difficulty" type="number" class="form-input" min="2" max="30"></div>
-                        <div><label class="form-label">Situation modifier</label><input id="world-check-modifier" type="number" class="form-input" min="-5" max="5" value="0"></div>
+                        <div class="world-check-label-field"><label for="world-check-label" class="form-label">What is being attempted?</label><input id="world-check-label" class="form-input" required maxlength="120" placeholder="Sneak past the guards"></div>
+                        <div><label for="world-check-stat" class="form-label">Relevant stat</label><select id="world-check-stat" class="form-select"><option value="">No stat</option></select></div>
+                        <div><label for="world-check-difficulty" class="form-label">Difficulty</label><input id="world-check-difficulty" type="number" required class="form-input" min="2" max="30"></div>
+                        <div><label for="world-check-modifier" class="form-label">Situation modifier</label><input id="world-check-modifier" type="number" required class="form-input" min="-5" max="5" value="0"></div>
                     </div>
-                    <div id="world-check-preview" class="world-check-preview">Choose the check, then roll. The result becomes canonical before the DM narrates it.</div>
+                    <div id="world-check-preview" class="world-check-preview" aria-live="polite">Choose the check, then roll. The result becomes canonical before the DM narrates it.</div>
                 </div>
                 <div class="modal-ft">
                     <button class="btn btn-ghost" id="cancel-world-check">Cancel</button>
@@ -1500,6 +1545,19 @@
                                 </div>
                             </div>
 
+                            <div class="form-section">
+                                <details><summary>Swimming and water</summary>
+                                    <p class="form-hint">Optional rules for swimming areas. You can always leave for an open landing.</p>
+                                    <div style="display:grid;gap:10px">
+                                        <label><input type="checkbox" data-water-rule="depth"> Deep water costs extra endurance</label>
+                                        <label><input type="checkbox" data-water-rule="tides"> Sea tides and currents change every three hours</label>
+                                        <label><input type="checkbox" data-water-rule="stamina"> Swimming endurance · recover on land</label>
+                                        <label><input type="checkbox" data-water-rule="clothes"> Wet clothes · dry after 30 minutes</label>
+                                        <label><input type="checkbox" data-water-rule="npc"> Allow leisure swims for selected people</label>
+                                    </div>
+                                    <p class="form-hint">In People, enable leisure swimming for an unscheduled NPC who spends time by the water. Enable Living World for autonomous decisions.</p>
+                                </details>
+                            </div>
                             <div class="form-section">
                                 <label class="form-label">Time and calendar</label>
                                 <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:15px; background:var(--surface2); padding:15px; border-radius:8px;">
@@ -3970,16 +4028,32 @@
                 <small id="companion-typing-label">typing…</small>
             </div>
             <div class="companion-composer">
+                <details id="companion-share">
+                    <summary class="companion-icon-btn" aria-label="Gifts, emoji and photos">＋</summary>
+                    <div></div>
+                </details>
                 <button id="cc-gift-open" class="companion-icon-btn" type="button" title="Gifts and simulated cash" aria-label="Gifts and simulated cash">🎁</button>
-                <button id="companion-emoji-btn" class="companion-icon-btn" title="Emoji">＋</button>
+                <button id="companion-emoji-btn" class="companion-icon-btn" title="Emoji" aria-label="Emoji">☺</button>
                 <button id="companion-photo-request-btn" class="companion-icon-btn" title="Send your photo to this virtual human" aria-label="Send your photo to this virtual human">▧</button>
                 <button id="companion-voice-request-btn" class="companion-icon-btn" title="Send a voice note" aria-label="Send a voice note">🎙</button>
-                <textarea id="companion-composer-input" class="companion-composer-input" rows="1" placeholder="Text message..."></textarea>
+                <textarea id="companion-composer-input" class="companion-composer-input" aria-label="Text message" rows="1" placeholder="Text message..."></textarea>
                 <button id="companion-send-btn" class="companion-icon-btn companion-send-btn" type="button" title="Send" aria-label="Send">↑</button>
             </div>
             <input id="companion-player-photo-input" class="hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
             <input id="companion-player-voice-input" class="hidden" type="file" accept="audio/wav,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/webm,audio/flac" capture>
             <div class="companion-emoji-picker hidden" id="companion-emoji-picker"></div>
+            <aside id="vh-contact-sheet" aria-label="Contact details">
+                <div class="reader-kicker">Contact</div>
+                <figure><div id="vh-contact-portrait"></div><figcaption></figcaption></figure>
+                <h3 id="vh-contact-activity"></h3>
+                <button type="button" id="vh-contact-photos" data-contact-tab="gallery" hidden>
+                    <span class="reader-kicker">Recent photos</span>
+                    <span id="vh-contact-thumbs"></span>
+                </button>
+                <button type="button" data-contact-tool="companion-simulation-btn">Shared memories <span aria-hidden="true">↗</span></button>
+                <button type="button" data-contact-tool="vh-chat-activity">Life settings <span aria-hidden="true">↗</span></button>
+                <button type="button" data-contact-tool="companion-call-btn">Voice call <span aria-hidden="true">↗</span></button>
+            </aside>
         </section>
 
         <div id="companion-simulation-overlay" class="modal-bg companion-simulation-overlay hidden">
@@ -4151,7 +4225,7 @@
                 <button class="settings-nav-item" type="button" data-settings-target="images"><span class="settings-nav-icon">▧</span><span><strong>Images</strong><small>MCP and ComfyUI</small></span></button>
                 <button class="settings-nav-item" type="button" data-settings-target="behavior"><span class="settings-nav-icon">✦</span><span><strong>Behavior</strong><small>Immersion and output</small></span></button>
                 <button class="settings-nav-item" type="button" data-settings-target="memory"><span class="settings-nav-icon">◎</span><span><strong>Memory</strong><small>Retrieval and archive</small></span></button>
-                <button class="settings-nav-item" type="button" data-settings-target="appearance"><span class="settings-nav-icon">◐</span><span><strong>Appearance</strong><small>Editor presentation</small></span></button>
+                <button class="settings-nav-item" type="button" data-settings-target="appearance"><span class="settings-nav-icon">◐</span><span><strong>Appearance</strong><small>Theme and reading comfort</small></span></button>
                 <button class="settings-nav-item" type="button" data-settings-target="runtime"><span class="settings-nav-icon">⌘</span><span><strong>Local Runtime</strong><small>Launchers and bridge</small></span></button>
                 <button class="settings-nav-item" type="button" data-settings-target="data"><span class="settings-nav-icon">◇</span><span><strong>Data &amp; Backup</strong><small>Export and reset</small></span></button>
             </aside>
@@ -4562,8 +4636,9 @@
                 </div>
             </section>
 
-            <section class="settings-section" data-settings-section="appearance" data-settings-keywords="appearance edit text window font size color background editor">
-                <div class="settings-section-head"><span class="settings-section-kicker">Reading comfort</span><h3>Editor Appearance</h3><p>Adjust the long-form text editor without changing chat themes.</p></div>
+            <section class="settings-section" data-settings-section="appearance" data-settings-keywords="appearance light dark theme edit text window font size color background editor">
+                <div class="settings-section-head"><span class="settings-section-kicker">Reading comfort</span><h3>Appearance</h3><p>Choose the theme for the whole app. Your long-form editor has its own colours below.</p></div>
+                <div class="settings-card"><button id="settings-theme-btn" type="button" class="btn btn-ghost">Theme and chat text size</button></div>
                 <div class="settings-card">
                 <div class="form-row" style="margin-top:12px;">
                     <div class="form-col">
@@ -4703,14 +4778,27 @@
 <div id="customize-modal-overlay" class="modal-bg hidden">
     <div class="modal modal-xl" style="height: 80vh; max-height: 850px; display:flex; flex-direction:column;">
         <div class="modal-hd">
-            <h2>🎨 Customize Theme</h2>
+            <h2>Appearance</h2>
             <button id="close-customize-btn" class="modal-close" type="button" aria-label="Close customization">✕</button>
         </div>
         <div class="modal-body" style="flex:1; overflow-y:auto; gap:0;">
 
+            <fieldset class="theme-modes">
+                <legend>Colour mode</legend>
+                <label><input type="radio" name="theme-mode" value="system"><span>Follow device</span></label>
+                <label><input type="radio" name="theme-mode" value="light"><span>Light</span></label>
+                <label><input type="radio" name="theme-mode" value="dark"><span>Dark</span></label>
+                <label><input type="radio" name="theme-mode" value="custom"><span>Custom</span></label>
+            </fieldset>
+            <div id="theme-sample"><span>Character chat</span><p>The bell rings twice. <em>Someone is still upstairs.</em></p><p>“Who’s there?”</p></div>
+            <div class="theme-size"><label for="c-font-size">Reading size <small>Chat and Worlds · 10–40 px</small></label>
+                <input type="number" id="c-font-size" class="form-input" value="18" required min="10" max="40" step="1">
+            </div>
+            <p class="form-hint">Preview changes here. Saving a preset keeps your custom colours available.</p>
+            <div id="theme-custom" hidden>
             <!-- Chat Bubble Colors -->
             <div style="margin-bottom:28px;">
-                <h3 style="font-family:'Outfit',sans-serif; font-size:1rem; color:var(--text); margin-bottom:16px; padding-bottom:8px; border-bottom:1px solid var(--border);">💬 Chat Bubbles</h3>
+                <h3 style="font-family:'Outfit',sans-serif; font-size:1rem; color:var(--text); margin-bottom:16px; padding-bottom:8px; border-bottom:1px solid var(--border);">Chat bubbles</h3>
                 <div class="form-row form-row-4" style="gap:16px;">
                     <div>
                         <label class="form-label">User Bubble BG</label>
@@ -4793,10 +4881,6 @@
                         </div>
                     </div>
                     <div>
-                        <label class="form-label">Chat Font Size (px)</label>
-                        <input type="number" id="c-font-size" class="form-input" value="15" min="10" max="40">
-                    </div>
-                    <div>
                         <label class="form-label">Accent / Highlight</label>
                         <div style="display:flex;gap:6px;align-items:center;">
                             <input type="color" id="c-accent" class="color-swatch" value="#E63946">
@@ -4842,12 +4926,13 @@
                 </div>
             </div>
 
-            <div style="display:flex; gap:12px; margin-top:8px;">
-                <button id="reset-customize-btn" class="btn btn-ghost">↩ Reset to Defaults</button>
+            <button id="reset-customize-btn" type="button" class="btn btn-ghost">Reset custom colours</button>
             </div>
+            <p id="theme-error" role="alert" hidden></p>
         </div>
         <div class="modal-ft">
-            <button id="save-customize-btn" class="btn btn-primary btn-full">Save Theme</button>
+            <button type="button" id="cancel-customize-btn" class="btn btn-ghost">Cancel</button>
+            <button type="button" id="save-customize-btn" class="btn btn-primary">Save appearance</button>
         </div>
     </div>
 </div>
@@ -5617,10 +5702,11 @@
 
             <section class="labs-section">
                 <div class="labs-section-title"><div><h3>1. Connect a tiny brain</h3><p>Runs only against this device. Your main text, image and voice providers remain separate.</p></div><span id="labs-tier-badge" class="labs-tier-badge">No model</span></div>
+                <button type="button" class="tool-btn" id="tb3-recommended">Set up TinyBrain 3 for Worlds</button> <small>Switches the local runtime to Assist when you save.</small>
                 <div class="labs-runtime-grid">
-                    <label class="labs-runtime-card"><input type="radio" name="labs-runtime" value="tinybrain3"><strong>TinyBrain 3 · Preview</strong><span>Local action interpreter for Worlds. Optional background tests across Studio.</span></label>
-                    <label class="labs-runtime-card selected"><input type="radio" name="labs-runtime" value="connected" checked><strong>Connected local server</strong><span>Ollama, LM Studio, llama.cpp, KoboldCpp or OpenAI-compatible localhost.</span></label>
-                    <label class="labs-runtime-card labs-runtime-recommended"><input type="radio" name="labs-runtime" value="needle"><strong>TinyBrain 2 · Needle <em>Recommended</em></strong><span>45M structured router. Grammar-safe tool calls, confidence gating and about a 14 MB model download.</span></label>
+                    <label class="labs-runtime-card labs-runtime-recommended"><input type="radio" name="labs-runtime" value="tinybrain3" checked><strong>TinyBrain 3 <em>Recommended for Worlds</em></strong><span>Local action interpreter for Worlds. Optional background tests across Studio.</span></label>
+                    <label class="labs-runtime-card"><input type="radio" name="labs-runtime" value="connected"><strong>Connected local server</strong><span>Ollama, LM Studio, llama.cpp, KoboldCpp or OpenAI-compatible localhost.</span></label>
+                    <label class="labs-runtime-card"><input type="radio" name="labs-runtime" value="needle"><strong>TinyBrain 2 · Needle</strong><span>45M structured router. Grammar-safe tool calls, confidence gating and about a 14 MB model download.</span></label>
                     <label class="labs-runtime-card"><input type="radio" name="labs-runtime" value="embedded"><strong>TinyBrain 1 · Legacy</strong><span>SmolLM2 free-form compatibility runtime. Larger download and less reliable structured output.</span></label>
                 </div>
                 <div id="labs-tb3" class="labs-embedded-setup hidden">
@@ -5634,7 +5720,7 @@
                         <select class="form-select" id="tb3-policy">
                             <option value="shadow">Observe only</option>
                             <option value="review">Review each suggestion</option>
-                            <option value="assist">Assist with clear actions</option>
+                            <option value="assist" selected>Assist with clear actions</option>
                         </select>
                     </label>
                     <p class="form-hint" id="tb3-explain"></p>
@@ -5745,7 +5831,7 @@
     <script src="virtual_humans/frontend/kokoro-voice-designer.js?v=20261231-vh-layout"></script>
     <script src="virtual_humans/frontend/kokoro-world-bridge.js?v=20261017-54voices"></script>
     <script src="virtual_humans/frontend/ming-world-bridge.js?v=20261029"></script>
-    <script src="ui/studio.js?v=3"></script>
+    <script src="ui/studio.js?v=4"></script>
     <script src="virtual_humans/frontend/human-guide.js?v=1"></script>
     <script src="virtual_humans/frontend/vh-workspace.js?v=20261231-guide"></script>
     <script src="virtual_humans/frontend/vh-assistant-ui.js?v=20260925-v182"></script>
@@ -5789,6 +5875,8 @@
     <script src="worlds/bundled/aldenmere.js"></script>
     <script src="worlds/bundled/cedar-station.js"></script>
     <script src="worlds/bundled/linnet-reach.js"></script>
+    <script src="worlds/bundled/heron-lake.js"></script>
+    <script src="worlds/bundled/stillwater.js"></script>
     <script src="assets/worlds/bundled-content.js"></script>
     <script src="worlds/app/editor/world-guide.js?v=1"></script>
     <script src="worlds/app/editor/controller.js?v=20261231-guide"></script>
@@ -5823,9 +5911,10 @@
     <script src="ui/context-controls.js"></script>
     <script src="ui/notifications.js"></script>
     <script src="ui/dialogs.js"></script>
-    <script src="ui/theme.js"></script>
+    <script src="ui/theme.js?v=2"></script>
     <script src="ui/accessibility.js?v=20261231-guide"></script>
     <script src="worlds/transport.js"></script>
+    <script src="worlds/swimming.js"></script>
     <script src="worlds/app/travel.js"></script>
     <script src="worlds/app/weather.js"></script>
     <script src="worlds/app/economy.js"></script>
@@ -5842,7 +5931,7 @@
     <script src="worlds/app/turn/perception-adapter.js"></script>
     <script src="worlds/app/play-ui.js"></script>
     <script src="worlds/action-binding.js?v=world-play-3"></script>
-    <script src="worlds/app/scene-controls.js?v=world-play-3"></script>
+    <script src="worlds/app/scene-controls.js?v=world-play-4"></script>
     <script src="worlds/app/director-ui.js"></script>
     <script src="worlds/app/session-controller.js"></script>
     <script src="worlds/app/rules/check-ui.js"></script>

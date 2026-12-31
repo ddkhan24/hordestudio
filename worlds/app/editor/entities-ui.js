@@ -61,6 +61,9 @@ function renderResidentEditor(world, entity, inspector) {
         parent.append(node);
         return control;
     };
+    const swimmer = label(section, 'Swims for leisure when free at a swimming spot', 'input', 'checkbox');
+    swimmer.checked=entity.swimsForLeisure===true;
+    swimmer.onchange=()=>{entity.swimsForLeisure=swimmer.checked;};
     const toggle = label(section, 'Independent routines', 'input', 'checkbox');
     toggle.checked = enabled;
     toggle.onchange = () => {

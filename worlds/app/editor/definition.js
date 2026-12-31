@@ -459,40 +459,57 @@ function validateWorldPathways(world) {
     const warnings = [];
     if (!world.locations || world.locations.length === 0) return warnings;
 
-    const locMap = {};
-    world.locations.forEach(l => {
-        if (l.name) locMap[l.name.toLowerCase()] = l;
-        if (l.id) locMap[l.id.toLowerCase()] = l;
-    });
-
-    world.locations.forEach(l => {
-        const exits = l.exits || [];
-        exits.forEach(exitStr => {
-            const text = typeof exitStr === 'string' ? exitStr : (exitStr.text || "");
-            const target = (0, ports.getExitTargetName)(exitStr);
-            if (!target) return;
-            const dest = locMap[target.toLowerCase()];
-            
-            if (!dest) {
-                warnings.push(`Location "${l.name || 'Unnamed'}" exits to non-existent "${text}"`);
-            } else {
-                const destExits = dest.exits || [];
-                const hasWayBack = destExits.some(de => {
-                    const deTarget = (0, ports.getExitTargetName)(de);
-                    if (!deTarget) return false;
-                    const sourceName = (l.name || "").toLowerCase();
-                    const sourceId = (l.id || "").toLowerCase();
-                    return (sourceName && deTarget.toLowerCase() === sourceName) || 
-                           (sourceId && deTarget.toLowerCase() === sourceId);
-                });
-                
-                if (!hasWayBack) {
-                    warnings.push(`Uni-directional path: "${l.name || 'Unnamed'}" exits to "${dest.name || 'Unnamed'}", but "${dest.name || 'Unnamed'}" has no way back.`);
-                }
+    const key = value => String(value || '').trim().toLowerCase();
+    const refs = new Map();
+    const edges = new Map();
+    for (const place of world.locations) {
+        for (const ref of [key(place.name), key(place.id)].filter(Boolean)) {
+            if (refs.has(ref) && refs.get(ref) !== place) warnings.push('Ambiguous place reference “' + ref + '”. Use unique names and IDs.');
+            else refs.set(ref, place);
+        }
+        edges.set(place, new Set());
+    }
+    const missing = world.locations.filter(place => !String(place.description || '').trim());
+    if (missing.length) warnings.push('Add room descriptions (' + missing.length + ') — ' + missing.slice(0,6).map(p=>p.name).join(', '));
+    const pairs = [];
+    for (const place of world.locations) {
+        const parent = refs.get(key(place.parentLocationId));
+        if (place.parentLocationId && !parent) warnings.push(place.name + ' has a missing parent location.');
+        const chain = new Set([place]);
+        for (let node = parent; node; node = refs.get(key(node.parentLocationId))) {
+            if (chain.has(node)) {
+                warnings.push('Circular location hierarchy at ' + place.name);
+                break;
             }
-        });
-    });
-
+            chain.add(node);
+        }
+        for (const exit of place.exits || []) {
+            const target = ports.getExitTargetName(exit);
+            const dest = refs.get(key(target));
+            if (!dest) warnings.push(place.name + ' has an unresolved exit to ' + (target || 'an unnamed place') + '.');
+            else {
+                edges.get(place).add(dest);
+                if (!exit?.isOneWay) pairs.push([place,dest]);
+            }
+        }
+    }
+    for (const [source,dest] of pairs) {
+        if (!edges.get(dest).has(source)) warnings.push(source.name + ' → ' + dest.name + ' has no direct return. Add an exit or mark it one-way.');
+    }
+    const start = world.startLocationId ? refs.get(key(world.startLocationId)) : world.locations[0];
+    if (!start) warnings.push('Choose a valid starting location.');
+    else {
+        const seen = new Set([start]);
+        for (const node of seen) for (const target of edges.get(node)) seen.add(target);
+        const isolated = world.locations.filter(p=>!seen.has(p));
+        if (isolated.length) warnings.push('No explicit route from ' + start.name + ' (' + isolated.length + ') — ' + isolated.slice(0,8).map(p=>p.name).join(', '));
+    }
+    for (const npc of world.entities || []) {
+        if (npc.type !== 'npc') continue;
+        for (const stop of [npc.startLocation, ...(Array.isArray(npc.schedule) ? npc.schedule.map(b=>b?.locationId || b?.location) : [])]) {
+            if (stop && !refs.has(key(stop))) warnings.push(npc.name + ' has an unknown stop — ' + stop);
+        }
+    }
     return warnings;
 }
 
@@ -501,7 +518,13 @@ function validateWorldData(value, label = 'World', { clone = true } = {}) {
     globalThis.HordeWorldLore?.validateShape(value);
     if (value.actionRules !== undefined) {
         ports.requirePlainObject(value.actionRules, `${label} action rules`);
-        const { unified, minutes, minutePlans } = value.actionRules;
+        const { unified, minutes, minutePlans, water } = value.actionRules;
+        if (water !== undefined) {
+            ports.requirePlainObject(water, label + ' swimming rules');
+            for (const name of ['depth','tides','stamina','clothes','npc'])
+                if (water[name] !== undefined && typeof water[name] !== 'boolean')
+                    throw new Error(label + ' swimming rule ' + name + ' must be true or false');
+        }
         if (minutePlans !== undefined && typeof minutePlans !== 'boolean')
             throw new Error(`${label} minute plan resolution must be true or false`);
         if (unified !== undefined && typeof unified !== 'boolean')
@@ -522,11 +545,11 @@ function validateWorldData(value, label = 'World', { clone = true } = {}) {
         (0, ports.requirePlainObject)(loc, `${label} location ${index + 1}`);
         (0, ports.requireString)(loc.name, `${label} location ${index + 1} name`, { max: 300 });
         (0, ports.requireSafeId)(loc.id, `${label} location ${index + 1} id`, { optional: true });
-        ['description', 'region', 'mapType', 'parentLocationId', 'mapFloor'].forEach(key =>
+        ['description', 'region', 'mapType', 'parentLocationId', 'mapFloor', 'mapWater'].forEach(key =>
             (0, ports.requireString)(loc[key], `${label} location ${index + 1} ${key}`, { optional: true }));
         if (loc.visuals !== undefined) {
             (0, ports.requirePlainObject)(loc.visuals, `${label} location ${index + 1} visuals`);
-            ['backgroundAssetId', 'backgroundPosition'].forEach(key =>
+            ['backgroundAssetId', 'backgroundPosition', 'illustration', 'terrain'].forEach(key =>
                 (0, ports.requireString)(loc.visuals[key], `${label} location ${index + 1} visuals ${key}`, { optional: true, max: 200 }));
         }
         (0, ports.requireArray)(loc.exits, `${label} location ${index + 1} exits`, { optional: true, max: 500 });

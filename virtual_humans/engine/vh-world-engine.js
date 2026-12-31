@@ -300,16 +300,29 @@ function advance(c,now,localAt,baselineAt){const r=ensure(c),p=c.lifeProfile.wor
      else{
       const routes=(c.lifeProfile.travelLegs||[]).filter(l=>l.from===r.placeId&&l.to===target.block.placeId&&allowedMode(p.transport,l.mode)&&(!globalThis.VH2Travel||globalThis.VH2Travel.availableVehicle(c,l))&&Number(l.cost||0)<=r.balance).sort((a,b)=>routeScore(c,a)-routeScore(c,b));
       const leg=routes[0];const current=targets.some(t=>t.block.placeId===r.placeId&&at>=t.start&&at<t.end);
+      // A fixed shift can require a transfer. Use the same real legs and custody checks as planned trips.
+      const transfer=!leg&&target.block.flexibility==='fixed'&&globalThis.VH2Travel&&!VH2Travel.active(c)
+       ? VH2Travel.itinerary(c,[{placeId:target.block.placeId}],at)?.[0] : null;
       const attentionBusy=(c.lifeRuntime.activities?.conversationUntil||0)>at;
       const missingSupply=Object.entries(target.block.departureCosts||{}).find(([key,n])=>(c.lifeRuntime.activities?.resources?.[key]||0)<n);
       const cannotDepart=attentionBusy||!!missingSupply||physicalBaseline.availability==='asleep'||physicalBaseline.availability==='private';
+      if(transfer?.length&&!current&&!cannotDepart&&transfer.reduce((time,l)=>l.scheduledArrival??time+l.minutes*minute,at)>=target.start){
+       const trips=VH2Travel.ensure(c),id='shift:'+target.id;
+       if(c.lifeProfile.places.find(i=>i.id===r.placeId)?.kind==='home')chooseOutfit(c,at,target.block);
+       trips.trips=trips.trips.slice(-49);
+       trips.trips.push({id,label:'Journey to '+(c.lifeProfile.places.find(place=>place.id===target.block.placeId)?.label||target.block.placeId),origin:'schedule',stops:[{placeId:target.block.placeId,stayMinutes:0}],startsAt:at,status:'planned',legSequence:0,stopIndex:0,legs:[],createdAt:at});
+       trips.activeId=id;
+       VH2Travel.tick(c,at,physicalBaseline,localAt);
+       for(const [key,n] of Object.entries(target.block.departureCosts||{}))c.lifeRuntime.activities.resources[key]-=n;
+       r.targets.push(target.id);
+      }
       if(leg&&at>=target.start-leg.minutes*minute&&!current&&cannotDepart)event(r,'departure-wait:'+target.id,'departure_wait',`Departure for ${target.block.activity} is delayed by ${attentionBusy?'the current conversation':missingSupply?'missing required supplies':'the current activity'}.`,at,{targetId:target.id,targetEnd:target.end,placeId:target.block.placeId,label:target.block.activity});
       if(leg&&at>=target.start-leg.minutes*minute&&!current&&!cannotDepart){const delay=roll(c.id+'|delay|'+target.id)<p.transport.delayChance?Math.ceil(roll(c.id+'|delay-length|'+target.id)*p.transport.maxDelay):0;
        for(const [key,n] of Object.entries(target.block.departureCosts||{}))c.lifeRuntime.activities.resources[key]-=n;
        if(c.lifeProfile.places.find(i=>i.id===r.placeId)?.kind==='home')chooseOutfit(c,at,{activity:target.block.activity,outfitContext:target.block.outfitContext});
        const to=c.lifeProfile.places.find(i=>i.id===leg.to);r.journey={id:target.id,from:r.placeId,to:leg.to,toLabel:to?.label||leg.to,mode:leg.mode,routeSource:leg.source,departedAt:at,arrivesAt:at+(leg.minutes+delay)*minute,targetStart:target.start,targetEnd:target.end,cost:Number(leg.cost||0)};
        r.balance-=r.journey.cost;r.targets.push(target.id);event(r,'departure:'+target.id,'travel',`Left for ${r.journey.toLabel} by ${leg.mode.toLowerCase()}${delay?`; departure delay ${delay} minutes`:''}.`,at,{cost:r.journey.cost});}
-      else if(!leg&&at>=target.start){r.targets.push(target.id);effects.stress+=3;event(r,'unreachable:'+target.id,'missed',`Could not reach ${target.block.activity}: no affordable available route from the current place.`,at);recover(c,target.id,target.block.activity,target.block.placeId,at);}
+      else if(!leg&&!transfer?.length&&at>=target.start){r.targets.push(target.id);effects.stress+=3;event(r,'unreachable:'+target.id,'missed',`Could not reach ${target.block.activity}: no affordable available route from the current place.`,at);recover(c,target.id,target.block.activity,target.block.placeId,at);}
      }
     }
    }

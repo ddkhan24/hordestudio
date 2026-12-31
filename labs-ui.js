@@ -193,7 +193,7 @@
         const enabled = config.enabled;
         if (config.runtime === 'tinybrain3') {
             byId('labs-status-dot').className = 'labs-status-dot' + (enabled ? ' ready' : '');
-            byId('labs-status-label').textContent = enabled ? 'TinyBrain 3 · Preview' : 'Local cognition is off';
+            byId('labs-status-label').textContent = enabled ? 'TinyBrain 3 · ' + ({assist:'Assist',review:'Review',shadow:'Observe'})[config.tinyBrain3.policy] : 'Local cognition is off';
             byId('labs-status-copy').textContent = 'The World engine checks each proposed action before saving changes.';
             byId('labs-tier-badge').textContent = 'Bundled';
             byId('labs-sidebar-state').textContent = enabled ? 'On' : 'Off';
@@ -778,7 +778,13 @@
         fillForm(savedConfig);
         initializeGuide();
         byId('tb3-clear').onclick = () => window.HordeTinyBrain3.clear();
-        byId('tb3-policy').onchange = renderBrain;
+        byId('tb3-recommended').onclick = () => {
+            const current = configFromForm();
+            fillForm({ ...current, enabled:true, runtime:'tinybrain3',
+                tinyBrain3:{ ...current.tinyBrain3, world:true, policy:'assist' } });
+            byId('tb3-policy').focus();
+        };
+        byId('tb3-policy').onchange = () => renderStatus(configFromForm());
         let brainGeneration = window.HordeTinyBrain3.snapshot().generation;
         window.addEventListener('tinybrain-status', () => {
             renderBrain();

@@ -474,9 +474,10 @@ async function executeWorldTurn(commandOrReroll = null) {
                     : entity.locationId || entity.location || entity.startLocation) === current.id;
         })
             .map(entity => ({ id: entity.id, name: entity.name || entity.id }));
+        const visibleCast = new Map(globalThis.HordeWorldPlayerView.scene(view,canonicalSess).people.map(p=>[p.id,p.name]));
         const people = (0, __hordeExtractPorts_____.sessionNpcs)(view, canonicalSess).filter(npc =>
-            canonicalSess.entityStates?.[npc.id]?.location === current.id)
-            .map(npc => ({ id: npc.id, name: npc.name, visibleLabel: npc.playerLabel || undefined }));
+            visibleCast.has(npc.id))
+            .map(npc => ({ id: npc.id, name: npc.name, visibleLabel: visibleCast.get(npc.id) }));
         const lastAttributions = (canonicalSess.worldTurnReceipts || []).at(-1)
             ?.receipt?.speech_attributions || [];
         const lastPlayerSpeech = lastAttributions.filter(item => item.speaker === 'player').at(-1);

@@ -115,9 +115,15 @@ function repairLoadedState() {
 
     const loadedTheme = isPlainObject((0, __hordeExtractPorts_________.state).theme) ? (0, __hordeExtractPorts_________.state).theme : {};
     (0, __hordeExtractPorts_________.state).theme = Object.fromEntries(Object.entries((0, __hordeExtractPorts_________.THEME_DEFAULTS)).map(([key, fallback]) => {
-        if (key === 'chatFontSize') return [key, Math.max(10, Math.min(32, Number(loadedTheme[key]) || fallback))];
+        if (key === 'chatFontSize') return [key, Math.max(10, Math.min(40, Number(loadedTheme[key]) || fallback))];
         return [key, /^#[0-9A-Fa-f]{6}$/.test(loadedTheme[key] || '') ? loadedTheme[key] : fallback];
     }));
+    // Older saves store only a flat colour palette. Preserve it when customised.
+    const palette = __hordeExtractPorts_________.state.theme;
+    const custom = Object.keys(palette).some(key => key !== 'chatFontSize'
+        && palette[key].toLowerCase() !== __hordeExtractPorts_________.THEME_DEFAULTS[key].toLowerCase());
+    palette.mode = ['system', 'light', 'dark', 'custom'].includes(loadedTheme.mode)
+        ? loadedTheme.mode : custom ? 'custom' : 'dark';
     (0, __hordeExtractPorts_________.state).chats = isPlainObject((0, __hordeExtractPorts_________.state).chats) ? (0, __hordeExtractPorts_________.state).chats : {};
     (0, __hordeExtractPorts_________.state).chatContinuities = isPlainObject((0, __hordeExtractPorts_________.state).chatContinuities) ? (0, __hordeExtractPorts_________.state).chatContinuities : {};
     (0, __hordeExtractPorts_________.state).activeSessionId = isPlainObject((0, __hordeExtractPorts_________.state).activeSessionId) ? (0, __hordeExtractPorts_________.state).activeSessionId : {};

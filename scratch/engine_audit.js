@@ -129,7 +129,9 @@ test('living world bootstraps visible local state and reports schedules and agen
     assert(normalizeSource.includes('npc.goal || npc.agenda'));
     assert(renderSource.includes('character routine'));
     assert(renderSource.includes('autonomous agenda'));
-    assert(renderSource.includes('visibleCards.length'));
+    assert(renderSource.includes('livingCount.textContent = cards.length'));
+    assert(renderSource.includes('cards.forEach('));
+    assert(!renderSource.includes('cards.slice(0, 10)'), 'The journal must keep every displayed development reachable.');
     assert(scheduleSource.includes('activeSchedules'));
     assert(scheduleSource.includes('return { moves: moveCount, active: activeCount }'));
     assert(entityEditorSource.includes('Starting Living World Agenda'));

@@ -4,6 +4,7 @@
 
 ## Conversation tools and timelines
 
+The conversation view shows the active session and whether it shares memory with another session. Check **This session** or the number of linked sessions before pinning a memory. The reader can show a pinned entry for the current character and persona. Changing sessions switches that entry too.
 
 Send a message with a clear action or question. Use Continue when you want the character to advance without a new player utterance. Reroll requests another answer and can incur another provider request. Inspect the conversation after a reroll so the story follows the version you intended.
 Use the available message actions to edit or manage individual messages. Editing visible prose is not the same as correcting every memory or game-state value; inspect those separately if continuity has already changed.

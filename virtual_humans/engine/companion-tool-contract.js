@@ -267,7 +267,9 @@ function companionProviderOutputBudget(companion) {
         ? (0, __hordeExtractPorts_______.companionTextModelCatalog).find(item => item.id === effectiveModel)
         : null;
     const physicalLimit = Math.max(256, Number(catalogModel?.maxOutput) || 32768);
-    return Math.min(physicalLimit, visible + reserve);
+    // Reasoning models may spend the entire short-turn budget on internal reasoning.
+    const overhead = ['aion-labs/aion-2.0', 'deepseek/deepseek-v4-flash'].includes(effectiveModel.split(':')[0]) ? Math.max(reserve, 2400) : reserve;
+    return Math.min(physicalLimit, visible + overhead);
 }
 
 function companionRequestTimeoutMs(companion, repair = false) {

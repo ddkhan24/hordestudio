@@ -23,3 +23,26 @@ console.log('PASS: travel to food, pay once, eat after arrival, remain at destin
 
 const free=fixture('free');free.humanDynamics.hunger=20;free.humanDynamics.socialNeed=85;free.vh2Geography.places.home.capabilities=['rest','exercise'];free.lifeProfile.socialCircle=[{id:'friend',name:'Sam',contactWindows:[{days:[1],startMinute:0,endMinute:1440}]}];geo.propose(free,now,()=>({weekday:1,hour:10,minute:0}));for(const word of ['Work out','personal interest','quiet break'])assert.ok(free.lifeRuntime.activities.goals.some(g=>g.label.includes(word)),word);assert.ok(!free.lifeRuntime.activities.goals.some(g=>g.id.startsWith('geo:call:')),'calls must reserve real participants through the canonical plan store');
 console.log('PASS: free time offers place-bound exercise, interests and deliberate rest; calls require canonical shared plans.');
+
+// A fixed obligation two walks away must survive a transfer and a serialized reload.
+{
+ const shift=fixture('shift');
+ const start=new Date(now),minute=start.getUTCHours()*60+start.getUTCMinutes();
+ const block={id:'work',activity:'Staff the desk',days:[start.getUTCDay()],startMinute:minute+15,endMinute:minute+65,placeId:'desk',availability:'busy',flexibility:'hard'};
+ shift.lifeProfile.places.push({id:'desk',kind:'work',label:'Front desk'});
+ shift.lifeProfile.travelLegs.push({from:'cafe',to:'desk',mode:'WALK',minutes:5,cost:0});
+ shift.lifeProfile.weeklySchedule=kernel.run({normalizeLife:{...shift.lifeProfile,weeklySchedule:[block]},now}).lifeProfile.weeklySchedule;
+ assert.equal(shift.lifeProfile.weeklySchedule[0].flexibility,'fixed');
+ shift.lifeProfile.world.transport.delayChance=0;
+ shift.humanDynamics.hunger=5;
+ shift.vh2Geography.places.desk={capabilities:['work']};
+ shift.vh2Geography.knownPlaceIds.push('desk');
+ let saved=kernel.run({companion:shift,now:now+8*60000}).companion;
+ assert.equal(saved.lifeRuntime.world.journey?.to,'cafe');
+ saved=kernel.run({companion:JSON.parse(JSON.stringify(saved)),now:now+20*60000}).companion;
+ assert.equal(saved.lifeRuntime.world.placeId,'desk');
+ const history=saved.vh2Travel.events.map(e=>e.summary).join(' ');
+ assert.ok(history.includes('Completed Journey to Front desk.'));
+ assert.ok(!history.includes('Completed Staff the desk')&&!history.includes('staying for 0 minutes'));
+ assert.equal(saved.lifeRuntime.world.targets.filter(id=>id.endsWith(':work')).length,1);
+}

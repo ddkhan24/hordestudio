@@ -100,7 +100,8 @@ server.serve_forever()
         await go('Landing', 'cs_landing');
         await act('Lock', 'You lock door to Studio.');
         await page.locator('#world-room-quick-actions').getByRole('button', { name: 'Wait 5 min' }).click();
-        await page.getByRole('status').filter({ hasText: 'You wait 5 minutes.' }).waitFor();
+        await page.locator('#world-messages-container .world-room-result').last().filter({ hasText: 'You wait 5 minutes.' }).waitFor();
+        assert(!await page.locator('.world-action-notice').isVisible());
         const snapshot = await page.evaluate(() => {
             const session = getCurrentWorldSession(), world = state.worlds.find(entry => entry.id === 'cedar_station');
             return { npc: session.entityStates.cs_samira, clock: getWorldTimeData(world, session), config: world.hudConfig,
@@ -183,6 +184,7 @@ server.serve_forever()
             state.apiKey = 'isolated-fixture';
             state.worlds.find(w => w.id === 'cedar_station').model = 'mock-model';
         });
+        await page.locator('#world-more-btn').click();
         await page.locator('#world-session-zero-btn').click();
         await page.locator('#sz-narrate-actions').check();
         await page.locator('#sz-begin-btn').click();

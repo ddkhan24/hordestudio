@@ -443,6 +443,7 @@ let getHordeWorldCheckUiInstanceCache;
 
 function getHordeWorldCheckUiInstance() {
     if (!getHordeWorldCheckUiInstanceCache) getHordeWorldCheckUiInstanceCache = HordeWorldCheckUi.create({
+        get worldPlayReadProjection() { return worldPlayReadProjection; },
         get worldCheckBonuses() { return worldCheckBonuses; },
         get addWorldMessage() { return addWorldMessage; },
         get attemptWorldStateMutation() { return attemptWorldStateMutation; },

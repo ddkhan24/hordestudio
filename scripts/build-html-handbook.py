@@ -73,7 +73,7 @@ def play_topic(topic_id, title, terms, body, shot=None, example=None):
 topics['labs-and-tinybrain-local-cognition']['body']=world_section('17-settings.md','## Labs and TinyBrain local cognition','## Pip, customization')
 pages[where:where]=[
     play_topic('room-builder','Build a place',
-        ['Room builder','House','Spaceship','Floor','Stairs','Village','Commercial district','Vendors','Forest','Trail','Rural school','Summer camp','Cave'],
+        ['Room builder','House','Spaceship','Floor','Stairs','Village','Commercial district','Vendors','Forest','Trail','Rural school','Summer camp','Cave','Map terrain','Illustrations','Pool','Lake','Sea','Swimming area'],
         world_section('07-world-editor.md','## Build a place','## Locations, regions and connected exits')),
     play_topic('vehicle-travel','Ride a vehicle',
         ['Vehicles','Bus','Taxi','Drive','Car','Train','Boat','Ferry','Stay aboard','Get out','Fares','Travel','Passengers','Shop'],
@@ -82,7 +82,7 @@ pages[where:where]=[
         ['TinyBrain 3','Wear','Remove','Review','Assist','Player actions','World movement','Outfit','Local interpreter','Compound actions','Ambiguous movement','Linked steps','Automatic actions','Rollback'],
         world_section('tinybrain-3.md','# TinyBrain 3 and World actions')),
     play_topic('cedar-station-room-actions','Cedar Station and room actions',
-        ['Cedar Station','Room actions','Studio Key','Blue Mug','Look around','Wait','Resolve exact commands locally','Playtest draft'],
+        ['Cedar Station','Room actions','Studio Key','Blue Mug','Look around','Wait','Swim here','Swimming','Get out','Swimming beach','Resolve exact commands locally','Playtest draft'],
         world_section(gameplay,'## Take a turn','| Moving through the Lobby'),
         'world-cedar-mobile',
         'go to Lobby\nopen Cabinet\ntake Studio Key\ntake Blue Mug\nput Blue Mug on Worktable\nwalk up the stairs\nlock the door'),

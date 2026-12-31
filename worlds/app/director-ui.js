@@ -15,12 +15,13 @@ function resetWorldInsightFilters() {
 }
 
 function setWorldStatusTab(tab) {
-    if (!['now', 'people', 'threads', 'history', 'director', 'debug'].includes(tab)) return;
+    if (!['now', 'character', 'inventory', 'people', 'threads', 'history', 'director', 'debug'].includes(tab)) return;
     if (['people', 'history', 'director', 'debug'].includes(tab)
         && document.getElementById('world-play-view')?.classList.contains('multiplayer-guest-view')) return;
-    __hordeExtractPorts_.worldStatusTab = tab;
     const sidebar = document.querySelector('#world-play-view .world-status-col');
     if (!sidebar) return;
+    if (sidebar.querySelector('[data-world-status-tab="' + tab + '"]')?.hidden) tab = 'now';
+    __hordeExtractPorts_.worldStatusTab = tab;
     sidebar.dataset.tab = tab;
     sidebar.querySelectorAll('[data-world-status-tab]').forEach(button => {
         button.setAttribute('aria-pressed', String(button.dataset.worldStatusTab === tab));
@@ -59,6 +60,7 @@ function jumpToWorldMessage(messageId) {
         target = [...(container?.children || [])].find(node => node.dataset.worldMessageId === String(messageId));
     }
     if (!target) return false;
+    if (window.matchMedia('(max-width: 900px)').matches) document.getElementById('world-panel-close')?.click();
     const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top;
     container.scrollTop += top - 24;
     target.classList.add('world-message-highlight');

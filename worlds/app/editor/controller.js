@@ -751,6 +751,9 @@ function openWorldStudio(worldId = null) {
         || (ports.WORLD_WEEKDAYS.includes(w.hudConfig.startWeekday) ? w.hudConfig.startWeekday : 'Monday');
     document.getElementById('w-hud-show-days').checked = w.hudConfig.showDays || false;
     document.getElementById('w-hud-enable-schedules').checked = !!w.hudConfig.enableSchedules;
+    document.querySelectorAll('[data-water-rule]').forEach(input=>{
+        input.checked=w.actionRules?.water?.[input.dataset.waterRule]===true;
+    });
     document.getElementById('w-direct-actions').checked = w.actionRules?.unified === true;
     document.getElementById('w-action-minutes').value = w.actionRules?.minutes ?? 1;
     const awayTime = document.getElementById('w-time-advances-away');
@@ -853,6 +856,11 @@ async function saveWorld({ playtest = false } = {}) {
     globalThis.HordeBackgroundSim?.normalizeSettings(w);
     w.settings ||= {};
     w.settings.timeAdvancesWhenAway = document.getElementById('w-time-advances-away')?.checked === true;
+    const water = [...document.querySelectorAll('[data-water-rule]')];
+    if (water.length && (water.some(input=>input.checked) || w.actionRules?.water)) {
+        w.actionRules ||= {};
+        w.actionRules.water = Object.fromEntries(water.map(input=>[input.dataset.waterRule,input.checked]));
+    }
     const direct = document.getElementById('w-direct-actions');
     if (direct && (direct.checked || w.actionRules)) {
         const minutes = document.getElementById('w-action-minutes').valueAsNumber;

@@ -4,7 +4,7 @@
 
 TinyBrain 3 reads short English actions on your device. Worlds checks each step against the exits, objects and clothing you can actually use. Your selected narrator can describe the result after the game saves it.
 
-1. On a fresh setup, **TinyBrain · Assist** appears beside **Wait 5 min**. Select it to change modes or turn it off. If you already use another Labs runtime, select **TinyBrain 3 · Preview**, check **Enable Labs** and **Worlds**, choose **Assist with clear actions**, and save. The local model loads on first use.
+1. On a fresh setup, **TinyBrain · Assist** appears beside **Wait 5 min**. Select it to change modes or turn it off. If you already use another Labs runtime, choose **Set up TinyBrain 3 for Worlds** and save. Your previous runtime remains active until you save. The local model loads on first use.
 2. For a practice run, open **Cedar Station** on a new timeline. In **Session Setup**, turn on optional room action narration if you want the DM to add prose. Leave it off to play with engine descriptions alone.
 3. In **Character**, open **Outfit** and save “white shirt, jeans and boots”. Start on the **Rain Platform**. Try the lines below in order. Check the room name, clock, outfit and inventory after each line.
 

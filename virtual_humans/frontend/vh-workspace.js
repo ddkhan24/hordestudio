@@ -92,7 +92,7 @@ async function vhSaveStudio(){
  try{return await operation;}finally{if(vhStudioSaves.get(companion.id)===entry)vhStudioSaves.delete(companion.id);if(button)button.disabled=false;}
 }
 const VH_WORKSPACE_SECTIONS={
- overview:['Overview','This life at a glance. System health is separate from character availability.'],
+ overview:['Overview','Check the timeline, choose a profile or explore daily routines.'],
  life:['Routine & goals','Commitments, everyday activities and plans for this life.'],
  people:['People','Known people, introductions and independent social lives.'],
  places:['Places','Linked places, room zones, routes and local time.'],
@@ -155,7 +155,7 @@ function vhWorkspaceSelect(section){
      else vhFilterWorkspace();
     }else vhRenderWorkspace();
     if (main) main.scrollTop=0;
-    if (title) title.focus({preventScroll:true});
+    if (title && document.activeElement?.id!=='vh-mobile-section') title.focus({preventScroll:true});
 }
 function vhRenderWorkspace(){
      const companion=getCompanion(state.activeCompanionId);if(!companion)return;
@@ -169,7 +169,7 @@ function vhRenderWorkspace(){
      if(!nav) return;
      if(workspaceName) workspaceName.textContent=companion.name;
      if(workspaceLife) workspaceLife.textContent=linked?`${timeline?.name||'Current timeline'} · Persistent timeline · changes here affect this life`:'Character saved · persistent timeline not started';
-     if(!document.getElementById('vh-mobile-section')){const label=document.createElement('label');label.className='vh-mobile-section';label.textContent='Workspace section';const select=document.createElement('select');select.id='vh-mobile-section';for(const [key,[name]] of Object.entries(VH_WORKSPACE_SECTIONS)){const option=document.createElement('option');option.value=key;option.textContent=name;select.append(option);}select.onchange=()=>vhWorkspaceSelect(select.value);label.append(select);nav.before(label);}
+     if(!document.getElementById('vh-mobile-section')){const label=document.createElement('label');label.className='vh-mobile-section';label.textContent='Section';const select=document.createElement('select');select.id='vh-mobile-section';for(const [key,[name]] of Object.entries(VH_WORKSPACE_SECTIONS)){const option=document.createElement('option');option.value=key;option.textContent=name;select.append(option);}select.onchange=()=>vhWorkspaceSelect(select.value);label.append(select);nav.before(label);}
      const mobileSelect=document.getElementById('vh-mobile-section');if(mobileSelect){mobileSelect.value=vhWorkspaceSection;mobileSelect.closest('label').hidden=!linked;}
      if(!nav.children.length){
       const groups=[['This life',['overview','life','people','places']],['Belongings',['closet','possessions','money']],['Images & media',['references','media','voice']],['Settings & cloud',['connections','inspector','recovery']]];
@@ -200,7 +200,19 @@ function vhArrangeWorkspace(companion,timeline){
  const clockDescription=!link?'Original life engine. Your conversation is preserved.':lagMs===null?'Life clock has not synced yet.':lagMs>300000?`Life clock is ${vhLifeClockDistance(lagMs)} behind real time. Live feeds are waiting.`:lagMs< -300000?`Life clock is ${vhLifeClockDistance(lagMs)} ahead of real time. Live feeds must wait.`:link.running?'Running within five minutes of real time.':'Life is paused; its history is saved.';
  overview.innerHTML=`<div class="vh-overview-grid"><article><span>Active life</span><strong>${escapeHTML(timeline?.name||'Original timeline')}</strong><p>${escapeHTML(clockDescription)}</p></article><article><span>Connection</span><strong>${link?.error?'Needs attention':link?(link.lastSyncedAt?'Last sync '+new Date(link.lastSyncedAt).toLocaleTimeString():'Connection not yet verified'):'Browser-owned life'}</strong><p>${escapeHTML(link?.error||'Open Connections to review effective providers and limits.')}</p></article><article><span>Your profile</span><strong>${escapeHTML(link?.playerProfile?.name||state.personas.find(p=>p.id===timeline?.personaId)?.name||'Not selected')}</strong><p>Choose the profile shared in this chat from its profile control.</p></article></div>`;
  if(!link)overview.replaceChildren();
- else overview.innerHTML+='<div class="vh-overview-actions"><button type="button" data-open-section="life">Explore this life</button><button type="button" data-open-section="recovery">Always-on private server</button><button type="button" data-open-section="references">Reference Library</button><button type="button" data-open-section="connections">Providers, feeds &amp; events</button><button type="button" data-maps-direct>Maps &amp; places</button><button type="button" data-ticketmaster-direct>Ticketmaster events</button><button type="button" data-reboot-life>Reboot life</button></div>';
+ else overview.insertAdjacentHTML('beforeend',`
+    <div class="vh-overview-actions" role="group" aria-label="Everyday actions">
+        <button type="button" data-open-section="life">Explore this life</button>
+        <button type="button" data-open-section="references">Reference Library</button>
+        <button type="button" data-maps-direct>Maps &amp; places</button>
+    </div>
+    <div class="vh-life-services">
+        <h3>Services</h3>
+        <button type="button" data-open-section="connections">Providers, feeds &amp; events</button>
+        <button type="button" data-ticketmaster-direct>Ticketmaster events</button>
+        <button type="button" data-open-section="recovery">Always-on private server</button>
+        <button type="button" data-reboot-life>Reboot life</button>
+    </div>`);
  if(link&&lagMs>300000){
   const panel=document.createElement('section');panel.className='vh-clock-catchup';
   panel.innerHTML='<div><strong></strong><p>Catch-up resumes this life and replays missed time in saved batches. A backlog of several days can take many minutes. History is kept; live events remain paused until the clock is within five minutes of real time. Enabled automatic model services may use their configured credits.</p><p role="status" aria-live="polite"></p></div><div class="vh-clock-actions"><button type="button" data-catch-up-life>Catch up to current time</button><button type="button" data-refresh-clock>Refresh progress</button></div>';
@@ -399,13 +411,108 @@ function vhOpenLifeStatus(companion){
  usageActions.append(refreshUsage,replyDetails);usagePanel.append(usageHeading,usageDescription,usageActions);runtime.after(usagePanel);renderUsage();
  const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Refresh status';refresh.onclick=async()=>{refresh.disabled=true;status.textContent='Refreshing…';try{await vh2Poll(companion,timeline,{force:true,readOnly:true,throwOnError:true});if(d.open){render();renderRuntime();renderUsage();await refreshRecovery();}}catch(error){status.textContent='Could not refresh: '+error.message;}finally{refresh.disabled=false;}};d.querySelector('header').after(refresh);render();renderRecovery();void refreshRecovery();
 }
+// Share the thread's projected state. Only photos in the current public feed
+// can be previews here, even for authors who have access to draft posts.
+function vhRenderContactSheet(companion,timeline,status,avatar) {
+    const sheet=document.getElementById('vh-contact-sheet');
+    if (!sheet) return;
+    const portrait=sheet.querySelector('#vh-contact-portrait');
+    if (portrait.style.backgroundImage!==avatar.style.backgroundImage) {
+        portrait.style.backgroundImage=avatar.style.backgroundImage;
+        // Resolve relative asset paths against the document before passing them
+        // to a stylesheet under ui/. Avoid fetching /ui/assets/ by mistake.
+        const messages=document.getElementById('companion-messages');
+        messages.style.setProperty('--contact-photo', getComputedStyle(avatar).backgroundImage || 'none');
+        messages.classList.toggle('has-contact-photo', !!avatar.style.backgroundImage && avatar.style.backgroundImage !== 'none');
+    }
+    portrait.textContent=avatar.textContent;
+    sheet.querySelector('figcaption').textContent=companion.name || 'Unnamed';
+    sheet.querySelector('#vh-contact-activity').textContent=status.textContent;
+    const photos=sheet.querySelector('#vh-contact-photos');
+    const thumbs=sheet.querySelector('#vh-contact-thumbs');
+    const link=timeline?.vh2;
+    const sources=[];
+    if (link?.worldId && !link.conversationDeleted && typeof vh2PhotoAssetUrl==='function') {
+        const posts=new Map();
+        for(const rows of [link.libraryPosts,link.socialPosts]) {
+            if(Array.isArray(rows)) for (const post of rows) if (post?.id) posts.set(post.id,post);
+        }
+        const visible=[...posts.values()].filter(p=>p.status==='published' && p.visibility==='public' &&
+            !p.deletedAt && p.assetId).sort((a,b)=>b.publishedAt-a.publishedAt);
+        for(const post of visible) {
+            const url=vh2PhotoAssetUrl(link.worldId,post.assetId,timeline);
+            if(url && !sources.includes(url)) sources.push(url);
+            if(sources.length===2) break;
+        }
+    }
+    const key=JSON.stringify([companion.id,timeline?.id,sources]);
+    if(thumbs._currentPhotos===key) return;
+    thumbs._currentPhotos=key;
+    thumbs.replaceChildren();
+    photos.hidden=!sources.length;
+    for(const src of sources){
+        const img=document.createElement('img');
+        img.alt='';
+        img.loading='lazy';
+        img.onerror=()=>{img.remove();photos.hidden=!thumbs.childElementCount;};
+        img.src=src;
+        thumbs.append(img);
+    }
+}
+
+function vhBindContactLinks() {
+    const chat=document.getElementById('companion-chat-view');
+    chat.addEventListener('click',event=>{
+        const target=event.target.closest('[data-contact-tool],[data-contact-tab]');
+        if(!target)return;
+        if(target.dataset.contactTool){
+            document.getElementById(target.dataset.contactTool)?.click();
+            return;
+        }
+        const panel=document.getElementById('companion-social-panel');
+        if(panel.classList.contains('hidden')) document.getElementById('companion-social-btn').click();
+        const tab=[...panel.querySelectorAll('[data-companion-social-tab]')]
+            .find(button=>button.dataset.companionSocialTab===target.dataset.contactTab);
+        if(tab && !panel.classList.contains('hidden')){
+            panel._contactTrigger=target;
+            tab.click();
+            tab.focus();
+        }
+    });
+}
+
+
 function vhSetupChatActions(){
  const actions=document.querySelector('.companion-chat-actions');if(!actions||document.getElementById('vh-chat-more'))return;
+ vhBindContactLinks();
  const more=document.createElement('details');more.id='vh-chat-more';more.innerHTML='<summary class="companion-header-btn" aria-label="More chat actions">•••</summary><div></div>';const life=actions.querySelector('button[onclick]');if(life)life.remove();actions.append(more);
  const inspector=document.getElementById('companion-simulation-btn');if(inspector){actions.insertBefore(inspector,more);inspector.textContent='Relationship';inspector.setAttribute('aria-label','Relationship inspector');inspector.title='Inspect relationship, emotions and memories';inspector.classList.add('vh-direct-inspector');}
  const activity=document.createElement('button');activity.type='button';activity.id='vh-chat-activity';activity.className='companion-header-btn vh-direct-activity';activity.textContent='Life settings';activity.onclick=()=>{const c=getCompanion(state.activeCompanionId);if(c)vhOpenLifeActivity(c);};actions.insertBefore(activity,more);
  const immersion=document.querySelector('#companion-immersion-menu > summary');if(immersion)immersion.textContent='Reply timing';
  const menu=more.querySelector('div');const profile=document.querySelector('#companion-chat-view .companion-chat-context');if(profile)menu.append(profile);for(const [id,label] of [['companion-call-btn','Call'],['companion-call-voice-btn','Call voice'],['companion-immersion-menu',null],['companion-chat-edit-btn','Edit human']]){const el=document.getElementById(id);if(el){menu.append(el);if(label)el.textContent=label;}}
+ const compact=window.matchMedia('(max-width:760px)');
+ const call=document.getElementById('companion-call-btn');
+ const share=document.getElementById('companion-share');
+ const extras=['cc-gift-open','companion-emoji-btn','companion-photo-request-btn'].map(id=>document.getElementById(id));
+ const placeActions=()=>{
+  more.open=false;
+  share.open=false;
+  if(compact.matches){
+   menu.insertBefore(call,document.getElementById('companion-call-voice-btn'));
+   share.querySelector('div').append(...extras);
+  }else{
+   actions.insertBefore(call,more);
+   share.after(...extras);
+  }
+ };
+ compact.addEventListener('change',placeActions);
+ placeActions();
+ share.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){share.open=false;share.querySelector('summary').focus();}
+ });
+ document.addEventListener('click',e=>{
+  if(!share.contains(e.target)||e.target.closest('button'))share.open=false;
+ });
  menu.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.closest('#companion-immersion-menu'))more.open=false;});
  more.addEventListener('keydown',e=>{if(e.key==='Escape'){more.open=false;more.querySelector('summary').focus();}});
  document.addEventListener('click',e=>{if(!more.contains(e.target))more.open=false;});
@@ -1267,6 +1374,17 @@ function vhRenderPrimaryBar(companion,surface){
  const destinations=linked?[["references","Reference Library"],["connections","Providers & feeds"]]:[["cs-life","Review starting world"],["cs-models","Models & providers"]];
  for(const [destination,label] of destinations){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=async()=>{if(surface==='studio'&&!await vhSaveStudio())return;tools.open=false;if(destination.startsWith('cs-')){openCompanionStudio(companion.id);switchView('companionStudio');activateCompanionStudioTab(destination);}else vhOpenWorkspace(destination,companion.id);};menu.append(b);}
  menu.append(model);tools.addEventListener('keydown',e=>{if(e.key==='Escape'){tools.open=false;summary.focus();}});
+ if(surface==='chat'){
+  const links=document.createDocumentFragment();
+  for(const [tab,label] of [['feed','Posts'],['gallery','Photos'],['clips','Clips']]){
+   const button=document.createElement('button');
+   button.type='button'; button.dataset.contactTab=tab; button.textContent=label;
+   button.setAttribute('aria-controls','companion-social-panel');
+   links.append(button);
+  }
+  nav.firstElementChild.textContent='Messages';
+  nav.firstElementChild.after(links);
+ }
  bar.append(nav);
  if(surface==='chat'){const moreMenu=document.querySelector('#vh-chat-more > div');if(moreMenu){moreMenu.querySelector('.vh-person-tools')?.remove();moreMenu.append(tools);}else bar.append(tools);}else bar.append(tools);
  if(surface==='studio')tools.remove();
@@ -1274,7 +1392,8 @@ function vhRenderPrimaryBar(companion,surface){
   const sidebar=document.querySelector('#companion-studio-view .studio-nav');sidebar.prepend(bar);
   const content=document.querySelector('#companion-studio-view .studio-content-wrap');
   const tabs=document.querySelector('#companion-studio-view .studio-tabs');if(tabs&&tabs.parentElement!==content)content.prepend(tabs);const section=document.querySelector('.vh-studio-section');if(section&&section.parentElement!==content)content.prepend(section);
- }else document.getElementById(surface==='chat'?'companion-chat-view':'vh-workspace-view').prepend(bar);
+ }else if(surface==='chat')document.querySelector('.companion-chat-header').after(bar);
+ else document.getElementById('vh-workspace-view').prepend(bar);
 }
 function vhSelectAIModel(companion,initialScope='life'){
  const d=vhProductDialog('Choose AI model','Choose which model writes replies or drafts life changes. Selecting a model does not generate anything.');

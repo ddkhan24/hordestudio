@@ -645,6 +645,8 @@ function renderWorldLocationDirectory(world, container) {
                     <span class="world-directory-badge">${(location.exits || []).length} exits</span>
                     ${used.length ? `<span class="world-directory-badge">${used.length} links</span>` : ''}
                 </div></div>`;
+            if (!image) globalThis.HordeStudioUI?.paintPlace(card.querySelector('.world-directory-card-media'),
+                globalThis.HordeStudioUI.placeArt(location));
             card.onclick = () => (0, ports.openWorldRecordInspector)('location', location.id);
             return card;
         };
@@ -887,7 +889,14 @@ function renderWorldLocations() {
                     </div>
                     <div>
                         <label class="form-label" style="font-size:.75rem;">Location Background</label>
-                        <p class="form-hint" style="margin:0 0 8px;">Used only in Cinematic mode. It never changes location state.</p>
+                        <p class="form-hint" style="margin:0 0 8px;">Your background takes priority. The illustration appears in World info and the location directory.</p>
+                        <label class="place-library">Location illustration
+                            <select class="form-select loc-illustration"><option value="">Automatic</option><option value="none">None</option></select>
+                        </label>
+                        <details class="place-catalog">
+                            <summary>Browse illustrations</summary>
+                            <div class="place-tiles" role="group" aria-label="Built-in illustrations"></div>
+                        </details>
                         <div class="world-media-actions">
                             <input class="loc-background-input" type="file" accept="image/*" hidden>
                             <button class="tool-btn loc-background-upload" type="button">Upload</button>
@@ -913,6 +922,14 @@ function renderWorldLocations() {
                             ${['transit', 'route', 'building', 'outdoor', 'room', 'area'].map(type =>
                                 `<option value="${type}" ${loc.mapType === type ? 'selected' : ''}>${(0, ports.escapeHTML)((0, ports.formatWorldMapType)(type))}</option>`).join('')}
                         </select>
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size:0.7rem;">Map terrain
+                            <select class="form-select loc-map-terrain">
+                                <option value="">Automatic</option>
+                            </select>
+                        </label>
+                        <p class="form-hint">Sets the outdoor map style. Choose the parent area to style its surroundings. Rooms keep their floor plan.</p>
                     </div>
                     <div>
                         <label class="form-label" style="font-size:0.7rem;">Inside / Attached To</label>
@@ -1025,6 +1042,54 @@ function renderWorldLocations() {
                 (0, ports.renderWorldSecrets)(loc, secretsList);
             };
 
+            const artSelect = div.querySelector('.loc-illustration');
+            const studio = globalThis.HordeStudioUI;
+            if (artSelect && studio) {
+                for (const art of [...studio.places].sort((a,b) => a.label.localeCompare(b.label))) {
+                    artSelect.add(new Option(art.label, art.id));
+                }
+                artSelect.value = loc.visuals?.illustration || '';
+                const preview = div.querySelector('.world-media-preview');
+                const catalog = div.querySelector('.place-catalog');
+                const tiles = catalog.querySelector('.place-tiles');
+                const updatePreview = () => {
+                    for (const button of tiles.children) {
+                        button.setAttribute('aria-pressed', String(button.dataset.place === artSelect.value));
+                    }
+                    if (ports.worldMediaSource(world, loc.visuals?.backgroundAssetId)) return;
+                    const art = studio.placeArt(loc);
+                    studio.paintPlace(preview, art);
+                    if (!art) preview.textContent = 'No location background';
+                };
+                // Populate only on demand. A World may have hundreds of locations.
+                catalog.ontoggle = () => {
+                    if (!catalog.open || tiles.childElementCount) return;
+                    for (const art of [...studio.places].sort((a,b) => a.label.localeCompare(b.label))) {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.dataset.place = art.id;
+                        const tile = document.createElement('span');
+                        studio.paintPlace(tile, art);
+                        button.append(tile, art.label);
+                        button.onclick = () => {
+                            artSelect.value = art.id;
+                            artSelect.dispatchEvent(new Event('change', { bubbles:true }));
+                            catalog.open = false;
+                            artSelect.focus({preventScroll:true});
+                            artSelect.scrollIntoView({block:'nearest'});
+                        };
+                        tiles.append(button);
+                    }
+                    updatePreview();
+                };
+                artSelect.onchange = () => {
+                    loc.visuals ||= {};
+                    if (artSelect.value) loc.visuals.illustration = artSelect.value;
+                    else delete loc.visuals.illustration;
+                    updatePreview();
+                };
+                updatePreview();
+            }
             const backgroundInput = div.querySelector('.loc-background-input');
             div.querySelector('.loc-background-upload').onclick = () => backgroundInput.click();
             backgroundInput.onchange = async event => {
@@ -1176,6 +1241,32 @@ function renderWorldLocations() {
                 loc.region = region?.name || '';
                 renderWorldLocations();
             };
+            const terrainSelect = div.querySelector('.loc-map-terrain');
+            if (terrainSelect && loc.mapWater) {
+                const label = document.createElement('label');
+                label.className = 'form-label';
+                label.textContent = 'Water depth';
+                const depth = document.createElement('select');
+                depth.className = 'form-select';
+                depth.append(new Option('Automatic',''),new Option('Shallow','shallow'),new Option('Deep','deep'));
+                depth.value = loc.waterDepth || '';
+                depth.onchange = () => {
+                    if (depth.value) loc.waterDepth = depth.value;
+                    else delete loc.waterDepth;
+                };
+                label.append(depth);
+                terrainSelect.closest('label').after(label);
+            }
+            if (terrainSelect) {
+                for (const kind of globalThis.HordeRoomPlan?.terrainChoices || []) terrainSelect.add(new Option(kind,kind));
+                terrainSelect.value = loc.visuals?.terrain || '';
+                terrainSelect.onchange = () => {
+                    loc.visuals ||= {};
+                    if (terrainSelect.value) loc.visuals.terrain = terrainSelect.value;
+                    else delete loc.visuals.terrain;
+                    ports.renderWorldArchitectMap();
+                };
+            }
             div.querySelector('.loc-map-type').onchange = (e) => {
                 loc.mapType = e.target.value;
                 renderWorldLocations();

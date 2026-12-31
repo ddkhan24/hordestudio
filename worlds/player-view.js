@@ -9,7 +9,7 @@ const isForTimeline = (entry, session) => !entry.sessionOrigin || entry.sessionO
 const isConcealed = entry => entry?.visible === false || entry?.hidden === true || entry?.secret === true;
 const readableEvidence = event => text(event.statement || event.quote || event.observation || event.evidence);
 const spokenText = /("[^"\n]+"|“[^”\n]+”|«[^»\n]+»|„[^“\n]+“)/u;
-const narrationGuidance = 'Write close second person, anchored to this player\'s senses in the present scene. Use a supplied distinguishing detail or label for a stranger. Give their name only after a witnessed introduction, an audible address, or a visible name tag or signature. Dialogue and what the player can see, hear, touch, or reasonably infer carry the scene. Leave the player\'s thoughts, words, and choices to them. Keep private motives, offstage events, unseen possessions and future outcomes out of the prose. Choose a telling detail or reaction over a room inventory or a roll call.';
+const narrationGuidance = 'Write close second person, anchored to this player\'s senses in the present scene. Use a supplied distinguishing detail or label for a stranger. Give their name only after a witnessed introduction, an audible address, or a visible name tag or signature. Dialogue and what the player can see, hear, touch, or reasonably infer carry the scene. Leave the player\'s thoughts, words, and choices to them. Keep private motives, offstage events, unseen possessions and future outcomes out of the prose. Choose a telling detail or reaction over a room inventory or a roll call. Stranger numbers are interface references. In prose use a visible action or detail instead. When asked for a name, let the speaker introduce themselves in their own voice or decline in character.';
 
 function introducedName(npc, speech) {
     const name = text(npc.name);
@@ -22,6 +22,23 @@ function introducedName(npc, speech) {
     if (!first.test(speech)) return '';
     const full = new RegExp(String.raw`(?:^|[^\p{L}\p{N}])${prefix}\s+${escapePattern(name)}(?![\p{L}\p{N}])`, 'iu');
     return full.test(speech) ? name : firstName;
+}
+
+// Only player-facing details may identify strangers. Never mine the private
+// biography, goal, faction, occupation or internal ID for a physical trait.
+function publicLabel(npc) {
+    const authored = text(npc.playerLabel);
+    if (authored && !/^(?:an? |the )?(?:unfamiliar person|stranger|unknown|someone)$/i.test(authored)) return authored;
+    const detail = text(npc.playerDescription).split(/[.!?;\n]/)[0].trim();
+    const first = text(npc.name).split(/\s/)[0];
+    if (!detail || first && detail.toLowerCase().includes(first.toLowerCase())) return 'Stranger';
+    const look = /^(?:a |an |the )?((?:[\p{L}-]+ ){0,2}(?:person|woman|man|girl|boy|teen|child|guard|clerk|driver|worker|stranger|camper|student|traveler|traveller|attendant|bartender|sailor)(?: (?:with|in|wearing|carrying) [\p{L} -]{1,30})?)$/iu.exec(detail);
+    if (look) return 'The ' + look[1].replace(/^./, c => c.toLowerCase());
+    const clothing = /^(?:an? |the )?((?:[\p{L}-]+ ){0,3}(?:cap|coat|hat|jacket|scarf|hoodie|shirt|uniform|apron|cloak|mask|helmet|vest|dress|sweater))$/iu.exec(detail);
+    return clothing ? 'The one in the ' + clothing[1].toLowerCase() : 'Stranger';
+}
+function displayName(view, npc) {
+    return view.names.get(npc.id) || view.people?.find(p=>p.id===npc.id)?.name || publicLabel(npc);
 }
 
 function project(world, session, options = {}) {
@@ -138,7 +155,7 @@ function project(world, session, options = {}) {
         const seen = shown.get(npc.id);
         const knownName = names.get(npc.id) || '';
         if (!present && !seen && !knownName) return [];
-        const label = text(npc.playerLabel) || 'An unfamiliar person';
+        const label = publicLabel(npc);
         const place = present ? readPlace(sceneLocation) : readPlace(seen?.locationId);
         return [{ id: npc.id, name: knownName || label, knownName, description: text(npc.playerDescription),
             present, locationId: place?.id || '', locationName: place?.name || '', lastSeenMessageId: seen?.messageId,
@@ -147,6 +164,18 @@ function project(world, session, options = {}) {
                 ? text(state.currentActivity ?? state.activity) : '',
             evidence: (entries.get(npc.id) || []).slice(-8) }];
     });
+    // Number only people actually encountered, in first-sighting order.
+    const groups = new Map();
+    for (const p of people) {
+        const label = publicLabel(byId.get(p.id));
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push(p);
+    }
+    for (const [label, group] of groups) {
+        if (group.length < 2 && label !== 'Stranger') continue;
+        group.sort((a,b)=>(shown.get(a.id)?.turn ?? Infinity)-(shown.get(b.id)?.turn ?? Infinity));
+        group.forEach((p,i)=>{ if (!p.knownName) p.name=label+' '+(i+1); });
+    }
     const here = readPlace(sceneLocation);
     const chain = here?.parentLocationId || here?.regionId || here?.mapFloor != null
         ? root.HordeWorldLore?.locationChain?.(world, here.id, entry, true) || [] : [];
@@ -524,6 +553,7 @@ function waitNotes(world, session, prior = null, before = null) {
     const here = session.playerLocation;
     const lines = [];
     const moved = new Set();
+    let heardAside = false;
     const subjectOf = label => (label.charAt(0).toUpperCase() + label.slice(1)).replace(/^An? /u, 'The ');
     // Shorten an unnamed person's visible description after the first
     // mention. Keep the distinguishing detail if two roles would collide.
@@ -543,7 +573,7 @@ function waitNotes(world, session, prior = null, before = null) {
     for (const event of events) {
         const npc = entities.get(event.actor_id);
         if (npc?.type !== 'npc' || isConcealed(event)) continue;
-        const label = view.names.get(npc.id) || text(npc.playerLabel) || 'Someone';
+        const label = displayName(view,npc);
         const article = (person, text) => view.names.has(person.id) || /^(?:an?|the|someone)\b/iu.test(text)
             ? text : 'the ' + text.replace(/^./u,c => c.toLowerCase());
         const subject = refer(npc, event.type === 'social' ? article(npc,label) : label);
@@ -551,9 +581,11 @@ function waitNotes(world, session, prior = null, before = null) {
         if (event.type === 'social' && event.location_id === here && event.witnessed_by?.includes('player')) {
             const other = entities.get(event.target_id);
             if (other?.type !== 'npc') continue;
-            const name = view.names.get(other.id) || other.playerLabel || 'someone';
+            const name = displayName(view,other);
             const peer = refer(other,article(other,name));
             const object = entities.get(event.item)?.name;
+            // Retain all memories, but play only one incidental exchange per beat.
+            if (!object && heardAside) continue;
             const line = {
                 contested: object && subject + ' reaches for the ' + object + '. ' + peer + ' objects.',
                 conceded: object && peer + ' steps back, leaving the ' + object + ' within reach.',
@@ -566,6 +598,7 @@ function waitNotes(world, session, prior = null, before = null) {
             }[event.action];
             if (line) {
                 lines.push(line);
+                if (!object) heardAside = true;
                 if (['contested','offered','invited','refused'].includes(event.action)) mentions.add(npc.id);
                 mentions.add(other.id);
             }
@@ -609,7 +642,7 @@ function waitNotes(world, session, prior = null, before = null) {
     return lines.map(line => redactNarration(world, view, line));
 }
 
-const api = Object.freeze({ watchPassage, describeContents, blockedDoor, confirmedArrival, quietPassage, visibleCompany, waitNotes, project, scene, person, map, allowedExits, introducedName, redactNarration, audibleNarration, remember, narrationGuidance, narrationContext, readRecord });
+const api = Object.freeze({ displayName, watchPassage, describeContents, blockedDoor, confirmedArrival, quietPassage, visibleCompany, waitNotes, project, scene, person, map, allowedExits, introducedName, redactNarration, audibleNarration, remember, narrationGuidance, narrationContext, readRecord });
 root.HordeWorldPlayerView = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

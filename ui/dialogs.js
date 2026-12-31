@@ -5,6 +5,11 @@ const handlers = new WeakMap();
 
 function showConfirmModal(title, msg, onConfirm, okText = 'Confirm', cancelText = 'Cancel', document = root.document) {
     const overlay = document.getElementById('confirm-modal-overlay');
+    const opener = document.activeElement;
+    const finish = () => {
+        overlay.classList.add('hidden');
+        if (opener?.isConnected && !overlay.contains(opener)) opener.focus({ preventScroll:true });
+    };
     document.getElementById('confirm-title').textContent = title;
     document.getElementById('confirm-msg').textContent = msg;
 
@@ -18,12 +23,12 @@ function showConfirmModal(title, msg, onConfirm, okText = 'Confirm', cancelText 
     overlay.classList.remove('hidden');
 
     const ok = () => {
-        overlay.classList.add('hidden');
+        finish();
         if (onConfirm) onConfirm();
     };
-    const cancel = () => {
-        overlay.classList.add('hidden');
-    };
+    const cancel = finish;
+    overlay.setAttribute?.('aria-describedby','confirm-msg');
+    cancelBtn.focus?.({preventScroll:true});
     okBtn.onclick = ok;
     cancelBtn.onclick = cancel;
     handlers.set(document, { okBtn, cancelBtn, ok, cancel });

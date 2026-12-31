@@ -239,6 +239,15 @@ def model_context(context):
     for key in ('recentPurchases','observedPeerMeetings','institutionOutcomes','noticedTransportUpdates','possessions','receivedGifts','sharedPlans','ownSocialPosts','knownWorldClaims'):
         result[key]=select(context.get(key),query,3)
     result['recentExperiences']=select(context.get('recentExperiences'),query,4)
+    timing=context.get('exchangeTiming') or {}
+    last=timing.get('lastReplyAt')
+    if last and (timing.get('gapBeforeMessageMs') or 0)>=30*60000:
+        # Relevance ranking can return departures out of order. Keep the latest
+        # first-person actions in event order for catch-up questions.
+        actions=sorted((row for row in context.get('recentExperiences') or []
+                        if row.get('kind')=='experienced_action' and (row.get('experiencedAt') or 0)>last and row.get('summary')),
+                       key=lambda row:(row['experiencedAt'],row.get('sourceSequence') or 0))
+        result['sinceLastReply']=[str(row['summary'])[:220] for row in actions[-6:]]
     # Recent conversation retains all the pending batch, even if it exceeds the
     # usual forty-message view; the caller supplies only read messages.
     return result

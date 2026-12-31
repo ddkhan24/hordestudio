@@ -137,6 +137,9 @@ def command(service,db,world_id,revision,state,body):
 def freeze(snapshot):
  _vh_import_module('.vh2_visual',__package__).decorate(snapshot)
  c=snapshot['companion'];context=snapshot['photoContext'];place=context.get('placeId');garments=set(context.get('garmentIds',[]));names=set(context.get('withNames',[]));people=set(context.get('personIds',[])) if 'personIds' in context else {p['id'] for p in c['lifeProfile']['socialCircle'] if p['name'] in names and sum(x['name']==p['name'] for x in c['lifeProfile']['socialCircle'])==1};mode=snapshot['captureType']
+ homes=[p.get('id') for p in c.get('lifeProfile',{}).get('places',[]) if p.get('kind')=='home']
+ residence=(c.get('vh2Travel') or {}).get('residenceId') or next(iter(homes),None)
+ if place and place==residence and place in homes:context['atResidence']=True
  scored=[]
  for e in c.get('vh2Assets',{}).get('entries',[]):
   study=context.get('assetStudy')
@@ -150,10 +153,11 @@ def freeze(snapshot):
   if context.get('referenceStudy') and role!='identity':continue
   if role=='identity' and owner==c['id']:
    full=mode=='mirror_selfie' or context.get('referenceStudy')=='full_body'
-   score=100+(35 if 'turnaround' in tags else 30 if full and 'full_body' in tags else 20 if 'face' in tags or 'front_face' in tags else 10 if 'three_quarter' in tags else 0)
+   # Prefer facial detail for selfies. Outfit sheets are useful for full-length views.
+   score=100+(40 if 'face' in tags or 'front_face' in tags else 35 if full and 'turnaround' in tags else 30 if full and 'full_body' in tags else 20 if 'three_quarter' in tags else 10 if 'turnaround' in tags else 0)
   elif role=='zone' and owner==context.get('zoneId'):score=110
   elif role=='place' and owner==place:score=90
-  elif role=='person' and owner in people:score=95
+  elif role=='person' and owner in people:score=95+ (4 if 'front_face' in tags or 'face' in tags else 0)
   elif role=='garment' and owner in garments:score=85
   elif role=='prop' and owner in context.get('propIds',[]):score=85
   elif role=='pose' and mode in tags:score=70

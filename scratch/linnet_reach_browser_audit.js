@@ -81,7 +81,11 @@ server.serve_forever()
         const feedback = page.locator('#world-room-action-feedback');
         const route = name => page.locator('#world-exits-list button').filter({ hasText: name });
         const see = async expected => {
-            await feedback.filter({ hasText: expected }).waitFor();
+            await feedback.filter({ hasText: expected }).waitFor({state:'attached'});
+            const latest = page.locator('#world-messages-container .world-room-result').last();
+            const duplicate = await feedback.getAttribute('data-duplicate');
+            await (duplicate ? latest : feedback).filter({hasText:expected}).waitFor();
+            if (duplicate) assert(!await feedback.isVisible(), 'Receipt repeated above composer');
             await page.waitForFunction(() => !worldTurnInProgress && !worldMutationInProgress
                 && !document.querySelector('#world-user-input[aria-busy="true"]'));
         };
