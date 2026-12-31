@@ -4,7 +4,7 @@
 const line = (value, limit = 320) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 const notes = (world, key) => root.HordeBundledWriting?.lookup(world?.id, key) || '';
 const sceneCraft = 'Begin at the point of contact with the player’s last move. Stay in close second person and present tense. Let distance, resistance, sound or a change in a familiar detail tell us what happened. Choose what this player can perceive from here. No cutaways, private thoughts, author asides, unearned names or decisions for the player. Let the reader interpret a reaction. Vary rhythm and focus from the last paragraph. Skip the recap, atmospheric preamble, stock similes and closing invitation. A small moment can end in a single line.';
-const speechCraft = 'Play this particular person, in the language and period of the scene. What do they need from this exchange? Let that shape what they answer plainly, brush past or correct. Give each speaker a different rhythm, degree of candor and choice of everyday words. Carry the last exchange forward. Do not echo the question, recite a biography, explain subtext or turn everyone into a witty guide. Use specific, speakable words. Allow a blunt or incomplete sentence. Borrow the ear of any sample line, never its facts unless relevant.';
+const speechCraft = 'Play this particular person, in the language and period of the scene. What do they need from this exchange? Let that shape what they answer plainly, brush past or correct. Give each speaker a different rhythm, degree of candor and choice of everyday words. Carry the last exchange forward. Do not echo the question, recite a biography, explain subtext or turn everyone into a witty guide. Answer the particular thing that worries this person. If a premise is wrong, pick out the word you would correct. Draw on a relevant topic in your own words. Leave the other options alone unless asked. Allow a blunt or incomplete sentence. Borrow the ear of any sample line, never its facts unless relevant.';
 
 // Only voice directions belong in the small narrator. Dumping dmPrompt or
 // authorNote here can reveal information reserved for a future scene.
@@ -60,7 +60,11 @@ function conversation(history, id, excludedMessageId) {
             const reply = history[i + 1];
             // An unresolved input, its abandoned take or someone's private
             // conversation is never an independent memory.
-            if (m.role === 'user' && (!reply || reply.role !== 'dm' || reply.speechAttributions?.length
+            // An explicitly empty speech ledger means no one spoke. Never
+            // turn a witnessed action or an internal monologue into dialogue.
+            if (Array.isArray(m.speechAttributions)) continue;
+            if (m.role === 'user' && (!reply || reply.role !== 'dm' || Array.isArray(reply.speechAttributions)
+                || root.HordeResolvedIntent?.privateQuotes?.(String(m.text || '')).length
                 || reply.stateSource === 'frozen_no_receipt' || excludedMessageId && reply.id === excludedMessageId)) continue;
             const text = line(m.text, 500);
             if (text) turns.unshift({ role: m.role, text });
@@ -106,6 +110,12 @@ function focusObject(role, input) {
         && !/\b(?:from|originally|before|yesterday|usually|made|kept|supposed to|going)\b/iu.test(input);
     const aboutPlacement = followUp && typeof matches[0].witnessedPlacement === 'boolean'
         && /\b(?:put|placed|set down|left|leave|dropped)\b/iu.test(question + ' ' + input);
+    // "If I put a name on that board, who gets blamed?" is about
+    // consequences. A nearby prop in the lead-in must not silence the
+    // character's knowledge of the subject.
+    if (!locating && !aboutPlacement
+        && !/\b(?:where|who (?:put|left|took|moved|has)|did (?:you|i|they) (?:see|put|move|take|leave)|holding)\b/iu.test(question))
+        return role;
     return { ...role, nearby: matches, knowledge, activity: '', topics: [],
         ...(aboutPlacement ? { sawPlacement: matches[0].witnessedPlacement } : {}),
         ...(locating ? { answerPosition: position } : {}) };
@@ -372,6 +382,14 @@ function chooseLine(reply, person, input, language, role) {
         const lower = quote.toLowerCase();
         const claims = lower.match(/\b(?:yesterday|tomorrow|tonight|morning|afternoon|evening|midnight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|hours?|minutes?|weeks?|months?|years?|two|three|four|five|six|seven|eight|nine|ten|clerk|reeve|inspector|mayor|client|boss|invoice|signatures?|initials|deadline|date|page|letter|seal|contract|entry|evidence|instructions|office|key|lock|sample|witness|\d+)\b/gu) || [];
         let score = claims.filter(word => !evidenceWords.has(word)).length * 2;
+        // Prefer the take that preserves the subject of an authored
+        // consequence, especially when the player is asking about a third party.
+        for (const [,subject,condition] of lower.matchAll(/\b(you|your name) (safe|anonymous|unnamed|hidden|protected)\b/gu)) {
+            const topics = role.topics.map(t => t.reply.toLowerCase());
+            if (!topics.some(text => text.includes(subject + ' ' + condition))
+                && topics.some(text => new RegExp('\\b(?:the|a) [\\p{L}-]+ ' + condition + '\\b','u').test(text)))
+                score += 4;
+        }
         if (role.introductionName && !lower.includes(role.introductionName.toLowerCase().split(' ')[0])) score += 6;
         if (basis.length && !basis.some(word => lower.includes(word))) score++;
         // A second quote inside someone's answer often invents the
@@ -430,6 +448,31 @@ function sensoryRequest(...args) {
     return roomRequest(...args).request;
 }
 
+// Keep a straightforward arrival separate from the full scene prompt.
+// Supply the player's phrasing, but no other rooms, hidden biographies,
+// stale inventory, or descriptions of what an unchosen option would do.
+function arrivalMessages(language, evidence) {
+    const { narrativeVoice, currentLocationName, playerRequest, scene, presentPeople, earlierHere } = evidence;
+    const frame = { place: currentLocationName, scene, narrativeVoice, playerRequest, earlierHere,
+        people: presentPeople.slice(0,8).map(({name,description,activity}) => ({name,description,activity})),
+        currentInteractables: evidence.currentInteractables.slice(0,12)
+            .map(({id,name,state,visibleContents}) => ({id,name,state,visibleContents})) };
+    return [{ role:'system', content:'The World Engine has confirmed your arrival. ' + language + ' ' + sceneCraft
+        + ' Write one paragraph of 25 to 65 words. Use the rhythm and physical detail of playerRequest to choose what catches the eye or ear NOW, in place. The player is already there. The scene and visible people supply the only facts. Follow one detail through to a second, more precise observation. Leave movement, doors, object handling, entrances and dialogue to the game. Keep people as described. Skip the travel announcement, list of furnishings, routine smells and weather report. End on a detail already present in scene. Nobody says or offers anything. Keep any written words exactly as supplied.' },
+        { role:'user', content:JSON.stringify(frame) }];
+}
+function unconfirmedAction(text) {
+    return /\b(?:door|gate|lock|latch)\b(?:[^.!?\n]{0,30}\b(?:clicks?|swings?|slams?|snaps?|falls?|pulls?|pushes?|slides?))? (?:open|shut|closed)\b|\b(?:shuts?|closes?|opens?|locks?|unlocks?) (?:the |a )?(?:door|gate|lock|latch)\b|\b(?:hands?|passes|slides|gives|offers) you (?:a|an|the)\b/iu.test(text);
+}
+// Salvage an independent detail after a made-up door action. Require
+// a fresh subject from the public scene and never splice around dialogue.
+function arrivalPassage(prose, scene) {
+    if (!unconfirmedAction(prose) || /["“”„«»]/u.test(prose)) return prose;
+    const subjects = new Set(String(scene || '').toLowerCase().match(/\p{L}{4,}/gu) || []);
+    return prose.split(/(?<=[.!?])\s+/u).filter(sentence =>
+        !unconfirmedAction(sentence) && !/^(?:their|they|this|that|he|she|it|then|now|also)\b|\b(?:you|still|just)\b/iu.test(sentence)
+        && (sentence.toLowerCase().match(/\p{L}{4,}/gu) || []).some(word => subjects.has(word))).join(' ');
+}
 function matchesPosition(prose, focus) {
     const lower = prose.toLowerCase();
     const position = focus.position?.toLowerCase();
@@ -550,6 +593,8 @@ function roomRequest(model, language, input, world, session, view, facts, action
         ? 'Show the object at rest in one sentence. Name the object and its exact position from focus. Use one listed detail. Omit the person who placed it, movement, backstory and any other surface.'
         : evidence.focus && (action === 'look' || action === 'travel')
         ? 'Zoom in on focus. Name the object and its supplied position in ordinary prose. Use only its listed material, detail and surroundings. If position is blank, leave its support unspecified. A single sentence is enough. No other people, sounds, props, signs, damage, additions or invented history. Keep the object still.'
+        : action === 'travel'
+        ? 'Write a short arrival in close second person. The player has already arrived. Start with the one detail in scene that changes how this place feels or what is possible here. Carry it into a second, shorter sentence if that adds something. Use the style and vary the opening from avoidRepeating. Leave out the travel announcement, directions, summaries and inventory. Avoid familiar openings about rain, smells and air. Keep numbers, materials and signs exact. No new objects, people, lighting, weather or actions. Aim for 20–55 words.'
         : action && action !== 'look'
         ? 'The request is the actual result of a ' + action + ' action. Open on its physical consequence, close enough to feel it. Choose one precise detail specific to the object or place, in 15–45 words. The result is already printed below your paragraph. Do not restate it. Use only the supplied physical detail. No origin, age, imagined use, ownership, damage, weather or lighting. Freeze positions at the supplied end state. No further movement, dialogue, damage, clue, backstory or new prop. No roll call or list.'
         : quietCraft;
@@ -581,7 +626,7 @@ function observation(raw, world, view, fallback = view.description) {
     return pov.redactNarration(world, view, kept || fallback);
 }
 
-const api = Object.freeze({ isWritingNote, quietLook, quietCraft, sensoryRequest, roomRequest, matchesPosition, matchesHandling, observation, style, voice, direction, sceneCraft, speechCraft, speaker, conversation, addressedQuestion, asideQuestion, listeners, dialogueLine, dialogueDraft, displayReply });
+const api = Object.freeze({ arrivalMessages, arrivalPassage, unconfirmedAction, isWritingNote, quietLook, quietCraft, sensoryRequest, roomRequest, matchesPosition, matchesHandling, observation, style, voice, direction, sceneCraft, speechCraft, speaker, conversation, addressedQuestion, asideQuestion, listeners, dialogueLine, dialogueDraft, displayReply });
 root.HordeWorldNarration = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

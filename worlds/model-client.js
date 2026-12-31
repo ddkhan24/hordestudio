@@ -330,6 +330,18 @@ function compactIntentRetry(body, provider, data) {
         'Interpret the player message as one JSON object {"protocol":"resolved_intent_v1","steps":[{"kind":"observation","source_quote":"exact input"}]}. Use the schema. Cover all input in order with exact, non-overlapping source quotes. Choose canonical IDs from the supplied references. Use context for thoughts, descriptions and rejected alternatives. Never repeat a source span. Keep reading and questions about what the player can see together as observation. Holding an already carried item to read it is observation. Use question with target_ids and utterance for addressed questions. Use travel with destination_id for movement, interaction with target_id and operation for doors, transfer with item_id and operation for items. Omit optional fields unless needed. No prose. Do not decide whether the action succeeds.' }, request] };
 }
 
+// Gemma can loop on an optional field or repeat the same context
+// clause. Retry incomplete coverage once with the complete original user
+// request, a smaller set of directions and the normal local validators.
+function intentCoverageRetry(body, provider) {
+    if (provider !== 'openrouter' || !/^google\/gemma-4-31b-it(?::|$)/i.test(body.model)
+        || body.messages?.at(-1)?.role !== 'user') return null;
+    return { ...body, temperature:0.2, response_format:{ type:'json_object' }, messages:[
+        {role:'system',content:'Interpret the player message. Return only {"protocol":"resolved_intent_v1","steps":[{"kind":"travel","destination_id":"ID","source_quote":"exact first sentence"},{"kind":"context","source_quote":"exact remaining thought"}]}. This is an example shape only. Cover the whole player message once, in order. One step per action. Keep exact punctuation. Stop immediately when covered. Choose kind from travel (destination_id), wait (minutes), observation (target_id), speech or question (utterance, target_ids for NPCs), interaction (operation, target_id), transfer (operation, item_id), gesture, activity (activity), appearance (outfit), context. Use context for unspoken thoughts, refused options, and descriptions. Keep consecutive thoughts together. Use only supplied IDs. A player moving and going inside the same destination is a single travel step. No outcomes.'},
+        body.messages.at(-1)
+    ] };
+}
+
 function worldRequestSettings(body, { provider, kind, reasoning, contextLimit, outputLimit, worldLimit }) {
     if (provider !== 'openrouter' || body.reasoning || body.reasoning_effort) return body;
     const compact = /^(?:resolvedIntent(?:Repair)?|objectResolution(?:Repair)?|receiptRepair|dialogueFallback|dialogueReply)$/.test(kind);
@@ -345,7 +357,7 @@ function worldRequestSettings(body, { provider, kind, reasoning, contextLimit, o
 }
 
 root.HordeWorldModelClient = {
-    worldRequestSettings, isAion2, compactIntentRetry,
+    worldRequestSettings, isAion2, compactIntentRetry, intentCoverageRetry,
     prepareLocalModel,
     failureOutcome, responseError,
     latencySummary,

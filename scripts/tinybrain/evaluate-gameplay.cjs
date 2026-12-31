@@ -6,13 +6,15 @@ const { create } = require('../../infrastructure/labs/tinybrain/engine.js');
 const rules = require('../../worlds/action-binding.js');
 const dev = !!process.env.TB3_DEV;
 const fresh = !!process.env.TB3_FRESH;
-if (dev && fresh) throw new Error('Choose one gameplay set at a time.');
-const rows = require(dev ? './gameplay-dev.json' : fresh ? './gameplay-fresh.json' : './gameplay-test.json');
+const roleplay = !!process.env.TB3_ROLEPLAY;
+if ([dev, fresh, roleplay].filter(Boolean).length > 1) throw new Error('Choose one gameplay set at a time.');
+const rows = require(roleplay ? './gameplay-roleplay.json' : dev ? './gameplay-dev.json' : fresh ? './gameplay-fresh.json' : './gameplay-test.json');
 // Cross-check abstentions as well as precision. A model that asks about
 // every line can avoid choosing wrong while making a game unplayable.
-const limits = dev ? { total:60, single:9, compound:17, falsePauses:4 }
-    : fresh ? { total:60, single:12, compound:14, falsePauses:1 }
-    : { total:140, single:26, compound:29, falsePauses:9 };
+const limits = roleplay ? { total:32, single:0, compound:0, falsePauses:0 }
+    : dev ? { total:60, single:9, compound:17, falsePauses:0 }
+    : fresh ? { total:60, single:12, compound:14, falsePauses:0 }
+    : { total:140, single:26, compound:30, falsePauses:0 };
 if (new Set(rows.map(([text])=>text.toLowerCase().trim())).size!==limits.total || rows.length!==limits.total)
     throw new Error('Incomplete gameplay set or duplicate inputs.');
 if (process.argv.length < 3) throw new Error('Pass a TinyBrain model file to evaluate.');
@@ -36,6 +38,8 @@ function simulate(model,text) {
         destinations:[{id:'table',relation:'on'},{id:'box',relation:'in'}] };
     text = rules.commandText(text,{routes});
     const result = model.classify('world',text);
+    const reason = rules.storyReason(result,text);
+    if (reason) return {outcome:'pass', debug:{label:result.label,reason}};
     const plan = rules.plan(result,text);
     const single = {...result,text};
     const debug = {label:result.label,score:result.score,spans:result.spans,steps:result.steps};
@@ -89,8 +93,8 @@ for (const file of process.argv.slice(2)) {
     }
     durations.sort((a,b)=>a-b);
     console.log(file,JSON.stringify(outcomes),'p50/p95',...[.5,.95].map(p=>durations[Math.floor(p*durations.length)].toFixed(1)));
-    if (process.env.GATE && (unsafe || outcomes.compound.correct < limits.compound
-        || outcomes.single.correct < limits.single || outcomes.none.held > limits.falsePauses)) {
+    if (process.env.GATE && (unsafe || (outcomes.compound?.correct || 0) < limits.compound
+        || (outcomes.single?.correct || 0) < limits.single || outcomes.none.held > limits.falsePauses)) {
         console.error('Gameplay regression. Use DETAIL=1 to inspect the misses.');
         process.exitCode=1;
     }

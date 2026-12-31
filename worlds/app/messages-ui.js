@@ -734,6 +734,7 @@ function appendWorldMessageUI(msg, index = null) {
             div.querySelector('.msg-actions')?.before(controls);
         }
     }
+    if (roomAction) globalThis.HordeWorldSceneControls?.restoreImpression?.(div,activeSession,msg);
     container.appendChild(div);
     return div;
 }

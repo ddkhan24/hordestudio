@@ -363,6 +363,34 @@ function reason(result, requiredItem) {
 
 let pendingNarration;
 const lastDescription = new WeakMap();
+// A successful impression belongs to this exact in-memory message only.
+// Keep the full room description one click away, including every object
+// and witness. Never put generated flavor into the turn or the save.
+const impressions = new WeakMap();
+function presentImpression(target, message, node, place) {
+    const result = target?.querySelector(':scope > .msg-text');
+    if (!result || !message?.roomAction) return;
+    if (!node.isConnected) target.prepend(node);
+    // A single inventory receipt can be tucked under its close-up.
+    // Never hide a second event, a bystander's action or a choice.
+    const handling = ['take','place'].includes(message.roomAction) && !/[\r\n]/u.test(message.text);
+    if (!handling && (message.roomAction !== 'travel' || !place)) return;
+    const details = document.createElement('details');
+    details.className = 'world-room-details';
+    const summary = document.createElement('summary');
+    summary.textContent = handling ? 'Inventory change' : place + ' · Room details';
+    result.before(details);
+    details.append(summary,result);
+}
+function restoreImpression(row, session, message) {
+    const saved = impressions.get(message);
+    if (!saved || !session?.storyPrefs?.narrateActions || saved.session !== session
+        || saved.text !== message.text || saved.location !== message.location) return;
+    const node = document.createElement('span');
+    node.className = 'world-room-impression';
+    node.textContent = saved.prose;
+    presentImpression(row.querySelector('.msg-bubble'),message,node,saved.place);
+}
 function stopNarrating() {
     if (!pendingNarration) return;
     pendingNarration.controller.abort();
@@ -397,7 +425,7 @@ async function describeRoomResult(ports, world, session, action, text) {
     try {
         const previous = lastDescription.get(session);
         const prose = await ports.narrateRoomAction(world, session, action, text, controller.signal,
-            previous?.place === place ? previous.text : '');
+            previous && (previous.place === place || action.kind === 'travel') ? previous.text : '');
         if (!prose || controller.signal.aborted || pendingNarration !== request || !node.isConnected
             || ports.getCurrentWorldSession() !== session || ports.state.activeWorldId !== world.id
             || session._worldEpoch !== version || session.playerLocation !== place
@@ -406,6 +434,12 @@ async function describeRoomResult(ports, world, session, action, text) {
         const follow = !inspection && log.scrollHeight - log.clientHeight - log.scrollTop < 48;
         node.textContent = prose;
         node.setAttribute('aria-busy', 'false');
+        if (!inspection) {
+            const title = action.kind === 'travel'
+                ? root.HordeWorldPlayerView.scene(ports.worldForSession(world,session),session).locationName : '';
+            impressions.set(message,{ session, prose, text:message.text, location:message.location, place:title });
+            presentImpression(target,message,node,title);
+        }
         if (follow) log.scrollTop = log.scrollHeight;
     } catch {
         // The local result remains playable with an unavailable narrator.
@@ -926,6 +960,10 @@ async function interpret(ports,world,session,input,text,brain) {
     if (generation !== brain.snapshot().generation && brain.snapshot().status !== 'unavailable') return stale;
     if (!current()) { result?.mark('stale'); return stale; }
     if (result && !brain.current(result)) return stale;
+    if (binding.storyReason(result,command)) {
+        result?.mark('abstained');
+        return next;
+    }
     const sequence = binding.plan(result,command);
     let action, clarification;
     if (result && !['none','sequence','clarify'].includes(result.label)) {
@@ -1043,5 +1081,5 @@ function observeAction(ports,world,session,action,brain,text) {
     } catch { /* Optional observation must never prevent the original turn. */ }
 }
 
-root.HordeWorldSceneControls = { render, clearReview, roomContents, placement, visibleContents, visibleObjects, speakerObjects, physicalDoors, groundDoors, parse, execute, submit, stopNarrating, activeBout, boutHint };
+root.HordeWorldSceneControls = { render, restoreImpression, clearReview, roomContents, placement, visibleContents, visibleObjects, speakerObjects, physicalDoors, groundDoors, parse, execute, submit, stopNarrating, activeBout, boutHint };
 })(globalThis);

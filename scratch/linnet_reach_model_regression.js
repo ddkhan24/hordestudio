@@ -216,6 +216,61 @@ assert.equal(arrived(wipedFeet,'succeeded',[{...entry,to_location_id:'lr_market'
 assert.equal(arrived([arrivalStep,{kind:'transfer'}]),'');
 assert.equal(arrived([arrivalStep,{kind:'activity'}]),'');
 assert.equal(arrived([arrivalStep,arrivalStep]),'');
+// Run the same host binder used by /worlds/bind-turn. In a compiled
+// turn context and an action can share a source span. Only the typed leg
+// may change room, and a breath must not create a dynamic inventory item.
+{
+    const binding = require('../worlds/turn-binding');
+    const eventFields = ['type','actor_id','status','from_location_id','to_location_id'];
+    const contract = require('../worlds/scene-draft').schema({
+        events:{type:'array',items:{type:'object',required:[],
+            properties:Object.fromEntries(eventFields.map(k=>[k,{type:'string'}]))}}
+    }, 'scene_draft_v3');
+    const host = { turnId:'turn_attempt',prepareCertainEffects:true,resolvedActions:true,playerLocation:'lr_square',
+        outputLanguage:'en',presentActorIds:['lr_mara'],dynamicDiscovery:{enabled:true},
+        references:world.locations.map(({id,name})=>({id,name,type:'location'})) };
+    const bind = (...actions) => {
+        const result = binding.bind({protocol:'scene_draft_v3',actions},
+            {...host,input:actions.map(a=>a.request).join(' ')},contract);
+        assert(result.ok,JSON.stringify(result.errors));
+        return result.draft;
+    };
+    const physical = request => ({kind:'physical',request,status:'resolved',response:[{text:'A pause.'}],effects:{}});
+    const past = 'I walk right past the turn for Market Passage.';
+    const enter = 'I duck into Dispatch House.';
+    const typed = { ...physical(enter),kind:'travel',effects:{actor_move:[{actor_id:'player',to_location_id:'lr_dispatch'}]} };
+    const result = bind(physical(past),typed);
+    assert.deepEqual(result.actions.map(a=>a.action_effects),[{},typed.effects]);
+    assert.deepEqual(result.events.map(e=>[e.from_location_id,e.to_location_id]),[['lr_square','lr_dispatch']]);
+    assert.deepEqual(bind(physical('I take a breath.')).actions[0].action_effects,{});
+    const recall = 'I can almost hear my brother saying, "Go west."';
+    assert.deepEqual(bind(physical(recall)).speech,[]);
+    assert.deepEqual(bind(physical(recall+' I say, "East."')).speech.map(s=>s.quote),['East.']);
+    const reading = 'I read the Witness Slip.';
+    const omitted = proposal([{kind:'context',source_quote:recall.split('"')[0].trim()},
+        {kind:'observation',source_quote:reading,target_id:'lr_witness_slip'}],recall+' '+reading);
+    assert.equal(omitted.steps[0].source_quote,recall);
+    assert(!intent.recoverDialogue(recall,references));
+    const second = 'What does it say?';
+    const inspect = target => proposal([{kind:'observation',target_id:'lr_witness_slip',source_quote:reading},
+        {kind:'question',target_ids:[target],source_quote:second,utterance:second}],reading+' '+second);
+    assert.equal(inspect('lr_witness_slip').steps[1].kind,'observation');
+    assert.equal(inspect('lr_mara').steps[1].kind,'question');
+    const sequence = source => proposal([{kind:'other',source_quote:source},
+        {kind:'travel',destination_id:'lr_dispatch',source_quote:enter}], source+' '+enter);
+    for (const description of [past,'My sleeves are sticking to my wrists.','I take a breath.'])
+        assert.equal(sequence(description).steps[0].kind,'context',description);
+    for (const action of ['I walk past the turn and open the gate.','My sleeves are wet. I drop my key.'])
+        assert.notEqual(sequence(action).steps[0].kind,'context',action);
+    const watch = 'I watch the table for five minutes.';
+    const forecast = 'I want to see who brings the ledger.';
+    const waiting = [{kind:'wait',source_quote:watch}];
+    const timed = proposal(waiting,watch+' '+forecast);
+    assert.equal(timed.steps[0].minutes,5);
+    assert.equal(timed.steps[1].source_quote,forecast);
+    for (const other of ['I go east.', 'I open the door.', 'Unless she comes back.'])
+        assert.equal(proposal(waiting,watch+' '+other).steps[0].minutes,undefined);
+}
 const aside = 'I lower my voice.';
 const words = "Hey, sorry. Who gets hurt if I put the names up? And what's your name?";
 const line = aside + ' "' + words + '"';

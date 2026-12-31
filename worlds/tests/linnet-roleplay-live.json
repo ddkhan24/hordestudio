@@ -1,0 +1,310 @@
+{
+  "models": [
+    "deepseek/deepseek-v4.1-flash",
+    "google/gemma-4-31b-it"
+  ],
+  "trace": true,
+  "tinyBrain": "assist",
+  "freePlay": true,
+  "runs": [
+    {
+      "name": "rain",
+      "narrateActions": true,
+      "steps": [
+        "I take a breath, then another. for a second I can almost hear my brother saying, \"Go on, walk straight into Dispatch House and demand a name.\" yeah, right. I stay here by the ferry board and try to read what it actually says.",
+        "i walk right past the turn for Market Passage, or at least that's the plan until the rain starts going down my neck again. sod it. I duck into Dispatch House, wiping my feet as best i can.",
+        "I look at the clerk, then at the press. \"Sorry, this is going to sound stupid, but if I put a name on that board who gets the knock on the door tonight? And what should I call you?\"",
+        "I take a second to let that sink in. It’s the bit about the neighbours that sticks. Fine. I head up the stairs to Council Landing, trying not to make any more noise than the rain.",
+        "I go east through the door into the Registry Room.",
+        "I go back.",
+        "I head back down the stairs, feeling like a bit of an idiot. I'm going back to Dispatch House for the key, not out into the rain.",
+        "i take the registry key, then go up the stairs.",
+        "I go east through the door into the Registry Room.",
+        "I open the Witness Cabinet and take the Witness Slip.",
+        "I run a thumb along the edge of the Witness Slip. Wait, hang on. I read it again, slowly this time. Is there a name on the thing, and did they get the warning before the bell or after?",
+        "I head west to Council Landing then go downstairs to Dispatch House.",
+        "I put the registry key back on the dispatch counter.",
+        "@reload",
+        "I can't stop thinking about that hole where somebody's name should be. Putting the whole thing up for everyone to gawp at sounds like the fast way to find out who's lying. It also sounds like the fast way to get somebody's windows put in, and I can't exactly take that back afterwards.\n\nI pause here for one minute, still in Dispatch House. I read the Witness Slip again in the light from the window, just to be absolutely sure. What does it actually say about the warning bell? I'm leaving both settings alone for the moment.",
+        "@reload",
+        "File a protected review",
+        "@reload",
+        "I keep my hands off the press this time. The slot's already taken the slip, right? I lean closer to read it again. Did the name go out or did it stay off the copy?"
+      ],
+      "expect": {
+        "1": {
+          "at": "lr_square",
+          "review": false,
+          "speech.length": 0
+        },
+        "2": {
+          "at": "lr_dispatch",
+          "review": false
+        },
+        "3": {
+          "at": "lr_dispatch",
+          "review": false
+        },
+        "4": {
+          "at": "lr_council_stairs",
+          "review": false
+        },
+        "5": {
+          "at": "lr_council_stairs",
+          "added": 0,
+          "brain.outcome": "blocked",
+          "calls.length": 0,
+          "review": false
+        },
+        "6": {
+          "at": "lr_council_stairs",
+          "added": 0,
+          "review": true
+        },
+        "7": {
+          "at": "lr_dispatch",
+          "review": false
+        },
+        "8": {
+          "at": "lr_council_stairs",
+          "inventory": [
+            "lr_registry_key"
+          ],
+          "review": false
+        },
+        "9": {
+          "at": "lr_registry",
+          "review": false
+        },
+        "10": {
+          "inventory": [
+            "lr_registry_key",
+            "lr_witness_slip"
+          ],
+          "review": false
+        },
+        "11": {
+          "at": "lr_registry",
+          "review": false
+        },
+        "12": {
+          "at": "lr_dispatch",
+          "review": false
+        },
+        "13": {
+          "placements.lr_registry_key": [
+            "lr_dispatch",
+            "lr_front_desk",
+            "",
+            "on"
+          ],
+          "review": false
+        },
+        "14": {
+          "at": "lr_dispatch",
+          "inventory": [
+            "lr_witness_slip"
+          ]
+        },
+        "15": {
+          "at": "lr_dispatch",
+          "press": "ready",
+          "inventory": [
+            "lr_witness_slip"
+          ],
+          "review": false,
+          "minute": 1035
+        },
+        "16": {
+          "at": "lr_dispatch",
+          "press": "ready"
+        },
+        "17": {
+          "review": false
+        },
+        "18": {
+          "quest": "completed",
+          "press": "protected review",
+          "at": "lr_dispatch"
+        },
+        "19": {
+          "quest": "completed",
+          "press": "protected review",
+          "at": "lr_dispatch",
+          "review": false
+        }
+      },
+      "prose": {
+        "1": {
+          "contains": [
+            "quarter hour"
+          ],
+          "excludes": [
+            "dusk",
+            "you say",
+            "walk straight"
+          ]
+        },
+        "2": {
+          "excludes": [
+            "small gesture",
+            "make your way toward",
+            "settle into:",
+            "market passage"
+          ]
+        },
+        "11": {
+          "contains": [
+            "warning bell"
+          ]
+        },
+        "15": {
+          "contains": [
+            "before the warning bell"
+          ],
+          "excludes": [
+            "no mention of",
+            "nothing about a bell"
+          ]
+        },
+        "17": {
+          "contains": [
+            "sealed receipt"
+          ]
+        },
+        "19": {
+          "contains": [
+            "witness unnamed",
+            "still have the witness slip"
+          ]
+        }
+      },
+      "dialogue": {
+        "3": {
+          "speaker": "lr_mara",
+          "contains": [
+            "Mara"
+          ],
+          "excludes": [
+            "your brother"
+          ]
+        }
+      }
+    },
+    {
+      "name": "awning",
+      "narrateActions": true,
+      "steps": [
+        "I look across at Dispatch House and for about half a second I think, well, why not just ask the clerk? But no, I want to know how the paperwork actually gets there first. So I'm going north. I walk into Market Passage and get under the nearest awning.",
+        "I head east to Transfer Court and look around.",
+        "I take a breath, then let it out. The last thing I need is for somebody to decide I'm worth noticing. I stay right here and watch the table for five minutes. I want to see who actually brings the ledger, and who walks off with it.",
+        "I walk over to the Intake Office and go inside. No big dramatic entrance, i just want to get a look at where the paperwork ends up.",
+        "I open the records case and take the flood ledger.",
+        "@reload",
+        "I look down at the Flood Ledger. There's no point waving it at anybody if I can't even say what the problem is. I read the entries for the east gate side by side. Am I missing something or do those times not match?",
+        "I step east to Transfer Court.",
+        "I head west to Market Passage then walk south to Ferry Square.",
+        "I go inside Dispatch House. My sleeves are sticking to my wrists and there's a decent chance I'm tracking mud in all over the place, but whatever. One thing at a time.",
+        "Post a public hearing",
+        "@reload",
+        "I lean in for another look at the dispatch slot. Part of me wants to say, \"Forget it, let's do the other one instead.\" But the press has already printed the hearing, right? I check the slot again. Can a second notice still go out?"
+      ],
+      "confirmSteps": [
+        5
+      ],
+      "expect": {
+        "1": {
+          "at": "lr_market",
+          "review": false
+        },
+        "2": {
+          "review": false
+        },
+        "3": {
+          "at": "lr_transfer",
+          "minute": 1027,
+          "placements.lr_flood_ledger": [
+            "lr_intake",
+            "",
+            "lr_intake_case",
+            ""
+          ],
+          "review": false
+        },
+        "4": {
+          "at": "lr_intake",
+          "review": false
+        },
+        "5": {
+          "review": false
+        },
+        "6": {
+          "inventory": [
+            "lr_flood_ledger"
+          ]
+        },
+        "7": {
+          "review": false
+        },
+        "8": {
+          "review": false
+        },
+        "9": {
+          "at": "lr_square",
+          "review": false
+        },
+        "10": {
+          "at": "lr_dispatch",
+          "review": false
+        },
+        "11": {
+          "review": false
+        },
+        "12": {
+          "quest": "completed",
+          "press": "public hearing",
+          "at": "lr_dispatch"
+        },
+        "13": {
+          "quest": "completed",
+          "press": "public hearing",
+          "at": "lr_dispatch",
+          "review": false
+        }
+      },
+      "prose": {
+        "3": {
+          "contains": [
+            "sets down the Flood Ledger",
+            "picks up the Flood Ledger"
+          ],
+          "excludes": [
+            "Ivo Saye",
+            "Dax"
+          ]
+        },
+        "7": {
+          "contains": [
+            "closed before warning"
+          ]
+        },
+        "11": {
+          "contains": [
+            "public hearing posted"
+          ]
+        },
+        "13": {
+          "contains": [
+            "no second notice",
+            "still have the flood ledger"
+          ],
+          "excludes": [
+            "You say,",
+            "Forget it"
+          ]
+        }
+      }
+    }
+  ],
+  "concurrentPairs": 2
+}

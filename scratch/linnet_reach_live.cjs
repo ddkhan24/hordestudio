@@ -161,9 +161,23 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
         if (replay) {
             const snapshot = prior.turns[run.turns.length - 1];
             const reply = snapshot.calls[current.calls.length - 1];
+            // Both arrival prompts narrate a committed move. Require
+            // the same original request AND visible destination across
+            // those revisions. Other call types keep their prefix guard.
+            const before = reply?.messages?.[0]?.content || '';
+            const narration = /^The World Engine has (?:confirmed your arrival|already resolved this turn)\./u;
+            const sameArrival = () => {
+                if (!narration.test(before) || !narration.test(system) || !snapshot.audit?.confirmedArrival) return false;
+                const oldFrame = JSON.parse(reply.messages.at(-1).content);
+                const newFrame = JSON.parse(body.messages.at(-1).content);
+                return !!oldFrame.playerRequest && oldFrame.playerRequest === newFrame.playerRequest
+                    && (oldFrame.currentLocationName || oldFrame.place) === snapshot.place
+                    && (newFrame.currentLocationName || newFrame.place) === snapshot.place;
+            };
             if (snapshot.input !== current.input || !reply || reply.status !== 200
                 || reply.model !== model || reply.stream || entry.stream || !reply.output
-                || reply.messages?.[0]?.content?.slice(0, 24) !== system.slice(0, 24)) {
+                || (narration.test(system) && snapshot.audit?.confirmedArrival
+                    ? !sameArrival() : before.slice(0, 24) !== system.slice(0, 24))) {
                 entry.blocked = true;
                 run.errors.push('No matching recorded response');
                 return route.abort();
@@ -283,6 +297,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                         field('anchorId')||'',field('containerId')||'',field('spatialRelation')||'']];
                 }));
                 const messages=[...document.querySelectorAll('#world-messages-container .msg-text')];
+                const details = messages.at(-1)?.closest('.world-room-details');
                 const handlers=(s.turnEvents||[]).filter(e=>e.committed&&e.actor_id==='player'&&e.type==='inventory'&&e.item_id);
                 const witnesses=Object.fromEntries(handlers.map(e=>[e.item_id,e.witnessed_by||[]]));
                 const authoritative = getLocationRef(w,s.playerLocation);
@@ -299,6 +314,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                     impression:document.querySelector(s.history.length === count
                         ? '#world-room-action-feedback .world-room-impression'
                         : '#world-messages-container .msg:last-child .world-room-impression')?.textContent,
+                    detailTitle:details?.querySelector('summary')?.textContent,detailText:details?.querySelector('.msg-text')?.textContent,
                     text:s.history.length>count?messages.at(-1)?.innerText||'':'',raw:last?.text,role:last?.role,speech:last?.speechAttributions,feedback:get('world-room-action-feedback'),
                     error:get('world-turn-error-text'),cast:allowed,names:Object.fromEntries(view.names),actorStates,placements,witnesses,
                     lives,custody,stock,issues:physical.issues,
@@ -321,6 +337,9 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             if (job.freePlay && current.clockText !== null
                 && (!current.clockText?.endsWith(current.expectedTime) || current.mobileTime !== current.expectedTime))
                 fail('Desktop or mobile clock disagrees with saved time.');
+            if (current.added && current.source === 'travel' && current.impression
+                && (current.detailTitle !== current.place + ' · Room details' || !current.detailText?.includes(current.place)))
+                fail('Optional travel prose hid the wrong arrival or lost the exact room result.');
             if (job.freePlay && current.issues?.length) fail('Physical ledger inconsistency.');
             if (job.freePlay && (!current.locationName || current.place !== current.locationName || current.mobilePlace !== current.locationName))
                 fail('Desktop or mobile location disagrees with saved scene.');

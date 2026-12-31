@@ -174,6 +174,9 @@ function alignRequests(input, actions) {
             ? input.length : sourceWords[offset].start };
     });
 }
+function passingBy(phrase) {
+    return /^(?:walk|go|move|travel) (?:right |straight )?(?:past|by)\b/iu.test(phrase);
+}
 // Only explicit first-person acts can override a model's disposition. Keep
 // quoted speech, negation, questions and instructions to another actor out of
 // this guard; uncertain requests remain subject to the normal proof checks.
@@ -255,7 +258,8 @@ function playerIntentErrors(input, actions, spans, context) {
                 && event.status === 'completed')))
             errors.push({ reason: 'missing_player_pickup_proof', detail: `actions.${index}.effects.item_transfer`,
                 item_id: itemMatches[0].id, request });
-        const travelAct = act.travel || action.kind === 'travel';
+        // A landmark on the way is not the player's destination.
+        const travelAct = act.travel && !passingBy(act.body) || action.kind === 'travel';
         const destinationPhrase = travelAct
             ? act.body.match(/\b(?:to|into|through|in|nach|zu|zum|zur|durch|in\s+den|in\s+die)\s+(.+)$/iu)?.[1] || '' : '';
         const namedPlaces = travelAct
@@ -935,15 +939,21 @@ function bind(proposal, context, canonical) {
     // A model can attach dialogue to a physical action and then omit the
     // spoken words. Preserve exact source quotations independently of kind;
     // they are evidence of player speech, never proof of physical success.
+    const intent = root.HordeResolvedIntent || (typeof module !== 'undefined' && module.exports
+        ? require('./resolved-intent') : null);
+    const privateQuotes = intent?.privateQuotes?.(context.input) || [];
     const playerName = String(context.playerName || '').trim();
     const playerNarration = /^(?:i|ich|you|du)\b/iu.test(context.input.trim())
         || !!playerName && context.input.trim().toLocaleLowerCase()
             .startsWith(playerName.toLocaleLowerCase());
     proposal.actions.forEach((action, index) => {
         if (!Array.isArray(action.response) || !action.response.length) return;
-        const source = context.input.slice(requestSpans[index].start, requestSpans[index].end).trim();
+        const excerpt = context.input.slice(requestSpans[index].start, requestSpans[index].end);
+        const source = excerpt.trim();
+        const offset = requestSpans[index].start + excerpt.indexOf(source);
         const quotations = playerNarration || /^["„“«]/u.test(context.input.trim())
             ? [...source.matchAll(/["„“«]([^"“”»]{1,1200})["“”»]/gu)]
+            .filter(match => !privateQuotes.some(q => q.start === offset + match.index))
             .filter(match => !(context.references || []).some(ref => ref.type === 'npc'
                 && [ref.name, ...(ref.aliases || [])].some(name => {
                     if (!name) return false;
@@ -1042,7 +1052,11 @@ function bind(proposal, context, canonical) {
             const response = Array.isArray(action.response) ? action.response[0] : null;
             if (!response) return;
             response.events = Array.isArray(response.events) ? response.events : [];
-            if (action.kind === 'physical' && !(action.effects.interactable_transition || []).length) {
+            // Compiled steps already contain the selected effects. A bound
+            // request can also include adjoining thoughts and gestures.
+            // Witness the effects below, without inferring a second action.
+            const infer = context.resolvedActions !== true;
+            if (infer && action.kind === 'physical' && !(action.effects.interactable_transition || []).length) {
                 const normalizedRequest = request.normalize('NFKC').toLocaleLowerCase();
                 const candidates = references.filter(ref => ref.type === 'item'
                     && ref.locationId === playerPlace && ref.reachable !== false
@@ -1082,7 +1096,7 @@ function bind(proposal, context, canonical) {
                         detail: `actions.${index}`, activity });
                 }
             }
-            if (context.dynamicDiscovery?.enabled === true
+            if (infer && context.dynamicDiscovery?.enabled === true
                 && ['physical', 'observation', 'speech', 'question', 'other'].includes(action.kind)
                 && !(action.effects.item_introduce || []).length
                 && !(action.effects.item_transfer || []).length) {
@@ -1121,16 +1135,16 @@ function bind(proposal, context, canonical) {
                 && ['take', 'pickup', 'add', 'gain'].includes(event.action));
             const movementEvent = response.events.find(event => event.type === 'movement'
                 && event.actor_id === 'player' && event.status === 'completed');
-            const pickup = action.kind === 'physical'
+            const pickup = infer && action.kind === 'physical'
                 && (/^(?:take|pick\s+up|grab|collect|nehme|nimm|hebe\s+auf|greife|schnappe\s+mir)\b/iu.test(phrase)
                     || !!inventoryEvent);
             const objectEffect = ['item_transfer', 'item_consume',
                 'interactable_transition', 'contextual_object_introduce'].some(type =>
                 (action.effects?.[type] || []).length);
-            const travel = ['travel', 'physical'].includes(action.kind)
+            const travel = infer && ['travel', 'physical'].includes(action.kind)
                 && (!!movementEvent && !pickup
                     || (action.effects?.actor_move || []).length
-                    || !objectEffect && /^(?:walk|go|move|travel|enter|gehe|laufe|betrete|reise)\b/iu.test(phrase));
+                    || !objectEffect && !passingBy(phrase) && /^(?:walk|go|move|travel|enter|gehe|laufe|betrete|reise)\b/iu.test(phrase));
             if (travel && action.kind === 'physical') {
                 action.kind = 'travel';
                 repairs.push({ type: 'classify_certain_travel', detail: `actions.${index}` });

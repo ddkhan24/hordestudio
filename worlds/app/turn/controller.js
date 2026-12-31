@@ -78,6 +78,14 @@ async function narrateRoomAction(world, session, action, result, signal, lastDes
         const claimed = ports.detectNarratedLocation?.(view,session,prose);
         if ((claimed && claimed.id !== session.playerLocation)
             || globalThis.HordeWorldActionBinding?.contradiction(view,session,action,prose)) return '';
+        // An inventory close-up should add detail beyond the receipt.
+        // Decline generic restatements so the exact item stays in view.
+        if (['take','place'].includes(action.kind) && subject?.name) {
+            const words = str => String(str || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+            const known = new Set(words(text + ' the it in is your hand hands rests sits lies now on'));
+            if (!words(prose).includes(words(subject.name).at(-1))
+                || words(prose).every(word => known.has(word))) return '';
+        }
         if (facts.handling && !HordeWorldNarration.matchesHandling(prose, facts.handling)) return '';
         if (focus && ['look', 'travel', 'place'].includes(action.kind)
             && !HordeWorldNarration.matchesPosition(prose, focus)) return '';
@@ -563,7 +571,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             response_format: { type: 'json_schema', json_schema: {
                 name: 'resolved_intent_v1', schema: HordeResolvedIntent.schema() } },
             messages: [
-                { role: 'system', content: `Interpret the player's complete message as ordered resolved_intent_v1 steps. Understand German, English, and mixed-language actions, questions, direct and indirect speech equally. Schema keys and enum values remain canonical English identifiers regardless of input language. Preserve names, source text, dialogue meaning, and intentional language switching; never translate source_quote or utterance. Map references by meaning to supplied canonical IDs, never invent translated IDs. Return only schema-matching JSON. Emit one step for each requested action, including attempted, blocked, redundant, and conditional actions. Use exact, non-overlapping source_quote spans in input order; preserve all meaningful text, assigning non-action clauses to context steps. Never split a single source span into duplicate or overlapping actions. For an explicit condition, set depends_on to the earlier action step_index with outcome succeeded; never predict whether it succeeds. Otherwise omit depends_on or use an empty array []. Step zero never has depends_on; no step may depend on itself. Resolve known IDs only from WORLD REFERENCES. If a physical object is named in the message or visible current-location description but has no supplied ID, keep its exact noun phrase in item_id, anchor_id, from_anchor_id, container_id or target_id as appropriate. Never invent an ID. A missing object ID does not change a transfer or interaction into other; the engine resolves identity and existence afterward. Current committed object positions override older description prose. WORLD REFERENCES.npcs lists known NPCs and their current locations; present is true only at the player's current location. Use the exact npc.id for recipient_id and NPC targets, including when the NPC is elsewhere. Do not infer presence from a name alone. Use travel with destination_id for player movement by any route; doors are travel unless the player explicitly opens, closes, locks, unlocks, uses, or operates them, which is interaction with operation and target_id. Use transfer with REQUIRED fields operation (take, drop, give, consume, or move) and item_id, using a canonical ID when available and a noun phrase otherwise. Do not place an operation in activity or to_state. Give additionally requires recipient_id. Use observation for looking or reading, speech for spoken words, question for a question addressed to someone, wait with minutes only when the player explicitly specifies a duration. For waiting for a reply or event, omit minutes or set minutes:null; never guess a default duration, gesture for a momentary gesture, appearance for a requested clothing change with the exact outfit phrase, and activity for a requested lasting activity or posture. For speech or questions, include only words explicitly supplied as spoken content; never invent or elaborate a quotation. If the player asks someone about a topic without specifying exact words, use the exact request phrase as utterance. Preserve only canonical listeners. Use other only for an action that has no supported type. Include only fields relevant to each step; do not add empty or unrelated fields. The World Engine chooses routes and decides all access, resource, item, door, movement, and action outcomes. Never narrate or claim results.` },
+                { role: 'system', content: `Interpret the player's complete message as ordered resolved_intent_v1 steps. Understand German, English, and mixed-language actions, questions, direct and indirect speech equally. Schema keys and enum values remain canonical English identifiers regardless of input language. Preserve names, source text, dialogue meaning, and intentional language switching; never translate source_quote or utterance. Map references by meaning to supplied canonical IDs, never invent translated IDs. Return only schema-matching JSON. A quotation inside a memory, a hypothetical or an unspoken thought is context. Keep it with the surrounding thought, including its original quote marks. Do not turn it into speech. A passing gesture or a thought is not an ongoing activity. For a stationary timed watch, include minutes in a wait step and include why the player watches as context. Use observation with target_id for reading or handling a document already in hand. Emit one step for each requested action, including attempted, blocked, redundant, and conditional actions. Use exact, non-overlapping source_quote spans in input order; preserve all meaningful text, assigning non-action clauses to context steps. Never split a single source span into duplicate or overlapping actions. For an explicit condition, set depends_on to the earlier action step_index with outcome succeeded; never predict whether it succeeds. Otherwise omit depends_on or use an empty array []. Step zero never has depends_on; no step may depend on itself. Resolve known IDs only from WORLD REFERENCES. If a physical object is named in the message or visible current-location description but has no supplied ID, keep its exact noun phrase in item_id, anchor_id, from_anchor_id, container_id or target_id as appropriate. Never invent an ID. A missing object ID does not change a transfer or interaction into other; the engine resolves identity and existence afterward. Current committed object positions override older description prose. WORLD REFERENCES.npcs lists known NPCs and their current locations; present is true only at the player's current location. Use the exact npc.id for recipient_id and NPC targets, including when the NPC is elsewhere. Do not infer presence from a name alone. Use travel with destination_id for player movement by any route; doors are travel unless the player explicitly opens, closes, locks, unlocks, uses, or operates them, which is interaction with operation and target_id. Use transfer with REQUIRED fields operation (take, drop, give, consume, or move) and item_id, using a canonical ID when available and a noun phrase otherwise. Do not place an operation in activity or to_state. Give additionally requires recipient_id. Use observation for looking or reading, speech for spoken words, question for a question addressed to someone, wait with minutes only when the player explicitly specifies a duration. For waiting for a reply or event, omit minutes or set minutes:null; never guess a default duration, gesture for a momentary gesture, appearance for a requested clothing change with the exact outfit phrase, and activity for a requested lasting activity or posture. For speech or questions, include only words explicitly supplied as spoken content; never invent or elaborate a quotation. If the player asks someone about a topic without specifying exact words, use the exact request phrase as utterance. Preserve only canonical listeners. Use other only for an action that has no supported type. Include only fields relevant to each step; do not add empty or unrelated fields. The World Engine chooses routes and decides all access, resource, item, door, movement, and action outcomes. Never narrate or claim results.` },
                 { role: 'system', content: 'For take, supply just item_id and operation, never container_id. When the player puts a held item inside a registered open container, use transfer operation drop with item_id and container_id. The container_id is the exact registered interactable ID. Do not use give or recipient_id for a container. Ordinary drop without a container omits container_id. The engine checks whether the container is open and reachable. For a quantity request such as three pairs, set transfer.quantity to the requested number. For all or alle, use the currently available quantity of the canonical item in WORLD REFERENCES.items. For a registered interactable with an authored transition, use interaction with target_id and to_state for the requested resulting state; the engine checks the transition and any required item. If several transitions are possible and no result is specified, do not invent one. For speech or question to an NPC, set social_purpose:action_request only if the player asks that NPC to perform a concrete action in the world. Use social_purpose:conversation for information exchange, greetings, or feelings. This classifies the player request only; it never asserts NPC agreement or success.' },
                 { role: 'system', content: 'Spatial item placement is a fifth transfer operation: move. Use move with anchor_id and relation for directly moving a loose item to a local surface. Use drop with anchor_id and relation when the player already holds it. Use take, then drop for an explicit pickup followed by placement. For take, from_anchor_id is an expected current position. If WORLD REFERENCES.items shows a confirmed anchor for the item and the player names a source surface, put the player-named source in from_anchor_id even when it differs from the stored anchor; the engine must check the contradiction. If the item has no confirmed anchor, omit from_anchor_id even when the player names a source surface; descriptive prose is not a committed position. Omit anchor_id on take. Resolve destination anchors from registered local entities when possible; otherwise preserve the noun phrase for later evidence checks. Keep the same item reference across both steps. Relation always describes the item relative to anchor_id: if an item is placed on a surface near another object, use the surface as anchor_id and on as relation; the nearby object is context, not a second anchor. The engine validates all positions.' },
                 { role: 'system', content: 'A single greeting or question to two named NPCs is one speech or question step with both canonical IDs in target_ids. Keep the full address and quoted words in its one source_quote. If the player first observes, gestures, or addresses another NPC, preserve those earlier actions as separate ordered steps. WORLD REFERENCES.activeAddresseeIds contains only the last confirmed player-speech addressee who is still physically present; it is a dialogue cue, not evidence that the NPC accepted or performed anything. An imperative or short continuation addressed to that NPC is player speech with social_purpose:action_request, never the player performing that action. A statement that an NPC acts does not itself authorize a completed NPC event. For stateful player appearance and activity set actor_id:player only when the player is clearly the actor; leave genuine ambiguity unresolved.' },
@@ -648,7 +656,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             }
             let normalizedProposal = HordeResolvedIntent.normalizeProposal(parsed, {
                 input,
-                people: references.currentLocation.people,
+                currentLocationId: current.id, people: references.currentLocation.people,
                 activeAddresseeIds,
                 references: [...known, ...(references.items || [])
                     .map(item => ({ ...item, type: 'item' }))]
@@ -672,13 +680,14 @@ async function executeWorldTurn(commandOrReroll = null) {
                     // request and the scene are already in the conversation.
                     { role: 'user', content: `Start over. Use one step per distinct action. Keep travel as a move even when preceded by a rejected alternative. Never repeat a span. Check coverage near ${JSON.stringify(coverage.excerpt)}. Return a complete resolved_intent_v1 proposal with ordered, non-overlapping source_quote spans from the original PLAYER MESSAGE. Include every requested action and context in German or English as written. Keep canonical IDs and dependencies. Do not claim outcomes.` }] };
                 turnCallAudit.intentInterpretationCalls++;
-                const repaired = await fetchWorldTurnJSON('resolvedIntentRepair', repairBody, init);
+                const repair = HordeWorldModelClient.intentCoverageRetry(body,turnProvider) || repairBody;
+                const repaired = await fetchWorldTurnJSON('resolvedIntentRepair', repair, init);
                 const repairProposal = repaired.response.ok
                     ? HordeWorldModelClient.structuredCompletion(repaired.data) : null;
                 if (repairProposal?.protocol === 'resolved_intent_v1'
                     && Array.isArray(repairProposal.steps)) {
                     normalizedProposal = HordeResolvedIntent.normalizeProposal(repairProposal, {
-                        input, people: references.currentLocation.people,
+                        input, currentLocationId: current.id, people: references.currentLocation.people,
                         activeAddresseeIds,
                         references: [...known, ...(references.items || [])
                             .map(item => ({ ...item, type: 'item' }))]
@@ -708,6 +717,22 @@ async function executeWorldTurn(commandOrReroll = null) {
                 && input.startsWith(gesture.source_quote)) {
                 const displayed = globalThis.HordeRpgSimulation?.displayedItem(view, canonicalSess, gesture.source_quote);
                 if (displayed && gesture.target_ids[0] === displayed.id) delete gesture.target_ids;
+            }
+            // A gesture can carry an object ID in the provider's NPC
+            // target list. A touch of a held document before reading has
+            // no separate mechanical effect. Require an actual owned copy.
+            for (const step of normalizedProposal.steps) {
+                if (!['gesture','activity','other'].includes(step.kind) || step.depends_on?.length
+                    || step.recipient_id || step.actor_id && step.actor_id !== 'player'
+                    || !normalizedProposal.steps.some(s => s.kind === 'observation')
+                    || !/^i (?:run|trace|slide|rub|draw) (?:a|my) (?:thumb|finger|fingertip) (?:along|over|across) (?:the (?:edge|surface|corner) of )?(?:the |my )?[^.?!,]+[.!]?$/iu.test(step.source_quote.trim())) continue;
+                const touched = view.entities.filter(item => item.type === 'item' && item.properties?.readable
+                    && item.name && step.source_quote.trim().replace(/[.!]$/u,'').toLowerCase().endsWith(' '+item.name.toLowerCase())
+                    && physical?.items.get(item.id)?.ownerId === 'player');
+                if (touched.length !== 1 || step.target_ids && !Array.isArray(step.target_ids)
+                    || [step.target_id,...(step.target_ids || [])].some(id => id && id !== touched[0].id)) continue;
+                normalizedProposal.steps[normalizedProposal.steps.indexOf(step)] = {
+                    kind:'observation',source_quote:step.source_quote,target_id:touched[0].id };
             }
             // Keeping hold of an already held item is background to a read,
             // not a second pickup. Never create an item from this context.
@@ -756,14 +781,15 @@ async function executeWorldTurn(commandOrReroll = null) {
                         { role: 'assistant', content: JSON.stringify(previous) },
                         { role: 'user', content: `Reassess the previous resolved_intent_v1 proposal. ${feedback} Split a compound request into non-overlapping source_quote spans and preserve dependencies. Use other only if no supported kind actually applies. Resolve only supplied IDs; preserve an unknown object's noun phrase for later object resolution. Return the complete proposal as schema-matching JSON without inventing actions, objects or outcomes.` }] };
                     turnCallAudit.intentInterpretationCalls++;
-                    const repaired = await fetchWorldTurnJSON('resolvedIntentRepair', repairBody, init);
+                    const compact = HordeWorldModelClient.intentCoverageRetry(body, turnProvider);
+                    const repaired = await fetchWorldTurnJSON('resolvedIntentRepair', compact || repairBody, init);
                     if (!repaired.response.ok)
                         throw HordeWorldModelClient.responseError(repaired.response, repaired.data);
                     const repairProposal = HordeWorldModelClient.structuredCompletion(repaired.data);
                     const candidate = repairProposal?.protocol === 'resolved_intent_v1'
                         && Array.isArray(repairProposal.steps)
                         ? HordeResolvedIntent.normalizeProposal(repairProposal, {
-                            input, people: references.currentLocation.people,
+                            input, currentLocationId: current.id, people: references.currentLocation.people,
                             activeAddresseeIds,
                             references: [...known, ...(references.items || [])
                                 .map(item => ({ ...item, type: 'item' }))]
@@ -1402,8 +1428,16 @@ async function executeWorldTurn(commandOrReroll = null) {
             const passages = prose.split(/\n\s*\n/u).map(p => p.trim()).filter(Boolean);
             const unique = passages.filter((passage, index) => index === 0
                 || passage.trim() !== passages[index - 1].trim());
+            const nearby = arrival.presentPeople || [];
+            const visibleNotes = witnessedMovement.filter(note => {
+                if (note.kind !== 'arrival') return true;
+                const name = nearby.find(person => person.id === note.actorId)?.name;
+                if (!name) return true;
+                const label = name.replace(/^(?:a|an|the) /i,'').toLowerCase();
+                return !unique.some(para => para.toLowerCase().includes(label));
+            });
             return (0, __hordeExtractPorts_____.worldNarrationWithArrivalPeople)(canonicalWorld, beforeSession,
-                afterSession, input, [witnessedMovement.map(note => note.text).join(' '),
+                afterSession, input, [visibleNotes.map(note => note.text).join(' '),
                     unique.join('\n\n')].filter(Boolean).join('\n\n'));
         };
         if (['committed_contextual_state', 'semantic_contextual_observation',
@@ -1456,7 +1490,7 @@ async function executeWorldTurn(commandOrReroll = null) {
                 globalThis.HordeWorldPlayerView.scene(sceneView,beforeSession));
             const elapsed = wait[0].minutes_elapsed;
             turnCallAudit.resolvedIntentNarration = { accepted:true, source:'witnessed_wait' };
-            return ['You wait ' + elapsed + (elapsed === 1 ? ' minute.' : ' minutes.'), ...notes].join(' ');
+            return globalThis.HordeWorldPlayerView.watchPassage(elapsed,notes);
         }
         const sceneFacts = globalThis.HordeWorldPlayerView.narrationContext(sceneView, afterSession,
             __hordeExtractPorts_____.resolveWorldExitTarget, canonicalSess.history,
@@ -1606,8 +1640,15 @@ async function executeWorldTurn(commandOrReroll = null) {
         body.max_tokens = turnOutputLimit(body.max_tokens, body.model);
         const quietMovement = sceneView.actionRules?.unified && intent.steps.some(step => step.kind === 'travel')
             && !intent.steps.some(step => ['question', 'speech'].includes(step.kind)) && !evidence.playerSpeech.length;
-        if (quietMovement) body.messages.splice(-1, 0, { role: 'system', content:
-            'This is a movement turn without conversation. Follow narrativeVoice if supplied. Describe the change in surroundings from the player’s position. Start at the confirmed destination if the move succeeded. Keep counts and physical details consistent with scene. Doors and locks stay as recorded unless confirmedEffects changed them. Use at most 80 words. Do not make anyone speak, give directions or announce a deadline. No invented signs, papers or new evidence. Name the outcome of each attempted action, including any barrier that stopped the player. Use only details the player could perceive without another action. A closed door tells you nothing about who is beyond it. presentPeople is exhaustive. If empty, no one else is visible. Present people at a former location cannot appear here.' });
+        if (quietMovement && arrived) {
+            // A single confirmed arrival needs only the destination and
+            // visible detail. Other rooms and written instructions on
+            // fixtures can otherwise become invented props in the scene.
+            body.messages = HordeWorldNarration.arrivalMessages(
+                (0, __hordeExtractPorts_____.worldOutputLanguageInstruction)(canonicalWorld), evidence);
+            body.max_tokens = Math.min(320, body.max_tokens);
+        } else if (quietMovement) body.messages.splice(-1, 0, { role: 'system', content:
+            'This is a movement turn without conversation. Follow narrativeVoice if supplied. Pick up a detail the player just gave you, then show what changes within reach or earshot at the destination. One paragraph. Avoid routine openings about rain, smells or the air. No roll call. The engine prints witnessedNpcMovement separately. Do not repeat it. Use the public scene rather than guessing a door state, object or NPC task. Start at the confirmed destination if the move succeeded. Keep counts and physical details consistent with scene. Doors and locks stay as recorded unless confirmedEffects changed them. Use at most 80 words. Do not make anyone speak, give directions or announce a deadline. No invented signs, papers or new evidence. Name the outcome of each attempted action, including any barrier that stopped the player. Use only details the player could perceive without another action. A closed door tells you nothing about who is beyond it. presentPeople is exhaustive. If empty, no one else is visible. Present people at a former location cannot appear here.' });
         const quietLook = !evidence.playerSpeech.length && HordeWorldNarration.quietLook(input)
             && !evidence.confirmedEffects.length && outcomes.every(action => !action.state_change && action.outcome === 'succeeded')
             && intent.steps.every(step => ['observation', 'context', 'question', 'activity', 'gesture', 'wait'].includes(step.kind)
@@ -1640,11 +1681,12 @@ async function executeWorldTurn(commandOrReroll = null) {
             });
             if (!response.ok) return report(`model_http_${response.status}`);
             if (data?.choices?.[0]?.finish_reason === 'length') return report('truncated_narration');
-            const generated = String((0, __hordeExtractPorts_____.scrubNarrativeArtifacts)(
+            let generated = String((0, __hordeExtractPorts_____.scrubNarrativeArtifacts)(
                 data?.choices?.[0]?.message?.content || '')).trim();
             if (quietMovement && (0, __hordeExtractPorts_____.worldOutputLanguage)(canonicalWorld) === 'en') {
                 const contradicted = globalThis.HordeWorldActionBinding?.contradiction(sceneView,afterSession,{kind:'travel'},generated);
-                if (contradicted || /\b(?:door|gate|lock|latch)\b[^.!?\n]{0,35}\b(?:clicks?|swings?|slams?|snaps?|falls?) (?:open|shut|closed)\b/i.test(generated))
+                if (arrived && !contradicted) generated = HordeWorldNarration.arrivalPassage(generated, arrival.scene);
+                if (contradicted || !generated || HordeWorldNarration.unconfirmedAction(generated))
                     return report('unsupported_movement_detail');
             }
             const visible = quietView ? HordeWorldNarration.observation(generated, sceneView, quietView)
@@ -4437,7 +4479,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                                 && sess.entityStates[npc.id].location === sess.playerLocation)
                                 .map(npc => npc.id),
                             dynamicDiscovery: dynamicBinding,
-                            prepareCertainEffects: true,
+                            prepareCertainEffects: true, resolvedActions: !!resolvedIntentDraft,
                             universalCheckRules: gameRules.universalChecks?.enabled === true
                                 ? gameRules.universalChecks.rules || [] : [],
                             allowCommitments: ruleModules.livingWorld,
@@ -4824,7 +4866,9 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                             });
                         }
                     });
-                    let confirmedNarrative = linked.narrative;
+                    let confirmedNarrative = resolvedIntentSafeFallback
+                        ? [...new Set(linked.narrative.split(/\n\n+/u))].join('\n\n')
+                        : linked.narrative;
                     if (deterministicMoveDraft && !resolvedIntentDraft
                         && linked.confirmedEffects.some(effect =>
                         effect.type === 'actor_move' && effect.payload?.actor_id === 'player'))

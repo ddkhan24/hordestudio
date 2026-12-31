@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const bundled = require('../assets/worlds/bundled-content');
 const notes = require('../worlds/bundled/writing');
+require('../worlds/resolved-intent');
 const writing = require('../worlds/narration');
 const pov = require('../worlds/player-view');
 const turns = require('../worlds/turn-context');
@@ -60,6 +61,12 @@ const history = [{ role: 'user', text: 'Hello.', witnesses: ['priest','other'] }
 assert.deepEqual(writing.conversation(history, 'priest', 'abandoned'),
     [{ role: 'player', text: 'Hello.' }, { role: 'self', text: 'Welcome.' }]);
 assert.deepEqual(writing.conversation(history, 'other'), []);
+// Presence alone is not a licence to read the player's mind. Empty
+// speechAttributions is an authoritative silent turn, even on a reload.
+const thought = {role:'user', witnesses:['priest'],text:'I almost say, "Look behind you."'};
+const silent = {role:'dm',witnesses:['priest'],text:'It is raining.',speechAttributions:[]};
+assert.deepEqual(writing.conversation([thought,silent], 'priest'),[]);
+assert.deepEqual(writing.conversation([thought,{role:'dm',text:'Yes.'}], 'priest'),[]);
 const cast = [person, { id: 'other', name: 'a merchant', visible: true, reachable: true }];
 const question = 'I ask the priestess, “What happened?”';
 const target = writing.addressedQuestion(question, cast);
@@ -132,8 +139,18 @@ assert.equal(writing.dialogueLine(excuse, finding, 'Did you see me put it there?
 const witness = { ...finding, nearby: [{ ...finding.nearby[0], witnessedPlacement: true }] };
 assert.equal(writing.dialogueLine(excuse, witness, 'How do you know?', 'en'), 'I saw you set it down.');
 const clerk = { ...person, topics: [{ topic: 'notice', reply: 'I struck out WEATHER. The space is blank.' }] };
+const responsible = writing.speaker({...clerk, nearby:[{name:'Brass Press'}]},
+    'I glance at the press. "If I put the name up, who gets blamed? What should I call you?"');
+assert.equal(responsible.topics[0].reply,clerk.topics[0].reply);
+assert.equal(responsible.introductionName,npc.name);
 const invented = { basis: 'I struck out WEATHER.', quote: 'I read the original.', spare: 'I signed the order.' };
 assert.equal(writing.dialogueLine(invented, clerk, 'How do you know?', 'en'), 'I struck out WEATHER. That much I know.');
+const detail = 'Three bulbs hum over the brass press.';
+assert.equal(writing.arrivalPassage('A door clicks shut. '+detail+' It closes behind you.', detail),detail);
+assert.equal(writing.arrivalPassage('The latch snaps open. They come closer.', detail),'');
+const vote = {...clerk, topics:[{topic:'risk', reply:'A protected review keeps the witness unnamed.'}]};
+const correct = 'A protected review keeps the witness unnamed.';
+assert.equal(writing.dialogueLine({quote:correct,spare:'It keeps you unnamed.'}, vote, 'Who is named?', 'en'), correct);
 const observe = value => writing.observation(value, world, view);
 assert.equal(observe('Light on the glass. The lid clicks shut.'), 'Light on the glass.');
 assert.equal(observe('She secretly hopes you leave.'), room.description);

@@ -213,7 +213,26 @@ function plan(result, text) {
     }
     return { steps:actions, automatic:result.score>=.99 && actions.every(automaticStep) };
 }
+// Abstaining hands the original draft to the full scene interpreter.
+// These are vetoes, never a way to authorize part of a longer message.
+function storyReason(result, text) {
+    const s = String(text || '').trim();
+    if (!s || s.length > 512) return 'long';
+    const speech = /["“”„«»]|(?:^|\s)['‘][^'’\n]+['’](?=\s|[.,!?]|$)/u.test(s);
+    const directions = new Set((s.toLowerCase().match(motion) || []).map(direction));
+    if (!speech && /\b(?:or|either|instead|unless|if)\b/i.test(s) && directions.size > 1) return '';
+    if (speech || /\b(?:say|ask|tell|whisper|mutter|murmur|reply|call out|shout|joke|laugh|confess|explain|answer|blurt|hiss|remark)\b/iu.test(s)) return 'dialogue';
+    if (/\b(?:in theory|in my (?:head|mind|imagination|memory)|only if|as soon as|nowhere near|through the motions|stop myself|except I (?:actually )?don['’]?t|don['’]?t go (?:inside|in|through)|stop (?:just )?(?:short of|before)|walk (?:straight |right )?(?:past|by))\b|\?\s*no\b/iu.test(s)) return 'unperformed';
+    // A classifier without an actionable prediction does not own the
+    // composer. Keep short, genuinely underspecified commands for review.
+    const narrative = /[.!?…]\s+\S|\n|\b(?:as if|like a|on the edge of|point to|at the thought|on (?:his|her|their|my) face)\b/iu.test(s)
+        || /^(?:i\s+)?(?:take (?:a |another )?(?:deep )?(?:breath|moment|second|look at|sip|beat)|look (?:up at|over at|away|down at)|open my (?:mouth|eyes)|turn (?:my|to|toward|towards)|move my|put my (?:hands?|fingers?|weight|back|head)|step (?:aside|closer)|run (?:a|my) (?:hand|finger)|pull (?:a|my) face)\b/iu.test(s);
+    if ((narrative && !plan(result,s)?.automatic) || result?.reason === 'unsupported') return 'narrative';
+    return '';
+}
+
 function needsChoice(result,text) {
+    if (storyReason(result,text)) return false;
     // A possessive name can contain an apostrophe. It cannot turn an
     // unresolved request into an authorized move. Let reported speech pass.
     text = text.trim().replace(/^i\s+(?:slowly|quietly|quickly|carefully)\s+/i, 'I ');
@@ -222,13 +241,24 @@ function needsChoice(result,text) {
         && new Set((text.toLowerCase().match(motion) || []).map(direction)).size > 1) return true;
     if (!/^\s*(?:i\s+)?(?:go|walk|move|head|step|enter|wander|run|take|pick|grab|put|pull|remove|wear|slip|make|return|travel|climb|open|close|turn|drop|inspect|place|choose|follow|pass|look|dash|rush|sneak|stride|stroll|cross|drift|duck|hurry|leave|collect|pocket|set|lay)\b/i.test(text)) return false;
     if (/\b(?:i (?:say|read|tell)|in my (?:imagination|memory|head|thoughts)|in a dream|in the (?:photo|picture)|walk (?:right )?by|(?:step|move) away from)\b/i.test(text)) return false;
-    // A conversation or multiple sentences with narrative context belong
-    // to the full interpreter. Keep alternate destinations for review.
-    if (result?.label === 'none' && !/\b(?:or|either|instead|unless|if|but)\b/i.test(text)
-        && (/\b(?:and|then)\s+(?:i\s+)?(?:ask|say|tell|call|whisper|greet|shout)\b/i.test(text)
-            || /[.]\s+[A-Z]/u.test(text))) return false;
-    return ['sequence','clarify'].includes(result?.label)
-        || /\b(?:then|or|either|instead|other|there|which|that way|back|stairs|exit|one of|unless|if|but)\b|[,;]/i.test(text)
+    // A verb or punctuation alone is weak evidence. When the model
+    // abstains or asks for clarification, interrupt only for a plausible
+    // route, competing choices, an object command or linked operations.
+    if (!result || ['none','clarify'].includes(result.label)) {
+        const request = text.replace(/^i\s+/i,'');
+        const route = /^(?:go|walk|move|head|step|enter|wander|run|climb|travel|return|dash|rush|sneak|stride|stroll|cross|drift|duck|hurry|leave|take)\b/i.test(request);
+        if (route && (/\b(?:north|south|east|west|upstairs|downstairs|stairs|exit|entrance|doorway|inside|outside)\b/i.test(request)
+            || /^\S+\s+(?:back|there|left|right|up|down|out|in|that way)(?:\s+where\b.*)?[.! ]*$/i.test(request)
+            || /\b(?:into|towards?|through|to|for|between|over)\s+(?:the|a|an|my|that|this|either|whichever|there)\b/i.test(request)
+                && !/\b(?:when|while|as if|stop|pretend)\b/i.test(request)
+            || /^enter\s+(?:the|a|an|which|whichever)\b/i.test(request))) return true;
+        if (/\b(?:or|either|instead|one of|other (?:one|door|exit)|which|whichever)\b/i.test(request)
+            || route && /\b(?:other|that) way\b/i.test(request)) return true;
+        if (/\b(?:then|and|unless|if)\s+(?:i\s+)?(?:go|walk|head|enter|move|step|grab|open|take|pick|put|wear|remove|leave|drop|place|set|slip|look|inspect|turn|climb|pull)\b/i.test(request)) return true;
+        return /^(?:take|put|pull|slip|remove|wear|grab|pick|drop|open|close|set|place)\s+(?:off |on |up )?(?:the |my |a |an )?[\p{L}-]+(?: [\p{L}-]+){0,4}[.! ]*$/iu.test(request)
+            && result?.label === 'clarify';
+    }
+    return result.label === 'sequence' || /\b(?:then|or|either|instead|other|there|which|that way|back|stairs|exit|one of|unless|if|but)\b|[,;]/i.test(text)
         || /\band\b/i.test(text) && !/^unlock and open\b/i.test(text)
         || /^(?:i\s+)?(?:go|walk|move|head|step|enter|wander|run|climb|travel|return|dash|rush|sneak|stride|stroll|cross|drift|duck|hurry)\b/i.test(text.trim());
 }
@@ -330,7 +360,7 @@ function contradiction(view, session, action, prose) {
     }
     return false;
 }
-const api = { commandText, contradiction, bind, plan, sameReferent, needsChoice, automaticStep, changeEquipment, applyClothing, clothing, garment, setAside };
+const api = { commandText, storyReason, contradiction, bind, plan, sameReferent, needsChoice, automaticStep, changeEquipment, applyClothing, clothing, garment, setAside };
 if (typeof module === 'object') module.exports = api;
 root.HordeWorldActionBinding = api;
 })(globalThis);

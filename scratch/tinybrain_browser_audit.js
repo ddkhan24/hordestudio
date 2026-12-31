@@ -151,6 +151,9 @@ server.serve_forever()
             if (requests.length===2) return route.fulfill({status:200,json:{choices:[{
                 message:{role:'assistant',content:'The shirt settles across your shoulders. The clerk opens the Key Drawer.'},finish_reason:'stop'
             }]}});
+            if (requests.at(-1).messages?.[1]?.content.includes('Landing')) return route.fulfill({status:200,json:{choices:[{
+                message:{role:'assistant',content:'A strip of daylight cuts across the top stair.'},finish_reason:'stop'
+            }]}});
             return route.fulfill({status:503, body:'offline'});
         });
         await page.evaluate(() => {
@@ -187,6 +190,18 @@ server.serve_forever()
         await send('I put on my boots.');
         await checkNarration();
         assert.deepEqual(await page.evaluate(()=>getCurrentWorldSession().removedGarments),[]);
+        await send('I go up to the Landing.');
+        assert.equal((await checkNarration()).place, 'Landing');
+        const room = page.locator('#world-messages-container .world-room-details').last();
+        const light = page.getByText('A strip of daylight cuts across the top stair.',{exact:true});
+        for (let i=0; i<2; i++) {
+            if (i) await page.evaluate(()=>renderWorldPlayState());
+            assert(await light.isVisible());
+            assert.equal(await room.locator('summary').innerText(), 'Landing · Room details');
+            if (!await room.evaluate(node=>node.open)) await room.locator('summary').click();
+            assert.match(await room.locator('.msg-text').innerText(),/You move to Landing\./);
+            assert(!await page.evaluate(()=>JSON.stringify(getCurrentWorldSession().history).includes('cuts across the top stair')));
+        }
         const final = await current();
         const notes = await page.evaluate(()=>HordeTinyBrain3.snapshot());
         assert(!JSON.stringify(notes).includes('shirt') && !JSON.stringify(notes).includes('yard'));

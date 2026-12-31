@@ -9748,6 +9748,15 @@ label[data-help] > span:first-child::after,
     text-wrap: pretty;
     margin-bottom: .45em;
 }
+.world-room-details > summary {
+    cursor: pointer;
+    color: var(--text-2);
+    padding: .2rem 0;
+    font-size: .82rem;
+    line-height: 1.5;
+}
+.world-room-details[open] > summary { margin-bottom: .45rem; }
+.world-room-details .msg-text { color: var(--text-2); font-size: .9rem; }
 .world-room-impression[aria-busy="true"] {
     color: var(--text-3);
     font-size: .83rem;

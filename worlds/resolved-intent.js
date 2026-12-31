@@ -44,13 +44,25 @@ function uniqueReference(value, entries, suffix = false) {
     const ids = [...new Set(matching.map(entry => entry.id).filter(id))];
     return { id: ids.length === 1 ? ids[0] : null, ambiguous: ids.length > 1 };
 }
+// Suppress only explicitly remembered or unspoken quotations. Their
+// contents are neither commands nor words heard by another character.
+function privateQuotes(input) {
+    const found = [];
+    for (const match of input.matchAll(/"[^"\n]+"|“[^“”\n]+”/gu)) {
+        const prefix = input.slice(0,match.index).split(/[.!?\n]/u).at(-1).trim();
+        if (/\b(?:(?:part of me wants|i was about) to say|i (?:almost|nearly|want to|wish i could) say|i (?:think|imagine|remember)(?: to myself)?|i (?:can|could) (?:almost )?hear .{1,70} saying|in my head (?:i |\w+ )?(?:say|says|hear))\s*[:,]?$/iu.test(prefix))
+            found.push({start:match.index,end:match.index + match[0].length});
+    }
+    return found;
+}
+
 // A failed model partition can be reconstructed for an unambiguous, purely
 // conversational utterance. The complete original text stays the source span.
 function recoverDialogue(input, references = []) {
     const source = String(input || '').trim();
     if (!source) return null;
     const quotations = [...source.matchAll(/[„“"]([^„“”"]{1,4000})[“”"]|«([^»]{1,4000})»/gu)];
-    if (quotations.length > 1) return null;
+    if (quotations.length > 1 || privateQuotes(source).length) return null;
     const quoted = quotations[0]?.[1] || quotations[0]?.[2] || '';
     const outside = quoted ? source.replace(quotations[0][0], ' ') : source;
     if (/\b(?:gehe|laufe|betrete|renne|nehme|öffne|schließe|drehe|ziehe|schiebe|schaue|beobachte|untersuche|move|walk|enter|take|open|close|inspect|look)\b/iu.test(outside))
@@ -139,23 +151,101 @@ function itemUseReachFailure(step, items, position, locationId) {
 function isDialogueAside(value) {
     return /^(?:i )?(?:(?:lower|raise|drop|soften|steady) my voice|clear my throat|nod|shrug|smile|lean (?:in|closer)|pause|take a (?:deep )?breath)[.! ,]*$/iu.test(String(value || '').trim());
 }
+// A timed watch sometimes arrives as a wait without minutes and the
+// final purpose clause missing. Restore only a literal, stationary watch.
+// A condition, another action, or a target person requires the full turn.
+function timedWatch(proposal, input, references) {
+    if (!proposal.steps.some(step => step?.kind === 'wait')
+        || !proposal.steps.every(step => ['wait','context','observation','gesture'].includes(step?.kind)
+            && (!step.actor_id || step.actor_id === 'player') && !step.recipient_id
+            && !step.target_id && typeof step.source_quote === 'string' && input.includes(step.source_quote)
+            && (step.target_ids == null || Array.isArray(step.target_ids) && step.target_ids.every(id =>
+                references.some(r => r?.id === id && ['location','interactable','item','object'].includes(r.type))))
+            && !step.depends_on?.length)
+        || proposal.steps.filter(s => s.kind === 'wait').length > 1
+        || /["“”?!;]|\b(?:if|unless|before|after|until|instead|or|then i|don't|never|might|maybe|would|but|not|could|should)\b/iu.test(input)) return null;
+    const watch = /(?:^|(?<=[.\n]))\s*i (?:stay (?:right )?here and )?(?:watch|observe|keep an eye on) (?:the |this )?[\p{L}-]+(?: [\p{L}-]+){0,3} for (\d{1,3}|one|two|three|four|five|ten|fifteen|twenty|thirty) minutes?\b\.?/iu.exec(input);
+    if (!watch || /\b(?:and|then|the other|without)\b/i.test(watch[0].replace(/stay (?:right )?here and /iu,''))) return null;
+    const minutes = Number(watch[1]) || ({one:1,two:2,three:3,four:4,five:5,ten:10,fifteen:15,twenty:20,thirty:30})[watch[1].toLowerCase()];
+    if (!minutes || proposal.steps.some(step => step.minutes != null && step.minutes !== minutes)) return null;
+    const before = input.slice(0,watch.index).trim();
+    const after = input.slice(watch.index + watch[0].length).trim();
+    if (before && (!/^(?:i (?:take (?:a|another) (?:deep )?breath|keep still|stay quiet)|the last thing i (?:need|want))\b/iu.test(before)
+        || /\b(?:walk|go|move|leave|open|close|press|buy|give|drop|hand|wear|grab|run|take|remove|use|put|talk|say|ask|shout|wait|minutes?|hours?)\b/iu.test(before.replace(/^i take (?:a|another) (?:deep )?breath/iu,'')))) return null;
+    if (after && !/^i (?:want|hope) to (?:see|know|find out) (?:who|what|whether|if|when) [^.!?]{1,140}\.?$/iu.test(after)) return null;
+    if (after && /\b(?:i|then|next|before|after|minutes?|hours?)\b/iu.test(after.slice(2))) return null;
+    const wait = proposal.steps.find(step => step.kind === 'wait');
+    if (!/\b(?:watch|observe|keep an eye)\b/i.test(wait.source_quote)) return null;
+    return { ...proposal, steps:[
+        ...(before ? [{kind:'context',source_quote:before}] : []),
+        {kind:'wait',minutes,source_quote:watch[0].trim()},
+        ...(after ? [{kind:'context',source_quote:after}] : [])
+    ] };
+}
+
+// These descriptions belong to another step. Never infer a new
+// destination, drop a dependency or rewrite part of an actionable span.
+function incidentalDescription(step, kindsInTurn) {
+    if (!['gesture','activity','other'].includes(step.kind) || step.depends_on?.length
+        || step.target_id || step.target_ids?.length || step.recipient_id || step.actor_id && step.actor_id !== 'player') return false;
+    const source = step.source_quote.trim();
+    if (/^i take (?:a|another) (?:deep )?(?:breath|moment|second)(?:,? then another)?[.! ,]*$/iu.test(source))
+        return ['observation','travel','speech','question','wait'].some(kind => kindsInTurn.has(kind));
+    if (kindsInTurn.has('observation')
+        && /^i (?:stay|remain|stand) (?:right )?here(?: (?:by|beside|at|near) (?:the )?[\p{L} -]{1,54})?[.! ,]*$/iu.test(source)
+        && !/\b(?:and|then|if|until|wait|for|before|after)\b/iu.test(source)) return true;
+    if (/["“”?!]|\b(?:then|before|after|wait|enter|take|open|close|wear|remove|drop|pick|give|hand|put|speak|say|ask|tell|press|unlock|read|inspect|post|file|leave|touch|push|pull)\b/iu.test(source)) return false;
+    if (kindsInTurn.has('travel')) {
+        const passing = /^i (?:walk|go|move) (?:right |straight )?(?:past|by)\b/iu.exec(source);
+        if (passing) return !/\b(?:and|i|walk|go|move|head|run|step|turn (?:left|right|around))\b/iu.test(source.slice(passing[0].length));
+        if (/^(?:wiping|scraping|shaking|brushing|dusting) (?:off )?(?:my|both) (?:feet|boots|shoes|coat|sleeves|hands)\b/iu.test(source))
+            return !/\b(?:and|walk|run|go|move|head|turn|step)\b/iu.test(source);
+        if (/^(?:my [\p{L}-]+ (?:is|are|feel|feels|seem|seems)|it (?:feels|seems|smells|looks) like)\b/iu.test(source))
+            return !/\b(?:i |if|until|walk|run|go|head|turn|step|move)\b/iu.test(source);
+    }
+    return kindsInTurn.has('observation') && step.kind !== 'gesture'
+        && /^(?:it (?:sounds|seems|feels) (?:like|as if)|i (?:wonder|worry|suspect|reckon|imagine|think) |i(?:'m|’m| am) still (?:here|thinking)\b)/iu.test(source)
+        && !/\b(?:go|head|run|move|step|walk|turn)\b/iu.test(source);
+}
+
 function normalizeProposal(proposal, context = {}) {
     if (!object(proposal) || !Array.isArray(proposal.steps)) return proposal;
+    const watching = timedWatch(proposal,String(context.input || ''),context.references || []);
+    if (watching) return watching;
     const originalIndexes = new Map();
     let quoteCursor = 0;
+    const silent = privateQuotes(String(context.input || ''));
+    const kindsInTurn = new Set(proposal.steps.map(step => step?.kind));
     proposal = { ...proposal, steps: proposal.steps.map(step => {
         if (!object(step)) return step;
         const input = String(context.input || '');
         let span = sourceSpan(input, step.source_quote, quoteCursor);
-        // In a mixed turn a thought carries no physical state. Keep its
-        // entire source span. Never shorten an action to fit the activity
-        // field, and never demote a targeted step or a player command.
-        if (span && ['activity','other'].includes(step.kind) && !step.target_id && !step.target_ids?.length
-            && !step.depends_on?.length && !step.recipient_id && (!step.actor_id || step.actor_id === 'player')
-            && proposal.steps.some(other => other?.kind === 'observation')
-            && /^(?:it (?:sounds|seems|feels) (?:like|as if)|i (?:wonder|worry|suspect|reckon|imagine|think) |i(?:'m|’m| am) still (?:here|thinking)\b)/iu.test(step.source_quote.trim())
-            && !/\b(?:i\s+)?(?:go|head|run|move|step|walk|take|open|leave|press|file|drop|put down|close|unlock|pick up|hand over|say|tell|ask|speak|read|wait|wear|remove|give|inspect|turn|post)\b|["“”]/iu.test(step.source_quote))
-            step = {kind:'context',source_quote:step.source_quote};
+        // JSON encoders sometimes switch the delimiters of a quotation
+        // inside a longer source span. Keep apostrophes inside words intact.
+        if (!span && typeof step.source_quote === 'string' && /["“]/u.test(input)) {
+            const restored = step.source_quote.replace(/(?<![\p{L}\p{N}])'((?:[^'\n]|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu, '"$1"');
+            if (restored !== step.source_quote) span = sourceSpan(input,restored,quoteCursor);
+        }
+        if (span && !step.depends_on?.length && silent.some(q => {
+            if (span.start >= q.start && span.end <= q.end) return true;
+            if (span.start > q.start || span.end < q.end || !['activity','other','speech','question','gesture'].includes(step.kind)) return false;
+            const outside = input.slice(span.start,q.start) + input.slice(q.end,span.end);
+            return !/\b(?:walk|go|step|head|pick up|put|open|give|hand|read|leave|wait|ask|tell|press|file|post|grab|take (?!a (?:deep )?breath))\b/iu.test(outside);
+        })) step = { kind:'context', source_quote:input.slice(span.start,span.end) };
+
+        // A model may omit the quoted part of a remembered remark.
+        // Restore only the marked quotation and incidental punctuation.
+        // Material outside those bounds still has to pass coverage.
+        if (span && step.kind === 'context') {
+            const q = silent.find(q => q.start >= span.end && /^[\s,:]*$/u.test(input.slice(span.end,q.start)));
+            if (q && !proposal.steps.some(next => next !== step && next?.source_quote
+                && input.slice(q.start, q.end).includes(next.source_quote))) {
+                const tail = /^\s*(?:yeah,?\s+right|right|sure|whatever)[.!]+/iu.exec(input.slice(q.end));
+                span.end = q.end + (tail?.[0].length || 0);
+            }
+        }
+        if (span && incidentalDescription(step, kindsInTurn))
+            step = { kind:'context', source_quote:input.slice(span.start,span.end) };
         if (span && step.kind === 'activity' && (!step.actor_id || step.actor_id === 'player')
             && !step.target_ids?.length && !step.target_id && !step.depends_on?.length
             && isDialogueAside(step.source_quote) && proposal.steps.some(other => ['speech','question'].includes(other?.kind))) {
@@ -217,6 +307,19 @@ function normalizeProposal(proposal, context = {}) {
             && context.activeAddresseeIds.length === 1
             && id(context.activeAddresseeIds[0]) ? context.activeAddresseeIds[0] : '';
         const source = String(step.source_quote || '').trim();
+        // A reader's question about a document sometimes comes back
+        // addressed to the document. Keep it as an observation only if
+        // the same item is already being read. Spoken questions, unknown
+        // IDs, and requests addressed to a character stay separate.
+        if (step.kind === 'question' && Array.isArray(step.target_ids)
+            && step.target_ids.length === 1 && !step.recipient_id
+            && (!step.actor_id || step.actor_id === 'player') && !step.depends_on?.length
+            && /^(?:what|when|where|whose|which|does|is|are|did|how)\b/iu.test(source)
+            && !/["“”]|\b(?:you|your|ask|say to|tell me)\b/iu.test(source)
+            && (context.references || []).some(item => item?.id === step.target_ids[0] && item.type === 'item')
+            && proposal.steps.slice(0,originalIndex).some(prior => prior?.kind === 'observation'
+                && prior.target_id === step.target_ids[0] && /\b(?:read|reread|re-read|study|inspect|examine)\b/iu.test(prior.source_quote)))
+            step = {kind:'observation', target_id:step.target_ids[0], source_quote:step.source_quote};
         // A short, actorless follow-up in an ongoing one-to-one dialogue is
         // addressed speech. The saved receipt supplies only the addressee ID;
         // no previous message text is sent to a model for this decision.
@@ -279,6 +382,13 @@ function normalizeProposal(proposal, context = {}) {
             .filter(key => step[key] !== undefined && (step[key] !== null || key === 'depends_on'))
             .map(key => [key, step[key]]));
         originalIndexes.set(next, originalIndex);
+        // Wait targets are people. Some interpreters put the current
+        // location or a watched fixture into this field instead.
+        if (next.kind === 'wait' && next.minutes && Array.isArray(next.target_ids)
+            && next.target_ids.length === 1 && (context.references || []).some(ref => ref?.id === next.target_ids[0]
+                && (ref.type === 'location' && ref.id === context.currentLocationId
+                    || ref.type === 'interactable' && /\b(?:watch|observe|keep an eye)\b/iu.test(source))))
+            delete next.target_ids;
         if (next.kind === 'travel' && !next.destination_id && id(step.target_id))
             next.destination_id = step.target_id;
         // A follow-up observation can refer to the scene as a whole.
@@ -455,7 +565,12 @@ function normalizeProposal(proposal, context = {}) {
         if (start < 0) continue;
         const gap = input.slice(actionCursor, start);
         const cue = [...gap.matchAll(/\b(?:tell|tells|told|say|says|said|speak|speaks|ask|asks|asked|question|questions|frage|fragen|fragte|frag|pregunta|preguntar)\b/giu)].at(-1);
-        if (cue) step.source_quote = input.slice(actionCursor + cue.index,
+        // A cue in an earlier thought must not absorb another action
+        // or turn an unspoken quotation into the player's next question.
+        const lead = cue && gap.slice(cue.index + cue[0].length);
+        if (cue && !/[.!?\n]/u.test(lead)
+            && !silent.some(q => q.end > actionCursor + cue.index && q.start < start))
+            step.source_quote = input.slice(actionCursor + cue.index,
             start + step.source_quote.length);
         actionCursor = start + step.source_quote.length;
     }
@@ -944,7 +1059,7 @@ function fromLinkedActions(actions, input) {
             ...((action.action_effects?.actor_move || []).map(move => move.to_location_id))]
             .filter(Boolean).map(id => ({ id }))) });
 }
-const api = { isDialogueAside, schema, validate, normalizeProposal, sourceSpan, recoverDialogue,
+const api = { privateQuotes, isDialogueAside, schema, validate, normalizeProposal, sourceSpan, recoverDialogue,
     itemUseReachFailure, fromLinkedActions, kinds, operations };
 root.HordeResolvedIntent = api;
 if (typeof module !== 'undefined') module.exports = api;

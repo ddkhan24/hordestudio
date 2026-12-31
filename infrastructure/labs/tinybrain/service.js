@@ -48,7 +48,7 @@ function create(ports) {
                 ms: Math.round(performance.now() - job.start), outcome: result.label === 'none' ? 'abstained' : 'observed' };
             history = [record, ...history].slice(0, 20);
             job.resolve({ ...result, generation, policy, mark(outcome) {
-                if (history.includes(record) && ['matched','different','unbound','grounded','review','blocked','applied','stale'].includes(outcome)) {
+                if (history.includes(record) && ['abstained','matched','different','unbound','grounded','review','blocked','applied','stale'].includes(outcome)) {
                     record.outcome = outcome;
                     notify();
                 }

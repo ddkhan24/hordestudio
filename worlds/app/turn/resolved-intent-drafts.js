@@ -907,12 +907,12 @@ function buildWorldResolvedIntentFailureDraft(input, world, bound = false, failu
         : ambiguous
             ? `Which ${ambiguousName || 'object'} do you mean? Name its location or a distinguishing feature.`
             : unknownTarget
-            ? 'You reach for the described object, but cannot identify an accessible part to operate here. Its state remains unchanged.'
+            ? 'You can’t get at it from here. Which object did you mean?'
             : unknownPlace
-                ? 'You look for the described route, but cannot identify an accessible way from here. You remain where you are.'
+                ? 'You’re still here. Which way did you want to go?'
                 : unsupportedOperation
-                    ? 'This action has no supported world operation here. The requested action has no confirmed effect.'
-                : 'Your intention does not establish a clear action here. The requested action has no confirmed effect.';
+                    ? 'You can’t do that here. What do you try instead?'
+                : 'What do you want to do first?';
     const sourceSteps = proposal?.steps?.length
         ? (0, __hordeExtractPorts__.worldFallbackSourceSteps)(input, proposal.steps)
         : [{ source_quote: String(input || ''), kind: 'other' }];

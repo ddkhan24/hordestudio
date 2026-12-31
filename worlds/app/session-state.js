@@ -309,7 +309,7 @@ function worldNpcMovementNarration(world, beforeSession, afterSession) {
             const label = subject(afterPeople.get(npc.id)?.name || npc.name);
             notes.push({ actorId: npc.id, kind: 'arrival',
                 text: german ? `${label} ist ebenfalls in „${place(to)}“.`
-                    : `${label} is here too, at ${place(to)}.` });
+                    : `${label} comes into view.` });
             continue;
         }
         if ((!pov || beforePeople.has(npc.id)) && from === beforeSession.playerLocation
@@ -318,7 +318,7 @@ function worldNpcMovementNarration(world, beforeSession, afterSession) {
             notes.push({ actorId: npc.id, kind: 'departure',
                 text: german ? `${label} verlässt „${place(from)}“.`
                     : beforeSession.playerLocation === afterSession.playerLocation ? label + ' leaves.'
-                        : `${label} leaves “${place(from)}”.` });
+                        : `${label} heads off as you leave.` });
         }
         if ((arrived || moved) && to === afterSession.playerLocation
             && (before.journey || from) && (!pov || afterPeople.has(npc.id))) {
@@ -326,7 +326,7 @@ function worldNpcMovementNarration(world, beforeSession, afterSession) {
             notes.push({ actorId: npc.id, kind: 'arrival',
                 text: german ? `${label} erreicht „${place(to)}“.`
                     : beforeSession.playerLocation === afterSession.playerLocation ? label + ' comes into view.'
-                        : `${label} arrives at “${place(to)}”.` });
+                        : `${label} arrives as you do.` });
         }
     }
     return notes;

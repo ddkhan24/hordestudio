@@ -24,6 +24,24 @@ const unchanged = JSON.stringify([state,room]);
 // Natural phrasing observed during the Linnet Reach campaigns.
 const streets = {...room,routes:[route('Dispatch House','office',0,'inside'),route('Market Passage','market',1,'north'),
     route('Steam & Salt','tea',2,'west'),route('Council Landing','stairs',3,'up')]};
+for (const text of [
+    'I take a breath, wondering how much she knows.',
+    'I stand here. In my head I say, "Go east."',
+    'I walk right past the turn for Market Passage and duck into Dispatch House.',
+    'I look over at the clerk, trying to get a read on her.',
+    'I take the stairs, or so I tell him. "We both know better."',
+    'I open my mouth to say something, then think better of it.',
+    'I go to the door but stop short of the threshold.'
+]) {
+    const prediction = model.classify('world',text);
+    assert(binding.storyReason(prediction,text), text);
+    assert(!binding.needsChoice(prediction,text), text);
+}
+for (const text of ['I go north or south.', 'I head there.', 'I walk east into Market Passage.', 'I go back.']) {
+    const prediction = model.classify('world',text);
+    assert(!binding.storyReason(prediction,text), text);
+    assert(binding.needsChoice(prediction,text), text);
+}
 const assist = text => {
     const command = binding.commandText(text,streets);
     const result = model.classify('world',command);

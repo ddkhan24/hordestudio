@@ -404,8 +404,18 @@ function readRecord(intent, input, world, facts, positions) {
         || intent.steps.some(step => !['context','observation','question','wait'].includes(step.kind)
             || step.recipient_id || step.actor_id && step.actor_id !== 'player'
             || (step.target_ids || []).some(id => actors.has(id)) || actors.has(step.target_id))
-        || /["“„«]/u.test(input)) return '';
+        || intent.steps.some(step => step.kind !== 'context' && /["“„«]/u.test(step.source_quote || ''))) return '';
     const observations = intent.steps.filter(step => ['observation','question'].includes(step.kind));
+    // A recalled quote can contain directions or the name of another
+    // document. Only inspect an independently grounded, unquoted request.
+    if (/["“„«]/u.test(input)) {
+        if (!observations.every(step => step.source_quote && input.includes(step.source_quote))) return '';
+        let outside = input;
+        for (const q of (root.HordeResolvedIntent?.privateQuotes(input) || []).reverse())
+            outside = outside.slice(0,q.start) + ' ' + outside.slice(q.end);
+        if (/["“„«]/u.test(outside) || !observations.every(step => outside.includes(step.source_quote))) return '';
+        input = outside;
+    }
     const quoted = observations.map(step => step.source_quote).filter(Boolean).join(' ');
     if (quoted && observations.every(step => step.source_quote)) {
         // “I keep hold of the ledger and compare the entries” can put the
@@ -465,6 +475,27 @@ function readRecord(intent, input, world, facts, positions) {
     return facts.describe(item);
 }
 
+// Keep visible actions in order. Reuse the same evidence in both paths,
+// without letting a second narrator guess what happened offstage.
+function watchPassage(minutes, notes) {
+    if (!notes.length) return minutes === 1 ? 'A minute passes.' : minutes + ' minutes pass.';
+    const elapsed = ({1:'a minute',2:'two minutes',3:'three minutes',4:'four minutes',
+        5:'five minutes',10:'ten minutes',15:'a quarter of an hour',30:'half an hour'})[minutes] || minutes + ' minutes';
+    const paragraphs = [];
+    for (const line of notes) {
+        const current = paragraphs.at(-1);
+        if (!current || current.length >= 2 || line.startsWith('Before leaving, ')) paragraphs.push([line]);
+        else current.push(line);
+    }
+    const first = paragraphs[0][0];
+    // Attach elapsed time to what the player saw. Keep proper names
+    // capitalized and leave the exact order of witnessed events intact.
+    if (/^(?:The |A |An )/u.test(first))
+        paragraphs[0][0] = 'Over the next ' + elapsed + ', ' + first[0].toLowerCase() + first.slice(1);
+    else paragraphs[0][0] = 'You watch for ' + elapsed + '. ' + first;
+    return paragraphs.map(rows => rows.join(' ')).join('\n\n');
+}
+
 // During a wait several people can cross the room and leave before the
 // next snapshot. Use just this turn's committed, locally visible actions.
 function waitNotes(world, session, prior = null, before = null) {
@@ -515,7 +546,7 @@ function waitNotes(world, session, prior = null, before = null) {
                 invited: subject + ' asks for a minute. ' + peer + ' nods.',
                 helped: peer + ' stops to listen.',
                 returned: peer + ' stops to listen. “I owed you one.”',
-                refused: subject + ' asks for a minute. ' + peer + ' answers with a shake of the head.'
+                refused: subject + ' asks for a minute. ' + peer + ' shakes their head.'
             }[event.action];
             if (line) {
                 lines.push(line);
@@ -562,7 +593,7 @@ function waitNotes(world, session, prior = null, before = null) {
     return lines.map(line => redactNarration(world, view, line));
 }
 
-const api = Object.freeze({ describeContents, blockedDoor, confirmedArrival, quietPassage, visibleCompany, waitNotes, project, scene, person, map, allowedExits, introducedName, redactNarration, audibleNarration, remember, narrationGuidance, narrationContext, readRecord });
+const api = Object.freeze({ watchPassage, describeContents, blockedDoor, confirmedArrival, quietPassage, visibleCompany, waitNotes, project, scene, person, map, allowedExits, introducedName, redactNarration, audibleNarration, remember, narrationGuidance, narrationContext, readRecord });
 root.HordeWorldPlayerView = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);
