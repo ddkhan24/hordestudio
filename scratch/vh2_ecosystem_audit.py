@@ -69,6 +69,10 @@ class Ecosystem(unittest.TestCase):
   c['vh2Assets']['entries'].append(dict(id='other-place',assetId='room',role='place',entityId='park',label='Park',tags=[],status='approved',version=1))
   snapshot={'companion':c,'photoContext':{'placeId':'home','garmentIds':[],'personIds':[]},'captureType':'mirror_selfie'}
   selected=vh2_assets.freeze(snapshot);self.assertIn('2',[r['id'] for r in selected]);self.assertNotIn('other-place',[r['id'] for r in selected]);self.assertEqual(len(selected),2)
+  self.assertEqual([r['id'] for r in selected],['0','2'])
+  c['vh2Assets']['entries'].append(dict(id='angle',assetId='angle',role='identity',entityId=c['id'],label='Angle',tags=['three_quarter'],status='approved',version=1))
+  snapshot['captureType']='front_camera_selfie'
+  self.assertEqual([r['id'] for r in vh2_assets.freeze(snapshot)],['0','angle'])
  def test_wrong_asset_owner_and_policy_validation(self):
   with self.assertRaises(ValueError):self.cmd('add_bible_asset',role='place',entityId='unknown',label='Room',tags=[],image=PNG)
   policy=self.c()['vh2Exploration']['policy'];self.cmd('configure_exploration',policy={**policy,'enabled':True,'threshold':-100,'minEnergy':0,'maxHunger':100,'maxStress':100})

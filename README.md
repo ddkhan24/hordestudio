@@ -8,7 +8,7 @@
 
 Character cards & group rooms · Living Worlds · Virtual Humans 2.0 · Optional RPG rules · Multiplayer · Video Adventures
 
-[**Download v20.0.0**](https://github.com/ddkhan24/hordestudio/releases/tag/v20.0.0) · [Release notes](https://github.com/ddkhan24/hordestudio/blob/v20.0.0/docs/releases/v20.0.0.md) · [Quick start](#quick-start) · [Discord](https://discord.gg/9eyjcMbsST)
+[**Download v20.0.1**](https://github.com/ddkhan24/hordestudio/releases/tag/v20.0.1) · [Release notes](https://github.com/ddkhan24/hordestudio/blob/v20.0.1/docs/releases/v20.0.1.md) · [Quick start](#quick-start) · [Discord](https://discord.gg/9eyjcMbsST)
 
 Horde Studio brings your characters, stories and simulations into one local application. Import a character card and start a conversation, build a world with places and consequences, host a campaign with friends, or create a virtual human whose conversations draw on an ongoing life. Connect your own local models or cloud providers; the application does not include paid inference.
 
@@ -154,7 +154,7 @@ Horde Studio is free to run and its source is available in this repository. The 
 
 ## Quick start
 
-Download the [v20.0.0 portable ZIP](https://github.com/ddkhan24/hordestudio/releases/tag/v20.0.0), extract the complete folder, then run the launcher for your operating system. Do not open `index.html` by itself. When updating, keep a verified backup, restart the launcher and refresh the browser.
+Download the [v20.0.1 portable ZIP](https://github.com/ddkhan24/hordestudio/releases/tag/v20.0.1), extract the complete folder, then run the launcher for your operating system. Do not open `index.html` by itself. When updating, keep a verified backup, restart the launcher and refresh the browser.
 
 That portable ZIP is the upstream release. For the Worlds changes in this fork, clone or download this repository's `main` branch and launch it from the source folder as shown under [Development](#development).
 

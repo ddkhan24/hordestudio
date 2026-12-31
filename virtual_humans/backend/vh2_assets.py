@@ -163,6 +163,17 @@ def freeze(snapshot):
   elif role=='pose' and mode in tags:score=70
   if score is not None:scored.append((score+(5 if mode in tags else 0),e))
  scored.sort(key=lambda x:(-x[0],x[1]['id']));selected=[];counts={};assets=set()
+ # Keep the best face first but reserve a complementary angle when available.
+ # Multiple headshots must not displace a full-length view in a mirror photo.
+ if not context.get('assetStudy'):
+  identities=[i for i,(_,e) in enumerate(scored) if e['role']=='identity']
+  if len(identities)>2:
+   first=scored[identities[0]][1]
+   full=mode=='mirror_selfie' or context.get('referenceStudy')=='full_body'
+   wanted={'turnaround','full_body'} if full else {'three_quarter'}
+   if not wanted.intersection(first['tags']):
+    alternate=next((i for i in identities[1:] if scored[i][1]['assetId']!=first['assetId'] and wanted.intersection(scored[i][1]['tags'])),None)
+    if alternate is not None:scored.insert(identities[1],scored.pop(alternate))
  for _,e in scored:
   key=(e['role'],e['entityId']);limit=2 if e['role']=='identity' else 1
   if counts.get(key,0)>=limit or e['assetId'] in assets:continue
