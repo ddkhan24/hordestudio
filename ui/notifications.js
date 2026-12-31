@@ -7,11 +7,18 @@ function showToast(msg, type = 'info', document = root.document) {
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
     toast.textContent = msg;
+    toast.setAttribute?.('role', type === 'error' ? 'alert' : 'status');
+    for (const [prior, timeout] of pending) {
+        if (prior.className !== toast.className || prior.textContent !== msg || prior.ownerDocument !== document) continue;
+        root.clearTimeout(timeout);
+        pending.delete(prior);
+        prior.remove();
+    }
     document.getElementById('toast-container').appendChild(toast);
     const timer = root.setTimeout(() => {
         pending.delete(toast);
         toast.remove();
-    }, 3000);
+    }, type === 'error' ? 8000 : 3000);
     pending.set(toast, timer);
 }
 

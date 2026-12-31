@@ -2,13 +2,17 @@
 (function (__hordeExtractRoot_____) {
 function create(__hordeExtractPorts_____) {
 function stripChatLedgerEntry(session, msg) {
-    if (!session || !msg || !msg.ledgerEntry || !session.ledger) return;
+    if (!session || !msg || !msg.ledgerEntry) return;
     const targetKey = (0, __hordeExtractPorts_____.worldLedgerEntryKey)(msg.ledgerEntry);
     const history = Array.isArray(session.messages) ? session.messages : (Array.isArray(session.history) ? session.history : []);
     const stillCanonicalElsewhere = history.some(other =>
         other !== msg && other?.ledgerEntry && (0, __hordeExtractPorts_____.worldLedgerEntryKey)(other.ledgerEntry) === targetKey);
     if (stillCanonicalElsewhere) return;
-    session.ledger = session.ledger
+    for (const block of session.ledgerArchive || []) {
+        if (Array.isArray(block.lines))
+            block.lines = block.lines.filter(line => __hordeExtractPorts_____.worldLedgerEntryKey(line) !== targetKey);
+    }
+    session.ledger = String(session.ledger || '')
         .split('\n')
         .filter(line => (0, __hordeExtractPorts_____.worldLedgerEntryKey)(line) !== targetKey)
         .join('\n')
@@ -16,11 +20,34 @@ function stripChatLedgerEntry(session, msg) {
     session.ledgerRevision = (Number(session.ledgerRevision) || 0) + 1;
 }
 
-function invalidateEpisodicFrom(session, msgIndex) {
+// The chronicle is a second prompt source. When an immediate note is corrected
+// or forgotten, remove its stale mirror, including older takes of that reply.
+// A copied continuity has no matching source session and must leave its parent alone.
+function unlinkChatMemoryNote(record, sessions) {
+    if (!record?.key?.startsWith('milestone:') || !record.sourceMessageIds?.length) return;
+    const source = sessions.find(session => session.id === record.sourceSessionId &&
+        session.continuityId === record.continuityId);
+    if (!source) return;
+    const key = __hordeExtractPorts_____.worldLedgerEntryKey(record.text);
+    const matches = value => value && __hordeExtractPorts_____.worldLedgerEntryKey(value) === key;
+    for (const message of source.messages || []) {
+        if (matches(message.ledgerEntry)) {
+            stripChatLedgerEntry(source, message);
+            delete message.ledgerEntry;
+        }
+        if (Array.isArray(message.versionLedgerEntries))
+            message.versionLedgerEntries = message.versionLedgerEntries.map(entry => matches(entry) ? null : entry);
+    }
+    stripChatLedgerEntry(source, { ledgerEntry: record.text });
+}
+
+function invalidateEpisodicFrom(session, msgIndex, rollback) {
     (0, __hordeExtractPorts_____.bumpMemoryEpoch)(session);
     if (!session) return false;
 
-    let rewindTo = session.lastConsolidatedIndex || 0;
+    const cursor = session.lastConsolidatedIndex || 0;
+    const episodes = session.episodicMemories || [];
+    let rewindTo = cursor;
     let droppedAny = false;
     const kept = [];
 
@@ -43,6 +70,8 @@ function invalidateEpisodicFrom(session, msgIndex) {
     // Chat v2 memories live in the continuity store, outside the transcript.
     // Remove every derived record whose provenance touches the rewritten tail.
     const continuity = (0, __hordeExtractPorts_____.state).chatContinuities?.[session.continuityId];
+    const original = continuity?.records;
+    let restoredClaims;
     if (continuity && Array.isArray(continuity.records)) {
         const invalidMessageIds = new Set((session.messages || []).slice(msgIndex).map(message => message.id).filter(Boolean));
         const before = continuity.records.length;
@@ -59,12 +88,31 @@ function invalidateEpisodicFrom(session, msgIndex) {
             continuity.updatedAt = Date.now();
             // If the removed record had superseded a prior state, restore the
             // newest surviving value for that key.
+            const inactive = rollback && continuity.records.filter(record => record.status === 'superseded');
             __hordeExtractPorts_____.restoreSupersededMemories(continuity);
+            restoredClaims = inactive?.filter(record => record.status === 'active');
         }
     }
 
     if ((session.lastConsolidatedIndex || 0) > msgIndex || droppedAny) {
         session.lastConsolidatedIndex = Math.min(session.lastConsolidatedIndex || 0, rewindTo, msgIndex);
+    }
+    // Keep a short-lived undo operation for rerolls only. Never replace the
+    // whole shared store, since other chats can add or remove notes meanwhile.
+    if (rollback && droppedAny) {
+        const keptRecords = new Set(continuity?.records);
+        const removed = (original || []).flatMap((record, index) => keptRecords.has(record) ? [] : [{ record, index }]);
+        const rewound = session.lastConsolidatedIndex;
+        rollback.restore = () => {
+            if (session.episodicMemories === kept) session.episodicMemories = episodes;
+            if (session.lastConsolidatedIndex === rewound) session.lastConsolidatedIndex = cursor;
+            if (!removed.length || __hordeExtractPorts_____.state.chatContinuities?.[session.continuityId] !== continuity) return;
+            for (const { record, index } of removed) {
+                if (!continuity.records.some(item => item.id === record.id)) continuity.records.splice(index, 0, record);
+            }
+            for (const claim of restoredClaims || []) if (claim.status === 'active') claim.status = 'superseded';
+            continuity.updatedAt = Date.now();
+        };
     }
     return droppedAny;
 }
@@ -315,7 +363,7 @@ function summaryToMemoryRecords(summary) {
     });
     return records;
 }
-return { stripChatLedgerEntry, invalidateEpisodicFrom, trimToLastSentence, consolidateSessionEpisodicMemory, parseStructuredChatMemory, consolidateSessionEpisodicMemoryRun, summaryToMemoryRecords };
+return { stripChatLedgerEntry, unlinkChatMemoryNote, invalidateEpisodicFrom, trimToLastSentence, consolidateSessionEpisodicMemory, parseStructuredChatMemory, consolidateSessionEpisodicMemoryRun, summaryToMemoryRecords };
 }
 (function (root, api) {
     root.HordeChatEpisodic = api;

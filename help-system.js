@@ -14,9 +14,9 @@
         'impersonate-btn': 'Ask the model to draft a possible next message for your active Persona. You can edit it before sending.',
         'toggle-headers-btn': 'Show or hide technical message metadata such as model, timing and token information.',
         'summarize-chat-btn': 'Compress older conversation history into a durable summary to preserve context and reduce token usage.',
-        'open-vector-memory-btn': 'Inspect memories retrieved for this session, search them, and test similarity matching.',
+        'open-vector-memory-btn': 'Check this chat’s saved notes and see which ones were sent for the latest reply.',
         'reroll-chat-btn': 'Generate another version of the last assistant turn while retaining prior takes for navigation.',
-        'toggle-chat-hud-btn': 'Show or hide optional status meters configured for this character.',
+        'toggle-chat-hud-btn': 'Set up meters for this character or open this chat’s current values.',
         'download-chat-btn': 'Download a portable transcript of the active conversation.',
         'clear-history-btn': 'Permanently clear this conversation’s message history after confirmation.',
         'open-in-studio-btn': 'Open the active character in Character Studio without ending this conversation.',
@@ -88,7 +88,7 @@
         'studio-include-reasoning': 'Show provider-returned reasoning text in chat. Leave off for immersion and privacy.',
         'studio-context-size': 'Maximum recent conversation context available to the character model.',
         'studio-chat-hud-enabled': 'Enable optional private status text and meters beside this normal chat.',
-        'studio-chat-hud-controller': 'Traditional uses the main response format; Labs can use a configured local model for narrow meter classification.',
+        'studio-chat-hud-controller': 'Choose manual changes, updates from the chat model or a compatible local model in Labs.',
         'summarize-memory-btn': 'Ask the configured summarizer to create a concise durable memory from current conversation context.',
         'studio-authors-note': 'High-priority guidance injected near the end of the prompt to steer the current writing style or situation.',
         'studio-authors-note-depth': 'How many messages back the Author’s Note is inserted. Zero places it nearest the newest prompt.',
@@ -297,6 +297,7 @@
         // Keep contextual help available to keyboards without trapping a tap.
         if (target.closest('#world-play-view .chat-header') && window.matchMedia('(max-width: 600px)').matches
             && (event?.type !== 'focusin' || !target.matches(':focus-visible'))) return;
+        if (activeTarget && (activeTarget !== target || describedTarget)) hide();
         activeTarget = target;
         tooltip.textContent = target.dataset.help;
         tooltip.hidden = false;
@@ -344,13 +345,21 @@
         document.addEventListener('mouseover', enter, true);
         document.addEventListener('pointerover', enter, true);
         document.addEventListener('pointermove', event => {
-            if (activeTarget && !tooltip.hidden) position(activeTarget, event);
+            if (!activeTarget || tooltip.hidden) return;
+            if (!activeTarget.isConnected || !activeTarget.getClientRects().length) return hide();
+            if (describedTarget) return;
+            if (!activeTarget.contains(event.target)) return hide();
+            position(activeTarget, event);
         });
         document.addEventListener('mouseout', leave, true);
         document.addEventListener('pointerout', leave, true);
         document.addEventListener('focusin', event => {
             const target = event.target.closest?.('[data-help]');
-            if (target) show(target, event);
+            // Dedicated field help is also opened by touch and programmatic focus.
+            if (target?.matches(':focus-visible, [data-vh-field-help]')) show(target, event);
+        }, true);
+        document.addEventListener('pointerdown', event => {
+            if (!event.target.closest?.('[data-vh-field-help]')) hide();
         }, true);
         document.addEventListener('focusout', event => hide(event.target.closest?.('[data-help]')), true);
         document.addEventListener('change', event => {

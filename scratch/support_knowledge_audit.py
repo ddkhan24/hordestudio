@@ -5,7 +5,12 @@ root=Path(__file__).resolve().parent.parent
 text=(root/'horde-handbook.js').read_text()
 book=json.loads(text.split('Object.freeze(',1)[1].rsplit(');',1)[0])
 pages=book['pages']
-assert len(pages)==75
+assert len(pages) >= 80
+topics = {page['id']: page for page in pages}
+assert {'tinybrain-3', 'cedar-station-room-actions', 'linnet-reach', 'world-social-life', 'world-practice-bouts'} <= topics.keys()
+memory = topics['memory-hud-meters-and-group-rooms']
+for term in ('Pin for recall', 'Find related', 'Last reply', 'Why it changed', 'Trust', 'Fresh memory'):
+    assert term in memory['terms'] and term in memory['body'], term
 assert len({p['id'] for p in pages})==len(pages)
 assert sum(p['ch']=='Virtual Humans 2.0' for p in pages)>=25
 assert sum(p['ch']=='Worlds' for p in pages)>=15

@@ -1527,7 +1527,7 @@ function renderWorlds() {
     if (!grid) return;
     grid.innerHTML = '';
     
-    const searchVal = document.getElementById('world-search')?.value.toLowerCase() || '';
+    const searchVal = document.getElementById('world-search')?.value.trim().toLowerCase() || '';
     let list = ports.state.worlds.filter(w => String(w.name || '').toLowerCase().includes(searchVal));
     const visibleCount = document.getElementById('world-visible-count');
     const totalCount = document.getElementById('world-total-count');
@@ -1537,14 +1537,18 @@ function renderWorlds() {
     list.forEach(world => {
         const card = document.createElement('div');
         card.className = 'char-card';
-        const bannerStyle = world.banner ? `background-image: url('${(0, ports.cssUrl)(world.banner)}'); background-size: cover; background-position: center;` : `background: linear-gradient(135deg, var(--red), var(--surface));`;
+        const places = Array.isArray(world.locations) ? world.locations.length : 0;
+        const hue = Array.from(String(world.name || world.id)).reduce((n, c) => (n * 31 + c.codePointAt(0)) % 360, 0);
+        const bannerStyle = world.banner ? `background-image: url('${(0, ports.cssUrl)(world.banner)}'); background-size: cover; background-position: center;` : `--cover-hue:${hue};`;
         card.innerHTML = `
-            <div class="char-card-banner" style="height: 100px; ${bannerStyle}"></div>
+            <div class="char-card-banner${world.banner ? '' : ' world-cover'}" style="${bannerStyle}">
+                ${!world.banner && places ? `<span>${places} ${places === 1 ? 'place' : 'places'}</span>` : ''}
+            </div>
             <div class="char-card-body">
                 <div class="char-card-name">${(0, ports.escapeHTML)(world.name)}</div>
                 ${ports.worldLoadWarnings.has(world.id) ? `<div class="world-library-warning">Needs repair · ${(0, ports.escapeHTML)(ports.worldLoadWarnings.get(world.id))}</div>` : ''}
                 <div class="char-card-desc">${(0, ports.escapeHTML)(world.description || 'No description')}</div>
-                <div style="display:flex; gap:8px; margin-top:12px;">
+                <div class="char-card-actions">
                     <button class="btn btn-ghost btn-full enter-world-btn">Enter World →</button>
                     <button class="btn btn-ghost edit-world-btn" title="Open this world in World Studio">Edit</button>
                 </div>

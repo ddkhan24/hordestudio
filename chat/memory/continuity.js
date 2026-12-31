@@ -329,7 +329,7 @@ function chatMemoryQuery(messages, userText, config, targetChar, isRoom = !!__ho
     return `${userText || ''}\n${recent}\nParticipants: ${participants}`.slice(-12000);
 }
 
-function memoryTextWithinBudget(records, tokenBudget) {
+function memoryTextWithinBudget(records, tokenBudget, onInclude) {
     let remainingChars = Math.max(0, Math.floor(tokenBudget * 3.5));
     const parts = [];
     for (const record of records || []) {
@@ -337,6 +337,7 @@ function memoryTextWithinBudget(records, tokenBudget) {
         const line = `[${label}${record.status === 'resolved' ? ' · RESOLVED' : ''}] ${String(record.text || '').trim()}`;
         if (!line.trim() || remainingChars < 40) break;
         const fitted = line.length <= remainingChars ? line : (0, __hordeExtractPorts_.trimToLastSentence)(line.slice(0, remainingChars));
+        if (fitted) onInclude?.(record, fitted, fitted !== line);
         parts.push(fitted);
         remainingChars -= fitted.length + 2;
     }

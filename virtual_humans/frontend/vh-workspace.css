@@ -1001,7 +1001,7 @@
 @media(max-width:760px){.vh-system-grid{grid-template-columns:1fr}.vh-system-intro{flex-direction:column;gap:10px}.vh-system-card{min-height:158px}.vh-readiness-stages{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:18px}.vh-overview-shortcuts button{flex:1 1 140px}.vh-credit-notice{display:grid;gap:4px}}
 
 /* One Virtual Human product surface: blue is action, red is destructive. */
-#companions-view,#companion-studio-view,#companion-chat-view,#vh-workspace-view{--vh-action:#0a84ff;--vh-action-hover:#409cff;--vh-danger:#ff453a}
+#companions-view,#companion-studio-view,#companion-chat-view,#vh-workspace-view{--vh-action:#1165cd;--vh-action-hover:#156ad1;--vh-danger:#ff796f}
 #companions-view .vh-eyebrow,#companion-studio-view .vh-eyebrow{color:#79b8ff;letter-spacing:.12em}
 #create-new-companion-btn,#companion-studio-view #save-companion-btn{background:var(--vh-action)!important;border-color:var(--vh-action)!important;color:#fff!important;box-shadow:none!important}
 #create-new-companion-btn:hover,#companion-studio-view #save-companion-btn:hover{background:var(--vh-action-hover)!important;border-color:var(--vh-action-hover)!important}
@@ -1065,4 +1065,25 @@
  #vh-workspace-view .vh-workspace-main{padding:22px 16px 48px}
  #vh-workspace-view.is-unstarted .vh-life-onboarding{padding:20px 16px}
  .vh-life-onboarding-parts{grid-template-columns:1fr}
+}
+
+/* Preserve room for the message field and keep the life status visible when it matters. */
+@media (max-width: 680px) {
+    #companions-view .vh-hero .landing-actions { width: 100%; flex-wrap: nowrap; }
+    #companions-view .vh-hero .landing-actions .btn { flex: 1 1 auto !important; min-width: 0; width: auto; padding: 7px 10px; min-height: 44px; }
+    #companions-view .vh-hero .landing-actions .vh-create-btn { order: 0; }
+    #companions-view .vh-hero .vh-clips-launch { justify-content: center; }
+    #companions-view .vh-grid { margin-top: 0; }
+    #companion-chat-view #vh-chat-system.is-idle:has(nav:empty) { display: none; }
+    #companion-chat-view .companion-chat-header { gap: 6px; padding-block: 6px; }
+    #companion-chat-view .companion-timeline-bar { gap: 4px; padding-inline: 7px; }
+    #companion-chat-view #companion-timeline-select { min-width: 0; flex: 1; }
+    #companion-chat-view .companion-composer { padding-inline: 8px; gap: 5px; }
+    #companion-chat-view #companion-composer-input { min-width: 0; padding-inline: 10px; }
+}
+@media (max-width: 375px) {
+    #companion-chat-view .companion-composer { display: grid; grid-template-columns: repeat(4, 40px) 1fr 42px; gap: 4px; padding-block: 5px; }
+    #companion-chat-view #companion-composer-input { grid-column: 1 / 6; }
+    #companion-chat-view #companion-send-btn { grid-column: 6; }
+    #companion-chat-view .companion-composer .companion-icon-btn { width: 38px; height: 38px; }
 }

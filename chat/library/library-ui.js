@@ -8,6 +8,11 @@ function setupLibraryFilters() {
     const sort = document.getElementById('lib-sort');
 
     search.oninput = () => {
+        if (!document.getElementById('lib-rooms-pane').classList.contains('hidden')) {
+            state.libFilter.roomSearch = search.value;
+            ports.renderRooms();
+            return;
+        }
         state.libFilter.search = search.value.toLowerCase();
         renderLibrary();
     };
@@ -19,6 +24,7 @@ function setupLibraryFilters() {
 }
 function renderLibrary() {
     charGrid.innerHTML = '';
+    if (!document.getElementById('lib-rooms-pane').classList.contains('hidden')) ports.renderRooms();
 
     // Generate filtered list
     let list = [...state.characters];
@@ -51,6 +57,8 @@ function renderLibrary() {
     const roomCount = document.getElementById('library-room-count');
     if (characterCount) characterCount.textContent = state.characters.length;
     if (roomCount) roomCount.textContent = state.rooms?.length || 0;
+    document.getElementById('library-character-unit').textContent = state.characters.length === 1 ? 'character' : 'characters';
+    document.getElementById('library-room-unit').textContent = state.rooms?.length === 1 ? 'room' : 'rooms';
 
     list.forEach(char => {
         const card = document.createElement('div');
@@ -65,7 +73,7 @@ function renderLibrary() {
         card.onclick = playCharacter;
 
         const isFav = !!char.isFavorite;
-        const model = (char.model || 'No Model').split('/').pop();
+        const model = (char.model || state.globalSettings.defaultModel || 'Choose a model').split('/').pop();
         const tagsHtml = (char.tags || []).map(t => `<div class="mini-tag">${escapeHTML(t)}</div>`).join('');
         const capability = normalizeChatCreatorCapabilities(char.chatCapabilities);
         const capabilityLabels = [
@@ -79,7 +87,7 @@ function renderLibrary() {
         const avatarInitials = displayInitials(char.name);
 
         card.innerHTML = `
-            <div class="char-card-banner" style="${char.bg ? `background-image:url('${cssUrl(char.bg)}')` : ''}">
+            <div class="char-card-banner${char.bg ? '' : ' character-cover'}" style="${char.bg ? `background-image:url('${cssUrl(char.bg)}')` : ''}">
                 <button class="char-card-fav-btn ${isFav ? 'active' : ''}" type="button" data-id="${escapeHTML(char.id)}" aria-label="${isFav ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${isFav}">${isFav ? '❤️' : '🤍'}</button>
                 <div class="char-card-avatar-wrap">
                     <div class="char-card-avatar${char.avatar ? ' has-image' : ''}" style="${char.avatar ? `background-image:url('${cssUrl(char.avatar)}')` : ''}" aria-hidden="true">${char.avatar ? '' : escapeHTML(avatarInitials)}</div>

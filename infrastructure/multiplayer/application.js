@@ -108,6 +108,12 @@ function setupMultiplayerHub() {
         };
     });
     document.getElementById('multiplayer-source-search')?.addEventListener('input', (0, __hordeExtractPorts_______.renderMultiplayerHub));
+    document.getElementById('multiplayer-jump-join')?.addEventListener('click', () => {
+        const name = document.getElementById('multiplayer-hub-name');
+        const target = name.value.trim() ? document.getElementById('multiplayer-hub-invite') : name;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'center' });
+    });
     document.getElementById('multiplayer-hub-join')?.addEventListener('click', () => {
         window.HordeMultiplayer?.joinInvite?.(
             document.getElementById('multiplayer-hub-invite')?.value,

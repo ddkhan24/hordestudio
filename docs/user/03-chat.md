@@ -20,9 +20,20 @@ Optional image mode appears only for a character whose image capability, provide
 ## Memory, HUD meters and group rooms
 
 
-Character Studio > Memory and the in-chat memory tools let you inspect long-term continuity. Pin important facts, edit mistakes and archive obsolete entries. Settings → Memory controls retrieval and consolidation. An embedding model and a consolidation model perform different jobs; use compatible models for each connection.
-Memory is a selected record of evidence, not perfect recall of every token. Keep essential authored facts in the card/lorebook as well. If an old claim returns, inspect pinned and retrieved entries before repeatedly correcting the same chat reply.
-HUD & Meters adds an optional status panel to ordinary chat. Define up to eight bounded meters, their meanings and starting values. Choose manual updates, the main chat model, or Labs local cognition. Each timeline retains its own values. A decorative meter is not a World rule unless that mode explicitly enforces it.
+**Set up meters.** In a one-to-one chat, choose **Meters**. If the panel is already set up, choose **Edit meters**. In Character Studio, open **HUD & Meters**. Choose Relationship for Trust, Closeness and Tension, Mystery for Suspicion and Evidence, or Survival for Health, Stamina and Supplies. A set adds missing meters and leaves existing ones in place. You can combine sets or add custom meters up to a total of eight.
+
+**Give each meter a rule.** Set the range, starting value, color and update guidance. Keep the ID stable so saved values stay connected. A useful Trust rule is “Increase when someone keeps a difficult promise. A compliment alone changes nothing.” Use **Save & open chat**. Each chat starts with its own values, including chats that share memories. These indicators track the conversation. Worlds manages its own rules.
+
+**Choose who updates them.** Manual only lets you use the plus and minus buttons when manual adjustment is enabled. Chat model requests an update with the normal reply. A changed score needs an excerpt from the exchange. Open **Why it changed** to inspect that excerpt for the latest change. Check the interpretation yourself. Labs needs a compatible local model. If the model returns no usable update, the conversation can continue. Switching between new versions of the latest reply also switches its saved meter values.
+
+**Keep a fact.** Open **Memory** in a one-to-one chat. Check the chat name and sharing label. Choose **+ Add**, select Fact, Relationship, Open thread or Current state, then write one specific note. For example, “Mara promised to bring the spare key to the ferry on Friday.” Leave **Pin for recall** checked for important details and choose **Save memory**. Pinning raises priority within the available context. Keep permanent character details in Character Studio.
+
+**See what went into a reply.** When available, **Last reply** shows unchanged notes found in the outgoing system messages for the latest answer. A long note may be cut short. This view covers saved notes that still match, excluding the transcript and character background. It cannot tell you whether the model followed a note.
+
+**Check a memory.** Typing filters locally. **Pinned only** narrows the list. **Find related** can send your search phrase to the configured embedding service. **Edit** corrects a note and **Delete** removes it after confirmation. The original transcript remains available and can still influence replies. **Background** shows authored material. **Archive messages** asks the memory model to process complete batches of eight messages.
+
+**Choose what carries over.** Use the selector next to **New chat**, under **More** on smaller screens. **Fresh memory** starts empty. **Copy memory from this chat** takes an independent snapshot. **Share memory with this chat** links the chats, so later changes and deletions affect both. For alternate stories, use Fresh or Copy. Check the sharing label before editing.
+
 Group Rooms combine a cast under shared room settings. Create a room from the library's room view, add the participating characters and confirm the room's shared model. Keep names and voices distinct. Use the room's session controls for alternate histories.
 Begin with two characters and one simple scene; expand only when turn order and identity remain clear.
 

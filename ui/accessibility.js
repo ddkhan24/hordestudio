@@ -69,7 +69,8 @@ function enhanceAccessibility(rootElement = root.document, document = rootElemen
     });
 
     [...includeRoot('.char-card, .tag-pill, .persona-list-item, .reroll-nav-btn'), ...(scope.querySelectorAll?.('.char-card, .tag-pill, .persona-list-item, .reroll-nav-btn') || [])].forEach(element => {
-        if (element.matches('button, a, input, select, textarea')) return;
+        if (element.matches('button, a, input, select, textarea') ||
+            (element.matches('.char-card') && !element.onclick)) return;
         element.setAttribute('role', 'button');
         element.tabIndex = 0;
     });
@@ -78,14 +79,22 @@ function enhanceAccessibility(rootElement = root.document, document = rootElemen
 function getVisibleDialog(document = root.document) {
     return [...document.querySelectorAll('.modal-bg, .modal-overlay')]
         .reverse()
-        .find(dialog => !dialog.classList.contains('hidden') && getComputedStyle(dialog).display !== 'none');
+        .filter(dialog => !dialog.classList.contains('hidden') && dialog.getClientRects().length)
+        .sort((a, b) => (parseInt(getComputedStyle(b).zIndex) || 0) - (parseInt(getComputedStyle(a).zIndex) || 0))[0];
+}
+
+function visibleControls(dialog) {
+    return [...dialog.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex]')]
+        .filter(element => element.tabIndex >= 0 && !element.matches(':disabled')
+            && !element.closest('[inert]') && element.getClientRects().length
+            && getComputedStyle(element).visibility === 'visible');
 }
 
 function setupAccessibility(document = root.document) {
     enhanceAccessibility(document);
     if (bindings.has(document)) return;
 
-    const binding = { observer: null, focusBeforeModal: null, timers: new Set(), onClick: null, onKeydown: null };
+    const binding = { observer: null, openers: new WeakMap(), timers: new Set(), onClick: null, onKeydown: null };
     binding.observer = new root.MutationObserver(records => {
         records.forEach(record => record.addedNodes.forEach(node => {
             if (node.nodeType === Node.ELEMENT_NODE) enhanceAccessibility(node);
@@ -93,14 +102,20 @@ function setupAccessibility(document = root.document) {
     });
     binding.observer.observe(document.body, { childList: true, subtree: true });
 
-    binding.onClick = () => {
+    binding.onClick = event => {
+        const previous = getVisibleDialog(document);
+        const opener = event.target.closest?.('button, a[href], summary, [tabindex]') || document.activeElement;
         const timer = root.setTimeout(() => {
             binding.timers.delete(timer);
             const dialog = getVisibleDialog(document);
-            if (!dialog || dialog.contains(document.activeElement)) return;
-            binding.focusBeforeModal = document.activeElement;
-            const first = dialog.querySelector('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]');
-            first?.focus();
+            if (previous && previous !== dialog && !previous.getClientRects().length) {
+                const restore = binding.openers.get(previous);
+                if (restore?.isConnected && (!dialog || dialog.contains(restore))) restore.focus();
+                binding.openers.delete(previous);
+            }
+            if (!dialog) return;
+            if (dialog !== previous && !dialog.contains(opener)) binding.openers.set(dialog, opener);
+            if (!dialog.contains(document.activeElement)) visibleControls(dialog)[0]?.focus();
         }, 0);
         binding.timers.add(timer);
     };
@@ -108,7 +123,9 @@ function setupAccessibility(document = root.document) {
 
     binding.onKeydown = event => {
         if (event.defaultPrevented) return;
-        const interactive = event.target.closest?.('[role="button"]');
+        // Native controls inside a clickable card own their own keystrokes.
+        const interactive = event.target.matches?.('[role="button"]:not(button, input, a, summary)')
+            ? event.target : null;
         if (typeof interactive?.click === 'function' && (event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault();
             interactive.click();
@@ -119,18 +136,24 @@ function setupAccessibility(document = root.document) {
         if (!dialog) return;
         if (event.key === 'Escape') {
             event.preventDefault();
-            const close = dialog.querySelector('.modal-close, [id^="close-"], [id^="cancel-"]');
-            if (close) close.click(); else dialog.classList.add('hidden');
-            binding.focusBeforeModal?.focus?.();
+            const close = visibleControls(dialog).find(control =>
+                control.matches('.modal-close, [id^="close-"], [id^="cancel-"], #confirm-cancel-btn, #labs-close-btn'));
+            if (close) close.click();
+            else {
+                dialog.classList.add('hidden');
+                binding.openers.get(dialog)?.focus?.();
+            }
             return;
         }
         if (event.key !== 'Tab') return;
-        const focusable = [...dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')]
-            .filter(element => getComputedStyle(element).display !== 'none');
+        const focusable = visibleControls(dialog);
         if (!focusable.length) return;
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        if (!dialog.contains(document.activeElement)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
     document.addEventListener('keydown', binding.onKeydown);

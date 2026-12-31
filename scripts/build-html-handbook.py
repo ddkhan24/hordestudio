@@ -94,6 +94,10 @@ pages[where:where]=[
         None,
         'wait five minutes\nspar with a ferryman checking a wet rope\nGuard\nEnd turn')
 ]
+memory_topic=topics['memory-hud-meters-and-group-rooms']
+memory_topic['body']=world_section('15-memory.md','## Memory, HUD meters and group rooms','![Character memory controls')
+memory_topic['terms']+=['Fresh memory','Copy memory','Share memory','Pin for recall','Find related','Last reply',
+                        'Trust','Closeness','Tension','Mystery','Suspicion','Survival','Stamina','Why it changed']
 for page in pages:
     page['body']=page['body'].replace('v18.3.5', 'v18.3.6')
 used={Path(p['image']).name for p in pages if p.get('image')}

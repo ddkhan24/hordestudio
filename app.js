@@ -1831,6 +1831,32 @@ function setupCustomizeModal() {
 
 // --- Navigation ---
 function setupNavigation() {
+    const more = document.getElementById('more-navigation');
+    const rail = more.closest('.sidebar');
+    const compact = window.matchMedia('(max-width: 900px)');
+    function setExpanded(expanded) {
+        rail.classList.toggle('is-expanded', expanded);
+        more.setAttribute('aria-expanded', String(expanded));
+        rail.scrollTop = 0;
+    }
+    more.onclick = () => setExpanded(!rail.classList.contains('is-expanded'));
+    compact.addEventListener('change', () => setExpanded(false));
+    document.addEventListener('click', event => {
+        if (rail.classList.contains('is-expanded') && !more.contains(event.target)) {
+            setExpanded(false);
+            if (rail.contains(event.target) && !event.target.getClientRects().length) more.focus();
+        }
+    }, true);
+    document.addEventListener('focusin', event => {
+        if (rail.classList.contains('is-expanded') && !rail.contains(event.target)) setExpanded(false);
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && rail.classList.contains('is-expanded')) {
+            event.preventDefault();
+            setExpanded(false);
+            more.focus();
+        }
+    });
     navBtns.forEach(btn => {
         if (btn.dataset.view) btn.onclick = () => switchView(btn.dataset.view);
     });
@@ -1856,6 +1882,9 @@ function setupNavigation() {
 
 function switchView(viewName) {
     const previousView = state.view;
+    const memory = document.getElementById('vector-memory-modal-overlay');
+    if (previousView !== viewName && memory && !memory.classList.contains('hidden'))
+        document.getElementById('close-vector-memory-btn').click();
     if (previousView === 'worldPlay' && viewName !== 'worldPlay' && state.worldPlaytest) {
         if (worldTurnInProgress || worldMutationInProgress) {
             showToast('Finish or stop the playtest action before leaving.', 'info');
@@ -1889,6 +1918,8 @@ function switchView(viewName) {
     }[viewName] || viewName;
     navBtns.forEach(btn => {
         btn.classList.toggle('active', btn.dataset.view === navParent);
+        if (btn.dataset.view === navParent) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
     });
 
     // Update Section Visibility
@@ -2969,7 +3000,6 @@ const memoryConsolidationJobs = new WeakMap();
  * 🧠 VECTOR MEMORY INSPECTOR & PLAYGROUND ENGINE
  */
 let currentVectorTab = 'episodic';
-let currentEpisodicStore = null; // live array backing the episodic inspector tab
 
 /* ═══════════════════════════════════════════════════════════════════════
    SYNTHETIC COMPANIONS — a texting/DM simulator with a digital brain.

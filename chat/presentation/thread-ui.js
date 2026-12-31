@@ -6,6 +6,9 @@ let draftSession;
 
 function swapChatDraft(session) {
     if (session === draftSession) return;
+    const mode = document.getElementById('new-session-continuity-mode');
+    if (mode) mode.value = 'fresh';
+    delete document.getElementById('chat-status-col').dataset.session;
     const input = document.getElementById('user-input');
     if (draftSession) {
         drafts.set(draftSession, input.value);
@@ -32,6 +35,53 @@ function fillChatDraft(session, draft, previous) {
 
 function setupChatLogic() {
     (0, __hordeExtractPorts___.setupChatCapabilityControls)();
+    const tools = document.getElementById('chat-more-tools');
+    const extra = document.getElementById('chat-extra-actions');
+    const header = tools.parentElement;
+    const narrow = window.matchMedia('(max-width: 1050px)');
+    const small = window.matchMedia('(max-width: 760px)');
+    const panel = document.getElementById('chat-status-col');
+    const toggleHud = document.getElementById('toggle-chat-hud-btn');
+    const active = () => __hordeExtractPorts___.state.view === 'chat';
+    const layout = () => {
+        tools.open = false;
+        const memory = document.getElementById('open-vector-memory-btn');
+        const actions = ['chat-session-tools', 'continue-chat-btn', 'reroll-chat-btn', 'impersonate-btn'];
+        for (const id of actions) {
+            const control = document.getElementById(id);
+            if (small.matches || (id === 'chat-session-tools' && narrow.matches)) extra.appendChild(control);
+            else header.insertBefore(control, memory);
+        }
+    };
+    layout();
+    small.addEventListener('change', layout);
+    narrow.addEventListener('change', () => {
+        layout();
+        delete panel.dataset.session;
+        if (active()) __hordeExtractPorts___.renderChat();
+    });
+    for (const details of [tools, document.getElementById('chat-studio-more')]) {
+        document.addEventListener('click', event => {
+            if (details.open && (!details.contains(event.target) || event.target.closest('button'))) details.open = false;
+        });
+        document.addEventListener('focusin', event => {
+            if (!details.contains(event.target)) details.open = false;
+        });
+        details.onkeydown = event => {
+            if (event.key === 'Escape' && details.open) {
+                event.preventDefault();
+                details.open = false;
+                details.querySelector('summary').focus();
+            }
+        };
+    }
+    document.getElementById('close-chat-hud').onclick = () => toggleHud.click();
+    document.addEventListener('keydown', event => {
+        if (event.defaultPrevented || !active() || event.key !== 'Escape' || !narrow.matches ||
+            panel.classList.contains('hidden') || document.querySelector('.modal-bg:not(.hidden), .modal-overlay:not(.hidden), dialog[open]')) return;
+        event.preventDefault();
+        toggleHud.click();
+    });
     const sendBtn = document.getElementById('send-btn');
     const userInput = document.getElementById('user-input');
 
@@ -144,12 +194,19 @@ function setupChatLogic() {
             if (msgCont) msgCont.classList.toggle('show-headers');
         };
     }
-    document.getElementById('toggle-chat-hud-btn').onclick = async () => {
-        const session = (0, __hordeExtractPorts___.getCurrentSession)();
+    toggleHud.onclick = async () => {
+        const session = __hordeExtractPorts___.getCurrentSession();
         if (!session) return;
-        session.chatHudCollapsed = session.chatHudCollapsed !== true;
-        await (0, __hordeExtractPorts___.saveState)();
-        (0, __hordeExtractPorts___.renderChat)();
+        if (toggleHud.dataset.setup === 'true') return document.getElementById('edit-chat-hud').click();
+        const opening = panel.classList.contains('hidden');
+        if (narrow.matches) {
+            if (opening) panel.dataset.session = session.id;
+            else delete panel.dataset.session;
+        } else session.chatHudCollapsed = !opening;
+        __hordeExtractPorts___.renderChat();
+        if (opening && narrow.matches) document.getElementById('close-chat-hud').focus();
+        else toggleHud.focus();
+        if (!narrow.matches) await __hordeExtractPorts___.saveState();
     };
 }
 
@@ -167,11 +224,11 @@ function renderChat() {
         const room = (0, __hordeExtractPorts___.state).rooms.find(r => r.id === (0, __hordeExtractPorts___.state).activeRoomId);
         if (!room) return;
         name = room.name;
-        modelName = (room.model || '').split('/').pop() || 'Unknown Model';
+        modelName = (room.model || __hordeExtractPorts___.state.globalSettings.defaultModel || 'Choose a model').split('/').pop();
         avatar = room.avatar || '';
         bg = room.bg || '';
         
-        document.getElementById('open-in-studio-btn').innerHTML = '⚙️ Edit Room';
+        document.getElementById('open-in-studio-btn').textContent = 'Edit room';
 
         
         routingBar.style.display = 'flex';
@@ -188,12 +245,12 @@ function renderChat() {
         const char = (0, __hordeExtractPorts___.state).characters.find(c => c.id === (0, __hordeExtractPorts___.state).activeCharId);
         if (!char) return;
         name = char.name;
-        modelName = (char.model || 'Unknown').split('/').pop();
+        modelName = (char.model || __hordeExtractPorts___.state.globalSettings.defaultModel || 'Choose a model').split('/').pop();
         avatar = char.avatar;
         bg = char.bg;
         routingBar.style.display = 'none';
         
-        document.getElementById('open-in-studio-btn').innerHTML = 'Studio →';
+        document.getElementById('open-in-studio-btn').textContent = 'Character Studio';
     }
 
     const chatAvatar = document.getElementById('chat-avatar');
@@ -348,7 +405,13 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
         const setVersion = async (i) => {
             if ((0, __hordeExtractPorts___.chatTurnInProgress) || (0, __hordeExtractPorts___.generationController)) return (0, __hordeExtractPorts___.showToast)('Wait for the current reply or stop it before changing chat history.', 'info');
             const clamped = Math.max(0, Math.min(msgRef.versions.length - 1, i));
-            if (clamped === verIdx) return;
+            if (clamped === verIdx || __hordeExtractPorts___.getCurrentSession() !== sessionRef || sessionRef.messages[index] !== msgRef) return;
+            // Only the latest reply owns the live HUD. Older takes must not rewind later turns.
+            const snapshot = msgRef.versionHudAfter?.[clamped];
+            if (snapshot && msgRef.hudBefore) {
+                msgRef.hudAfter = structuredClone(snapshot);
+                if (sessionRef.messages.at(-1) === msgRef) sessionRef.chatHudState = structuredClone(snapshot);
+            }
             msgRef.currentVersion = clamped;
             msgRef.content = msgRef.versions[clamped]; // keep canonical content in sync for context building
             // Swap the chronicle entry to the take being viewed — the ledger
@@ -364,6 +427,12 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
                 }
             }
             (0, __hordeExtractPorts___.invalidateEpisodicFrom)(sessionRef, index);
+            if (msgRef.ledgerEntry && sessionRef.messages.at(-1) === msgRef) {
+                const state = __hordeExtractPorts___.state;
+                const owner = state.activeRoomId || state.activeCharId;
+                const speaker = state.characters.find(char => char.id === (msgRef.charId || state.activeCharId));
+                if (speaker) __hordeExtractPorts___.recordImmediateChatMemory(sessionRef, { id: owner }, msgRef.ledgerEntry, speaker);
+            }
             await (0, __hordeExtractPorts___.saveState)();
             (0, __hordeExtractPorts___.renderChat)();
         };
@@ -380,7 +449,9 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
             (0, __hordeExtractPorts___.showConfirmModal)('Delete Message', 'Permanently delete this message?', async () => {
             if ((0, __hordeExtractPorts___.chatTurnInProgress) || (0, __hordeExtractPorts___.generationController)) return (0, __hordeExtractPorts___.showToast)('Wait for the current reply or stop it before changing chat history.', 'info');
                 const session = (0, __hordeExtractPorts___.getCurrentSession)();
-                if (session) {
+                if (session === sessionRef && msgRef && session?.messages[index] === msgRef) {
+                    if (session.messages.at(-1) === msgRef && msgRef.hudBefore && session.chatHudState?.source !== 'manual')
+                        session.chatHudState = structuredClone(msgRef.hudBefore);
                     (0, __hordeExtractPorts___.invalidateEpisodicFrom)(session, index);
                     (0, __hordeExtractPorts___.stripChatLedgerEntry)(session, session.messages[index]);
                     await (0, __hordeExtractPorts___.deleteChatMessageAssets)(session.messages[index]);
@@ -427,8 +498,19 @@ function appendMessageUI(role, content, index = null, charId = null, isStreaming
                     return;
                 }
                 const session = (0, __hordeExtractPorts___.getCurrentSession)();
-                if (session) {
+                if (session === sessionRef && msgRef && session?.messages[index] === msgRef) {
                     const m = session.messages[index];
+                    if (m.content === newText) return __hordeExtractPorts___.renderChat();
+                    if (m.ledgerEntry) {
+                        __hordeExtractPorts___.stripChatLedgerEntry(session, m);
+                        delete m.ledgerEntry;
+                        if (m.versionLedgerEntries) m.versionLedgerEntries[m.currentVersion ?? m.versions.length - 1] = null;
+                    }
+                    // An edited turn no longer supports the previous quotation.
+                    if (m.hudAfter) delete m.hudAfter.evidence;
+                    const take = m.versionHudAfter?.[m.currentVersion ?? m.versionHudAfter.length - 1];
+                    if (take) delete take.evidence;
+                    if (session.lastMemoryRecall?.messageId === m.id) delete session.lastMemoryRecall;
                     m.content = newText;
                     // Keep the active reroll version in sync with the edit
                     if (Array.isArray(m.versions) && m.versions.length) {

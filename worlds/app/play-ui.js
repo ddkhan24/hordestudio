@@ -194,6 +194,12 @@ function setupWorldPlayLogic() {
         const badge = document.getElementById('world-model-name');
         closeTimelineActions();
         if (compactWorldTools.matches) {
+            // A delayed media event must not close an already opened mobile panel.
+            if (primary.contains(info) && !document.getElementById('world-play-view').classList.contains('hidden')) {
+                document.querySelector('#world-play-view .world-status-col').classList.add('is-collapsed');
+                info.setAttribute('aria-expanded', 'false');
+                info.textContent = '◧ World info';
+            }
             actions.prepend(selector, studio, audio, badge);
             row.prepend(info);
             row.insertBefore(exit, actions);
@@ -262,6 +268,9 @@ function setupWorldPlayLogic() {
         (0, __hordeExtractPorts.showToast)(`World view: ${sess.presentationMode[0].toUpperCase() + sess.presentationMode.slice(1)}.`, 'success');
     };
     document.getElementById('world-hud-toggle').onclick = () => {
+        // Synchronize before toggling if a resize happened in this same frame.
+        if (compactWorldTools.matches && document.querySelector('#world-play-view .world-toolbar-primary #world-hud-toggle'))
+            syncCompactWorldTools();
         const hud = document.querySelector('#world-play-view .world-status-col');
         const collapsed = hud.classList.toggle('is-collapsed');
         const button = document.getElementById('world-hud-toggle');

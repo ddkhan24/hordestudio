@@ -56,6 +56,9 @@ let getHordeChatHudInstanceCache;
 
 function getHordeChatHudInstance() {
     if (!getHordeChatHudInstanceCache) getHordeChatHudInstanceCache = HordeChatHud.create({
+        get chatTurnInProgress() { return chatTurnInProgress; },
+        get generationController() { return generationController; },
+        get showToast() { return showToast; },
         get applyChatHudUpdate() { return applyChatHudUpdate; },
         get chatHudId() { return chatHudId; },
         get cssColor() { return cssColor; },
@@ -162,6 +165,7 @@ function getHordeChatThreadUiInstance() {
         get hydrateChatMessageMedia() { return hydrateChatMessageMedia; },
         get impersonateUser() { return impersonateUser; },
         get invalidateEpisodicFrom() { return invalidateEpisodicFrom; },
+        get recordImmediateChatMemory() { return recordImmediateChatMemory; },
         get newChatMemoryId() { return newChatMemoryId; },
         get normalizeChatCitations() { return normalizeChatCitations; },
         get renameCurrentSession() { return renameCurrentSession; },
@@ -290,11 +294,11 @@ function displayJSONErrorDiagnostic(arg0, arg1, arg2) { return getHordeAiBuilder
 async function setupAIBuilderLogic() { return getHordeAiBuilderInstance().setupAIBuilderLogic.apply(this, arguments); }
 
 function setupLibraryFilters() {
-    return HordeChatLibrary.create({ state, charGrid, document, saveState, switchView, escapeHTML, cssUrl, displayInitials, normalizeChatCreatorCapabilities, editCharacter }).setupLibraryFilters();
+    return HordeChatLibrary.create({ state, charGrid, renderRooms, document, saveState, switchView, escapeHTML, cssUrl, displayInitials, normalizeChatCreatorCapabilities, editCharacter }).setupLibraryFilters();
 }
 
 function renderLibrary() {
-    return HordeChatLibrary.create({ state, charGrid, document, saveState, switchView, escapeHTML, cssUrl, displayInitials, normalizeChatCreatorCapabilities, editCharacter }).renderLibrary();
+    return HordeChatLibrary.create({ state, charGrid, renderRooms, document, saveState, switchView, escapeHTML, cssUrl, displayInitials, normalizeChatCreatorCapabilities, editCharacter }).renderLibrary();
 }
 
 function chatHudId(arg0) { return getHordeChatHudInstance().chatHudId.apply(this, arguments); }
@@ -796,6 +800,8 @@ function renderRooms() {
 }
 
 function redactPrivateWhispers(arg0, arg1, arg2) { return getHordeChatMacrosRegexInstance().redactPrivateWhispers.apply(this, arguments); }
+
+function unlinkChatMemoryNote(record, sessions) { return getHordeChatEpisodicInstance().unlinkChatMemoryNote(record, sessions); }
 
 function stripChatLedgerEntry(arg0, arg1) { return getHordeChatEpisodicInstance().stripChatLedgerEntry.apply(this, arguments); }
 

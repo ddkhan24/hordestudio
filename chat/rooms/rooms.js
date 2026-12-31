@@ -10,6 +10,13 @@ function setupRoomsLogic() {
         tab.onclick = () => {
             tabs.forEach(t => t.classList.remove('active'));
             tab.classList.add('active');
+            const rooms = tab.dataset.tab === 'rooms';
+            const search = document.getElementById('lib-search');
+            search.placeholder = rooms ? 'Search rooms or members' : 'Search characters or tags';
+            search.setAttribute('aria-label', search.placeholder);
+            search.value = rooms ? state.libFilter.roomSearch || '' : state.libFilter.search || '';
+            document.getElementById('lib-sort').classList.toggle('hidden', rooms);
+            document.getElementById('lib-tags-list').classList.toggle('hidden', rooms);
 
             if (tab.dataset.tab === 'characters') {
                 document.getElementById('lib-characters-pane').classList.remove('hidden');
@@ -224,7 +231,13 @@ function renderRoomLoreList() {
 function renderRooms() {
     const grid = document.getElementById('room-grid');
     grid.innerHTML = '';
-    state.rooms.forEach(room => {
+    const query = state.libFilter?.roomSearch?.trim().toLowerCase();
+    const matching = query ? state.rooms.filter(room => [room.name, room.scenario,
+        ...state.characters.filter(c => room.characterIds?.includes(c.id)).map(c => c.name)]
+        .some(value => String(value || '').toLowerCase().includes(query))) : state.rooms;
+    if (state.rooms.length && !matching.length)
+        grid.innerHTML = '<p class="form-hint">No rooms match this search.</p>';
+    matching.forEach(room => {
         const card = document.createElement('div');
         card.className = 'char-card';
         card.innerHTML = `

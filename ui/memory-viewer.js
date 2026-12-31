@@ -1,457 +1,410 @@
-/* Existing implementation relocated; live application ports. */
-(function (__hordeExtractRoot____________) {
-function create(__hordeExtractPorts____________) {
-function setupVectorMemoryViewerEvents() {
-    const openBtn = document.getElementById('open-vector-memory-btn');
-    const worldOpenBtn = document.getElementById('world-open-vector-memory-btn');
-    const closeBtn = document.getElementById('close-vector-memory-btn');
-    const closeFtBtn = document.getElementById('close-vector-memory-ft-btn');
-    const overlay = document.getElementById('vector-memory-modal-overlay');
+/* Memory inspector for the current chat or World timeline. */
+(function (root) {
+'use strict';
+function create(ports) {
+    const el = id => document.getElementById(id);
+    const archives = new WeakSet();
+    const batchSize = 8;
+    let active = null;
+    let revision = 0;
+    let pinnedOnly = false;
+    let recalledOnly = false;
 
-    const tabEpisodic = document.getElementById('vector-tab-episodic');
-    const tabBiography = document.getElementById('vector-tab-biography');
-
-    const searchBtn = document.getElementById('vector-test-search-btn');
-    const queryInput = document.getElementById('vector-test-query');
-
-    if (openBtn) {
-        openBtn.onclick = () => {
-            __hordeExtractPorts____________.currentVectorTab = 'episodic';
-            overlay.classList.remove('hidden');
-            (0, __hordeExtractPorts____________.updateVectorTabUI)();
-            (0, __hordeExtractPorts____________.renderVectorMemoryList)();
-        };
+    function current(ctx) {
+        if (!ctx || ctx !== active || el('vector-memory-modal-overlay').classList.contains('hidden')) return false;
+        if (ctx.world) return ports.state.view === 'worldPlay' && ports.state.activeWorldId === ctx.owner
+            && ports.getCurrentWorldSession() === ctx.session;
+        return ports.state.view === 'chat' && ports.chatOwnerId() === ctx.owner
+            && ports.getCurrentSession() === ctx.session && ctx.session.continuityId === ctx.continuity.id
+            && ports.state.chatContinuities[ctx.session.continuityId] === ctx.continuity;
     }
 
-    if (worldOpenBtn) {
-        worldOpenBtn.onclick = () => {
-            __hordeExtractPorts____________.currentVectorTab = 'episodic';
-            overlay.classList.remove('hidden');
-            (0, __hordeExtractPorts____________.updateVectorTabUI)();
-            (0, __hordeExtractPorts____________.renderVectorMemoryList)();
-        };
+    function close() {
+        active = null;
+        revision++;
+        el('vector-memory-modal-overlay').classList.add('hidden');
+        el('vector-memory-list').replaceChildren();
+        el('vector-test-query').value = '';
+        compose(false);
     }
 
-    const closeModal = () => {
-        overlay.classList.add('hidden');
-        if (queryInput) queryInput.value = '';
-    };
-
-    if (closeBtn) closeBtn.onclick = closeModal;
-    if (closeFtBtn) closeFtBtn.onclick = closeModal;
-
-    if (tabEpisodic) {
-        tabEpisodic.onclick = () => {
-            __hordeExtractPorts____________.currentVectorTab = 'episodic';
-            (0, __hordeExtractPorts____________.updateVectorTabUI)();
-            (0, __hordeExtractPorts____________.renderVectorMemoryList)();
-        };
+    function open(world) {
+        close();
+        const { state } = ports;
+        const room = !world && !!state.activeRoomId;
+        const owner = world ? state.activeWorldId : ports.chatOwnerId();
+        const session = world ? ports.getCurrentWorldSession() : ports.getCurrentSession();
+        const config = (world ? state.worlds : room ? state.rooms : state.characters).find(c => c.id === owner);
+        if (!session || !config) return ports.showToast('Open a conversation or timeline first.', 'info');
+        const continuity = world ? null : ports.ensureChatContinuity(session, owner);
+        active = { world, room, owner, session, config, continuity };
+        ports.currentVectorTab = 'episodic';
+        pinnedOnly = recalledOnly = false;
+        el('vector-memory-modal-overlay').classList.remove('hidden');
+        el('memory-title').textContent = world ? 'World memory' : room ? 'Room memory' : 'Chat memory';
+        updateVectorTabUI();
+        renderVectorMemoryList();
     }
 
-    if (tabBiography) {
-        tabBiography.onclick = () => {
-            __hordeExtractPorts____________.currentVectorTab = 'biography';
-            (0, __hordeExtractPorts____________.updateVectorTabUI)();
-            (0, __hordeExtractPorts____________.renderVectorMemoryList)();
-        };
+    function compose(show) {
+        el('memory-compose').classList.toggle('hidden', !show);
+        el('memory-add').setAttribute('aria-expanded', String(show));
+        el('memory-add').textContent = show ? 'Cancel' : '+ Add';
+        if (show) el('memory-note').focus();
+        else el('memory-compose').reset();
     }
 
-    if (searchBtn && queryInput) {
-        searchBtn.onclick = () => {
-            const val = queryInput.value.trim();
-            (0, __hordeExtractPorts____________.renderVectorMemoryList)(val);
-        };
-
-        queryInput.onkeydown = (e) => {
-            if (e.key === 'Enter') {
-                const val = queryInput.value.trim();
-                (0, __hordeExtractPorts____________.renderVectorMemoryList)(val);
-            }
-        };
+    function updateVectorTabUI() {
+        const episodes = ports.currentVectorTab === 'episodic';
+        el('vector-tab-episodic').setAttribute('aria-pressed', String(episodes));
+        el('vector-tab-biography').setAttribute('aria-pressed', String(!episodes));
+        el('memory-add').classList.toggle('hidden', !episodes || active?.world || active?.room);
+        el('memory-pins').classList.toggle('hidden', !episodes);
+        el('force-archive-now-btn').parentElement.classList.toggle('hidden', !episodes);
     }
 
-    // Force Archive Now — bypass 8-turn wait and immediately consolidate all history
-    const forceArchiveBtn = document.getElementById('force-archive-now-btn');
-    if (forceArchiveBtn) {
-        const archiveHistory = async (session, config, messages) => {
-            while (messages.length - (session.lastConsolidatedIndex || 0) >= 8) {
-                const previousIndex = session.lastConsolidatedIndex || 0;
-                await __hordeExtractPorts____________.consolidateSessionEpisodicMemory(session, config);
-                if ((session.lastConsolidatedIndex || 0) <= previousIndex) {
-                    throw new Error('The memory model did not archive the next batch. Check its connection before retrying.');
-                }
-            }
-        };
-        forceArchiveBtn.onclick = async () => {
-            forceArchiveBtn.disabled = true;
-            forceArchiveBtn.textContent = '⏳ Archiving...';
-
-            const isWorld = !document.getElementById('world-play-view').classList.contains('hidden');
-            try {
-                if (isWorld) {
-                    const world = (0, __hordeExtractPorts____________.state).worlds.find(w => w.id === (0, __hordeExtractPorts____________.state).activeWorldId);
-                    const sess = (0, __hordeExtractPorts____________.getCurrentWorldSession)();
-                    if (!sess || !world) throw new Error('No active world session');
-                    await archiveHistory(sess, world, sess.history);
-                } else {
-                    const session = (0, __hordeExtractPorts____________.getCurrentSession)();
-                    const { characters, rooms, activeRoomId, activeCharId } = __hordeExtractPorts____________.state;
-                    const config = activeRoomId ? rooms.find(room => room.id === activeRoomId)
-                        : characters.find(character => character.id === activeCharId);
-                    if (!session || !config) throw new Error('No active chat session');
-                    await archiveHistory(session, config, session.messages);
-                }
-                // Refresh the list
-                (0, __hordeExtractPorts____________.renderVectorMemoryList)();
-            } catch (e) {
-                (0, __hordeExtractPorts____________.showToast)('Force archive failed: ' + e.message, 'error');
-            } finally {
-                forceArchiveBtn.disabled = false;
-                forceArchiveBtn.textContent = '⚡ Archive new messages';
-            }
-        };
+    function sharedCount(ctx) {
+        if (ctx.world) return 0;
+        return ports.state.chats[ctx.owner].filter(s => s.continuityId === ctx.continuity.id).length;
     }
-}
 
-function updateVectorTabUI() {
-    const tabEpisodic = document.getElementById('vector-tab-episodic');
-    const tabBiography = document.getElementById('vector-tab-biography');
-
-    if ((0, __hordeExtractPorts____________.currentVectorTab) === 'episodic') {
-        if (tabEpisodic) {
-            tabEpisodic.style.color = 'var(--accent)';
-            tabEpisodic.style.fontWeight = 'bold';
-            tabEpisodic.style.borderBottom = '2px solid var(--accent)';
-        }
-        if (tabBiography) {
-            tabBiography.style.color = 'var(--text-3)';
-            tabBiography.style.fontWeight = 'normal';
-            tabBiography.style.borderBottom = 'none';
-        }
-    } else {
-        if (tabEpisodic) {
-            tabEpisodic.style.color = 'var(--text-3)';
-            tabEpisodic.style.fontWeight = 'normal';
-            tabEpisodic.style.borderBottom = 'none';
-        }
-        if (tabBiography) {
-            tabBiography.style.color = 'var(--accent)';
-            tabBiography.style.fontWeight = 'bold';
-            tabBiography.style.borderBottom = '2px solid var(--accent)';
-        }
+    function updateScope(ctx) {
+        const { world, session, continuity } = ctx;
+        const shared = sharedCount(ctx);
+        const scope = ports.currentVectorTab === 'biography'
+            ? world ? 'Author view · may reveal hidden details' : 'Character background · applies across chats'
+            : world ? 'This timeline' : shared > 1 ? 'Shared by ' + shared + ' chats'
+            : continuity.forkedFrom ? 'Independent copy' : 'This chat only';
+        el('memory-scope').textContent = (session.name || ctx.config.name) + ' · ' + scope;
+        el('memory-scope').title = shared > 1 ? ports.state.chats[ctx.owner]
+            .filter(chat => chat.continuityId === continuity.id).map(chat => chat.name || 'Untitled').join(' · ') : '';
+        el('memory-compose-hint').textContent = (shared > 1 ? 'Adds this note to all linked chats. ' : 'Saved in this chat. ')
+            + 'Pinning raises recall priority within the context limit.';
+        const count = Math.max(0, (world ? session.history : session.messages).length - (session.lastConsolidatedIndex || 0));
+        el('memory-archive-count').textContent = count < batchSize ? count + ' of 8 messages ready'
+            : count + ' messages · batches of 8';
+        const btn = el('force-archive-now-btn');
+        btn.textContent = archives.has(session) ? 'Archiving…' : 'Archive messages';
+        btn.disabled = archives.has(session);
+        btn.title = 'Uses the memory model for each complete batch of eight messages.';
     }
-}
 
-async function renderVectorMemoryList(filterQuery = "") {
-    const listContainer = document.getElementById('vector-memory-list');
-    if (!listContainer) return;
-
-    listContainer.innerHTML = `<div style="text-align:center; padding:20px; color:var(--text-3);">Loading memories...</div>`;
-    
-    const isWorld = !document.getElementById('world-play-view').classList.contains('hidden');
-    let candidates = [];
-    
-    // Track the live array backing the episodic tab so cards can edit/delete entries
-    __hordeExtractPorts____________.currentEpisodicStore = null;
-    if ((0, __hordeExtractPorts____________.currentVectorTab) === 'episodic') {
-        // Retrieve rolling episodic summaries
-        if (isWorld) {
-            const sess = (0, __hordeExtractPorts____________.getCurrentWorldSession)();
-            if (sess && sess.episodicMemories) {
-                __hordeExtractPorts____________.currentEpisodicStore = sess.episodicMemories;
-                candidates = sess.episodicMemories.map(m => ({ text: m.text, embedding: m.embedding, source: 'episodic', ref: m }));
-            }
-        } else {
-            const session = (0, __hordeExtractPorts____________.getCurrentSession)();
-            if (session) {
-                const continuity = (0, __hordeExtractPorts____________.ensureChatContinuity)(session, (0, __hordeExtractPorts____________.chatOwnerId)());
-                __hordeExtractPorts____________.currentEpisodicStore = continuity.records;
-                const ownerId = __hordeExtractPorts____________.chatOwnerId();
-                const sessionNames = new Map((__hordeExtractPorts____________.state.chats[ownerId] || [])
-                    .map(chat => [chat.id, chat.name]));
-                candidates = continuity.records.map(m => ({ ...m, source: 'continuity', ref: m,
-                    sourceSessionName: sessionNames.get(m.sourceSessionId) }));
-            }
-        }
-    } else {
-        // Retrieve Biography & Lore memories
-        if (isWorld) {
-            const world = (0, __hordeExtractPorts____________.state).worlds.find(w => w.id === (0, __hordeExtractPorts____________.state).activeWorldId);
-            const sess = (0, __hordeExtractPorts____________.getCurrentWorldSession)();
-            if (world && sess) {
-                // Return all entities in current location
-                const currentLocationId = sess.playerLocation;
-                const loc = world.locations.find(l => l.id === currentLocationId);
-                const npcs = (0, __hordeExtractPorts____________.sessionNpcs)(world, sess).filter(e =>
-                    sess.entityStates[e.id]?.location === currentLocationId && (0, __hordeExtractPorts____________.isNpcActive)(sess.entityStates[e.id]));
-                
-                // Add loc and npcs as lore/bio sources
-                if (loc && loc.description) {
-                    candidates.push({ text: `[LOCATION: ${loc.name}] ${loc.description}`, source: 'biography' });
-                }
-                npcs.forEach(n => {
-                    if (n.prompt) {
-                        candidates.push({ text: `[NPC: ${n.name}] ${n.prompt}`, source: 'biography' });
-                    }
-                    if (n.memory) {
-                        const memArray = Array.isArray(n.memory) ? n.memory : [];
-                        memArray.forEach(m => {
-                            candidates.push({ text: `[NPC MEMORY: ${n.name}] ${m.text || m}`, embedding: m.embedding, source: 'biography' });
-                        });
-                    }
-                });
-            }
-        } else {
-            const session = (0, __hordeExtractPorts____________.getCurrentSession)();
-            if (session) {
-                const config = (0, __hordeExtractPorts____________.state).characters.find(c => c.id === (0, __hordeExtractPorts____________.state).activeCharId) || 
-                               (0, __hordeExtractPorts____________.state).rooms.find(r => r.id === (0, __hordeExtractPorts____________.state).activeRoomId);
-                if (config) {
-                    if ((0, __hordeExtractPorts____________.state).activeRoomId) {
-                        // Room Scenario Context
-                        if (config.scenario) {
-                            candidates.push({ text: `[ROOM SCENARIO] ${config.scenario}`, source: 'biography' });
-                        }
-                        // Room: collect all participant memories and bios
-                        (config.characterIds || []).forEach(cid => {
-                            const tc = (0, __hordeExtractPorts____________.state).characters.find(c => c.id === cid);
-                            if (tc) {
-                                if (tc.desc) {
-                                    candidates.push({ text: `[${tc.name} DESCRIPTION] ${tc.desc}`, source: 'biography' });
-                                }
-                                if (tc.prompt) {
-                                    candidates.push({ text: `[${tc.name} PROMPT] ${tc.prompt}`, source: 'biography' });
-                                }
-                                const memArray = Array.isArray(tc.memory) ? tc.memory : [];
-                                memArray.forEach(m => {
-                                    candidates.push({ text: `[${tc.name} MEMORY] ${m.text || m}`, embedding: m.embedding, source: 'biography' });
-                                });
-                            }
-                        });
-                    } else {
-                        // Solo Character Description & Prompt Context
-                        if (config.desc) {
-                            candidates.push({ text: `[CHARACTER DESCRIPTION] ${config.desc}`, source: 'biography' });
-                        }
-                        if (config.prompt) {
-                            candidates.push({ text: `[CHARACTER PROMPT] ${config.prompt}`, source: 'biography' });
-                        }
-                        // Solo: collect character memory
-                        const memArray = Array.isArray(config.memory) ? config.memory : [];
-                        memArray.forEach(m => {
-                            candidates.push({ text: m.text || m, embedding: m.embedding, source: 'biography' });
-                        });
-                    }
-                }
-            }
-        }
-    }
-    
-    if (candidates.length === 0) {
-        listContainer.innerHTML = `<div style="text-align:center; padding:30px; color:var(--text-3); font-style:italic;">No vector memories indexed in this category yet. Summarize the chat or proceed with roleplay to generate them!</div>`;
-        return;
-    }
-    
-    let displayList = [];
-    
-    // If user typed a query, perform a similarity match or keyword fallback match!
-    if (filterQuery) {
-        listContainer.innerHTML = `<div style="text-align:center; padding:20px; color:var(--text-3);">Calculating cosine similarity scores...</div>`;
-        
+    async function archive() {
+        const ctx = active;
+        if (!current(ctx) || archives.has(ctx.session)) return;
+        const { session, config } = ctx;
+        const count = (ctx.world ? session.history : session.messages).length;
+        updateScope(ctx);
+        if (count - (session.lastConsolidatedIndex || 0) < batchSize)
+            return ports.showToast('Archiving needs eight new messages. Shorter conversations stay in the transcript.', 'info');
+        archives.add(session);
+        updateScope(ctx);
         try {
-            // Check cache for candidates missing embeddings to be fast
-            for (const cand of candidates) {
-                if (!cand.embedding) {
-                    const key = `${(0, __hordeExtractPorts____________.HordeVectorMemory).namespace()}|${(0, __hordeExtractPorts____________.HordeVectorMemory).hashText(cand.text)}`;
-                    if ((0, __hordeExtractPorts____________.HordeVectorMemory).cache.has(key)) {
-                        cand.embedding = (0, __hordeExtractPorts____________.HordeVectorMemory).cache.get(key);
-                    }
-                }
+            while (current(ctx) && count - (session.lastConsolidatedIndex || 0) >= batchSize) {
+                const before = session.lastConsolidatedIndex || 0;
+                await ports.consolidateSessionEpisodicMemory(session, config);
+                if ((session.lastConsolidatedIndex || 0) <= before)
+                    throw new Error('The memory model did not save the next batch. Check its connection.');
             }
-            
-            const queryVec = await (0, __hordeExtractPorts____________.HordeVectorMemory).getCachedEmbedding(filterQuery,
-                isWorld ? diagnostic => (0, __hordeExtractPorts____________.recordWorldEmbeddingAttempt)(
-                    (0, __hordeExtractPorts____________.state).worlds.find(item => item.id === (0, __hordeExtractPorts____________.state).activeWorldId), (0, __hordeExtractPorts____________.getCurrentWorldSession)(),
-                    'inspectorSearch', diagnostic) : null);
-            if (queryVec && !(0, __hordeExtractPorts____________.HordeVectorMemory).isFallbackActive) {
-                displayList = candidates.map(cand => {
-                    let score = 0;
-                    if (Array.isArray(cand.embedding) && cand.embedding.length > 0
-                        && (!cand.embeddingNamespace || cand.embeddingNamespace === (0, __hordeExtractPorts____________.HordeVectorMemory).namespace())) {
-                        score = (0, __hordeExtractPorts____________.cosineSimilarity)(queryVec, cand.embedding);
-                    }
-                    return {
-                        text: cand.text,
-                        score: score,
-                        cached: !!cand.embedding,
-                        ref: cand.ref,
-                        type: cand.type,
-                        status: cand.status,
-                        importance: cand.importance,
-                        sourceSessionName: cand.sourceSessionName,
-                        pinned: cand.pinned
-                    };
-                });
-                displayList.sort((a, b) => b.score - a.score);
-            } else {
-                // Fallback concept matching
-                const cLower = filterQuery.toLowerCase();
-                displayList = candidates.map(cand => {
-                    const score = cand.text.toLowerCase().includes(cLower) ? 0.99 : 0.0;
-                    return { ...cand, text: cand.text, score, cached: false, ref: cand.ref };
-                });
-                displayList.sort((a, b) => b.score - a.score);
+        } catch (error) {
+            if (current(ctx)) ports.showToast('Archive failed. ' + error.message, 'error');
+        } finally {
+            archives.delete(session);
+            if (active?.session === session && current(active)) {
+                updateScope(active);
+                if (active === ctx && !el('vector-memory-list').querySelector('.is-editing')) refresh();
             }
-        } catch (e) {
-            console.warn("Inspector search failed, falling back to keyword scoring:", e);
-            const cLower = filterQuery.toLowerCase();
-            displayList = candidates.map(cand => {
-                const score = cand.text.toLowerCase().includes(cLower) ? 0.99 : 0.0;
-                return { ...cand, text: cand.text, score, cached: false, ref: cand.ref };
-            });
-            displayList.sort((a, b) => b.score - a.score);
         }
-    } else {
-        displayList = candidates.map(c => ({
-            text: c.text,
-            score: null,
-            cached: !!c.embedding,
-            ref: c.ref,
-            type: c.type,
-            status: c.status,
-            importance: c.importance,
-            sourceSessionName: c.sourceSessionName,
-            pinned: c.pinned
-        }));
     }
-    
-    listContainer.innerHTML = "";
-    displayList.forEach(item => {
-        const card = document.createElement('div');
-        card.style.background = 'var(--surface)';
-        card.style.border = '1px solid var(--border)';
-        card.style.borderRadius = '8px';
-        card.style.padding = '12px 16px';
-        card.style.display = 'flex';
-        card.style.flexDirection = 'column';
-        card.style.gap = '8px';
-        card.style.boxShadow = '0 2px 8px rgba(0,0,0,0.1)';
-        card.style.transition = 'transform 0.2s, border-color 0.2s';
-        
-        // Dynamic hover effects
-        card.onmouseenter = () => {
-            card.style.borderColor = 'var(--accent)';
-            card.style.transform = 'translateY(-1px)';
+
+    function refresh(findRelated = false) {
+        return renderVectorMemoryList(el('vector-test-query').value.trim(), findRelated);
+    }
+
+    function setupVectorMemoryViewerEvents() {
+        el('open-vector-memory-btn').onclick = () => open(false);
+        el('world-open-vector-memory-btn').onclick = () => open(true);
+        el('close-vector-memory-btn').onclick = el('close-vector-memory-ft-btn').onclick = close;
+        el('force-archive-now-btn').onclick = archive;
+        for (const tab of ['episodic', 'biography']) el('vector-tab-' + tab).onclick = () => {
+            if (tab === ports.currentVectorTab) return;
+            ports.currentVectorTab = tab;
+            pinnedOnly = recalledOnly = false;
+            compose(false);
+            updateVectorTabUI();
+            refresh();
         };
-        card.onmouseleave = () => {
-            card.style.borderColor = 'var(--border)';
-            card.style.transform = 'none';
+        el('memory-pins').onclick = () => {
+            pinnedOnly = !pinnedOnly;
+            refresh();
         };
-        
-        // HSL Tag styling for score
-        let scoreTag = "";
-        if (item.score !== null) {
-            const pct = Math.round(item.score * 100);
-            let color = 'var(--red)';
-            if (pct >= 70) color = 'var(--success)';
-            else if (pct >= 40) color = 'var(--warning)';
-            
-            scoreTag = `<span style="font-size:0.7rem; font-weight:800; font-family:monospace; background:rgba(0,0,0,0.2); color:${color}; padding:2px 8px; border-radius:10px; border:1px solid ${color};">MATCH ${pct}%</span>`;
+        el('memory-recalled').onclick = () => {
+            recalledOnly = !recalledOnly;
+            refresh();
+        };
+        el('memory-add').onclick = () => compose(el('memory-compose').classList.contains('hidden'));
+        el('memory-compose').onsubmit = async event => {
+            event.preventDefault();
+            const ctx = active;
+            if (!current(ctx) || ctx.room || ctx.world || ports.currentVectorTab !== 'episodic') return;
+            const text = el('memory-note').value.trim();
+            if (!text) return el('memory-note').focus();
+            const type = el('memory-kind').value;
+            const [record] = ports.upsertContinuityMemoryRecords(ctx.continuity, [{
+                text, type, scope: type === 'relationship' ? 'relationship' : 'timeline',
+                pinned: el('memory-priority').checked, importance: 0.75,
+                characterIds: [ctx.owner], witnessedBy: [ctx.owner]
+            }], { sourceSessionId: ctx.session.id, personaId: ports.memorySessionPersonaId(ctx.session) });
+            if (!record) return ports.showToast('This memory is already saved.', 'info');
+            compose(false);
+            pinnedOnly = recalledOnly = false;
+            el('vector-test-query').value = '';
+            await persist(ctx, 'Memory added');
+        };
+        const query = el('vector-test-query');
+        query.oninput = () => refresh();
+        query.onkeydown = event => {
+            if (event.key === 'Enter') { event.preventDefault(); refresh(); }
+        };
+        el('vector-test-search-btn').onclick = () => {
+            if (!query.value.trim()) return query.focus();
+            refresh(true);
+        };
+    }
+
+    function background(ctx) {
+        const results = [];
+        const add = (label, value) => {
+            const text = String(value?.text || (typeof value === 'string' ? value : '')).trim();
+            if (text) results.push({ label, text, embedding: value.embedding, embeddingNamespace: value.embeddingNamespace });
+        };
+        const { config, session } = ctx;
+        if (ctx.world) {
+            const here = session.playerLocation;
+            const room = config.locations?.find(location => location.id === here);
+            if (room) add(room.name, room.description);
+            for (const npc of ports.sessionNpcs(config, session)) {
+                const state = session.entityStates?.[npc.id];
+                if (state?.location !== here || !ports.isNpcActive(state)) continue;
+                add(npc.name + ' · prompt', npc.prompt);
+                if (Array.isArray(npc.memory)) npc.memory.forEach(value => add(npc.name + ' · memory', value));
+            }
+        } else {
+            if (ctx.room) add('Room scenario', config.scenario);
+            const cast = ctx.room ? ports.state.characters.filter(person => config.characterIds?.includes(person.id)) : [config];
+            for (const person of cast) {
+                add(person.name + ' · description', person.desc);
+                add(person.name + ' · prompt', person.prompt);
+                if (Array.isArray(person.memory)) person.memory.forEach(value => add(person.name + ' · memory', value));
+            }
         }
-        
-        const cacheTag = item.cached
-            ? `<span style="font-size:0.6rem; font-weight:800; text-transform:uppercase; color:var(--success); opacity:0.85;">⚡ EMBEDDED</span>`
-            : `<span style="font-size:0.6rem; font-weight:800; text-transform:uppercase; color:var(--text-3); opacity:0.6;">⏳ RAW TEXT</span>`;
+        return results;
+    }
 
-        // Editable only for episodic memories (which we have a live ref to)
-        const editable = (0, __hordeExtractPorts____________.currentVectorTab) === 'episodic' && item.ref && (0, __hordeExtractPorts____________.currentEpisodicStore);
-        const escaped = (item.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    function store(ctx) {
+        return (ctx.world ? ctx.session.episodicMemories : ctx.continuity.records) || [];
+    }
 
-        const actionBtns = editable ? `
-            <div style="display:flex; gap:6px;">
-                <button class="tool-btn epi-pin-btn" title="Keep this memory in recall" style="font-size:11px; padding:2px 8px;">${item.ref?.pinned ? '★ Pinned' : '☆ Pin'}</button>
-                <button class="tool-btn epi-edit-btn" title="Edit memory" style="font-size:11px; padding:2px 8px;">✎ Edit</button>
-                <button class="tool-btn tool-btn-danger epi-del-btn" title="Delete memory" style="font-size:11px; padding:2px 8px;">✕</button>
-            </div>` : '';
+    function detachNote(ctx, ref) {
+        if (ctx.world) return;
+        const sessions = ports.state.chats[ctx.owner];
+        ports.unlinkChatMemoryNote(ref, sessions);
+        for (const session of sessions) {
+            const recall = session.lastMemoryRecall;
+            if (session.continuityId === ctx.continuity.id && Array.isArray(recall?.notes))
+                recall.notes = recall.notes.filter(note => note.id !== ref.id);
+        }
+    }
 
-        const metadata = item.ref ? [
-            String(item.ref.type || 'episode').replace('_', ' '),
-            item.ref.status || 'active',
-            `importance ${Math.round((Number(item.ref.importance) || 0.5) * 100)}%`,
-            item.sourceSessionName ? `From ${item.sourceSessionName}` : '',
-            Number.isFinite(Number(item.ref.startIndex)) ? `messages ${item.ref.startIndex}–${item.ref.endIndex ?? '?'}` : ''
-        ].filter(Boolean).join(' · ') : '';
+    async function persist(ctx, message) {
+        const change = revision;
+        if (!ctx.world) ctx.continuity.updatedAt = Date.now();
+        try {
+            if (ctx.world) await ports.saveWorldsState({ worldId: ctx.owner });
+            else await ports.saveState();
+            if (current(ctx) && message) ports.showToast(message, 'success');
+        } catch (error) {
+            ports.showToast('The memory change is still in this window. Saving failed. ' + error.message, 'error');
+        }
+        if (change === revision && current(ctx)) refresh();
+    }
 
-        card.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border2); padding-bottom:6px;">
-                <div style="display:flex; gap:8px; align-items:center;">${cacheTag}${scoreTag}</div>
-                ${actionBtns}
-            </div>
-            ${metadata ? `<div style="font-size:0.68rem; color:var(--text-3); text-transform:uppercase; letter-spacing:.04em;">${(0, __hordeExtractPorts____________.escapeHTML)(metadata)}</div>` : ''}
-            <div class="epi-text" style="font-size:0.9rem; line-height:1.5; color:var(--text); white-space:pre-wrap;">${escaped}</div>
-            ${editable ? `<textarea class="form-textarea epi-edit-box" rows="6" style="display:none;">${escaped}</textarea>` : ''}
-        `;
+    function cardFor(ctx, item, valid) {
+        const { ref, text } = item;
+        const card = document.createElement('article');
+        card.className = 'memory-card';
+        const labels = [item.label];
+        if (ref) {
+            if (ref.status && ref.status !== 'active') labels.push(ref.status);
+            if (ref.scope === 'relationship' && ref.personaId && ref.personaId !== ports.memorySessionPersonaId(ctx.session))
+                labels.push('Other persona');
+            if (Number.isInteger(ref.startIndex) && Number.isInteger(ref.endIndex))
+                labels.push('Messages ' + (ref.startIndex + 1) + '–' + ref.endIndex);
+            if (item.source) labels.push('From ' + item.source);
+            if (item.recall) labels.push(item.recall.partial ? 'Part sent for last reply' : 'Sent for last reply');
+        }
+        if (item.match) labels.push(item.match);
+        const label = document.createElement('small');
+        label.textContent = labels.join(' · ');
+        const content = document.createElement('div');
+        content.className = 'epi-text';
+        content.textContent = text;
+        card.append(label, content);
+        if (!ref) return card;
 
-        if (editable) {
-            const ref = item.ref;
-            const textDiv = card.querySelector('.epi-text');
-            const box = card.querySelector('.epi-edit-box');
-            const editBtn = card.querySelector('.epi-edit-btn');
-            const delBtn = card.querySelector('.epi-del-btn');
-            const pinBtn = card.querySelector('.epi-pin-btn');
-
-            pinBtn.onclick = async () => {
-                ref.pinned = !ref.pinned;
+        const box = document.createElement('textarea');
+        box.className = 'form-textarea epi-edit-box hidden';
+        box.setAttribute('aria-label', 'Edit memory');
+        box.value = text;
+        box.rows = 4;
+        box.maxLength = 12000;
+        const actions = document.createElement('div');
+        actions.className = 'memory-options';
+        card.append(box, actions);
+        const button = (name, cls, click) => {
+            const control = document.createElement('button');
+            control.type = 'button';
+            control.className = 'tool-btn ' + cls;
+            control.textContent = name;
+            control.onclick = () => {
+                if (!valid() || !store(ctx).includes(ref)) return;
+                click();
+            };
+            actions.appendChild(control);
+            return control;
+        };
+        const pin = button(ref.pinned ? 'Pinned' : 'Pin', 'epi-pin-btn', () => {
+            ref.pinned = !ref.pinned;
+            ref.updatedAt = Date.now();
+            persist(ctx);
+        });
+        pin.setAttribute('aria-pressed', String(!!ref.pinned));
+        pin.title = 'Give this memory priority during recall';
+        const edit = button('Edit', 'epi-edit-btn', () => {
+            if (box.classList.contains('hidden')) {
+                card.classList.add('is-editing');
+                box.classList.remove('hidden');
+                content.classList.add('hidden');
+                cancel.classList.remove('hidden');
+                remove.classList.add('hidden');
+                pin.disabled = true;
+                edit.textContent = 'Save';
+                box.focus();
+                return;
+            }
+            const next = box.value.trim();
+            if (!next) return ports.showToast('Enter some memory text.', 'error');
+            if (next !== text) {
+                detachNote(ctx, ref);
+                ref.text = next;
+                delete ref.embedding;
+                delete ref.embeddingNamespace;
                 ref.updatedAt = Date.now();
-                await (0, __hordeExtractPorts____________.saveState)();
-                (0, __hordeExtractPorts____________.renderVectorMemoryList)(filterQuery);
-            };
+            }
+            edit.disabled = true;
+            persist(ctx, 'Memory updated');
+        });
+        const cancel = button('Cancel', 'epi-cancel-btn hidden', () => refresh());
+        const remove = button('Delete', 'epi-del-btn tool-btn-danger', () => {
+            const linked = sharedCount(ctx);
+            const warning = linked > 1 ? 'This removes it from all ' + linked + ' linked chats.' : 'The transcript will stay intact.';
+            ports.showConfirmModal('Delete this memory?', warning, () => {
+                if (!valid()) return;
+                const records = store(ctx);
+                const index = records.indexOf(ref);
+                if (index < 0) return;
+                detachNote(ctx, ref);
+                records.splice(index, 1);
+                if (!ctx.world && ref.key && ref.status !== 'superseded') ports.restoreSupersededMemories(ctx.continuity);
+                persist(ctx, 'Memory deleted');
+            }, 'Delete memory');
+        });
+        return card;
+    }
 
-            delBtn.onclick = async () => {
-                const i = (0, __hordeExtractPorts____________.currentEpisodicStore).indexOf(ref);
-                if (i === -1) return;
-                (0, __hordeExtractPorts____________.currentEpisodicStore).splice(i, 1);
-                await (0, __hordeExtractPorts____________.saveState)();
-                (0, __hordeExtractPorts____________.renderVectorMemoryList)(filterQuery);
-                (0, __hordeExtractPorts____________.showToast)('Memory deleted', 'success');
-            };
-
-            editBtn.onclick = async () => {
-                const editing = box.style.display !== 'none';
-                if (!editing) {
-                    textDiv.style.display = 'none';
-                    box.style.display = 'block';
-                    box.focus();
-                    editBtn.textContent = '✓ Save';
-                } else {
-                    const newText = box.value.trim();
-                    if (!newText) return (0, __hordeExtractPorts____________.showToast)('Memory text cannot be empty', 'error');
-                    ref.text = newText;
-                    try {
-                        ref.embedding = await (0, __hordeExtractPorts____________.getEmbedding)(newText,
-                            isWorld ? diagnostic => (0, __hordeExtractPorts____________.recordWorldEmbeddingAttempt)(
-                                (0, __hordeExtractPorts____________.state).worlds.find(item => item.id === (0, __hordeExtractPorts____________.state).activeWorldId), (0, __hordeExtractPorts____________.getCurrentWorldSession)(),
-                                'memoryEditEmbedding', diagnostic) : null);
-                        ref.embeddingNamespace = (0, __hordeExtractPorts____________.HordeVectorMemory).namespace();
-                        ref.updatedAt = Date.now();
-                    } catch (e) {
-                        console.warn('Re-embed failed, keeping text only:', e);
-                        delete ref.embedding;
+    async function renderVectorMemoryList(filterQuery = '', semanticSearch = false) {
+        const ctx = active;
+        if (!current(ctx)) return;
+        const tab = ports.currentVectorTab;
+        const turn = ++revision;
+        const valid = () => turn === revision && tab === ports.currentVectorTab && current(ctx);
+        const listing = el('vector-memory-list');
+        const count = el('memory-result-count');
+        updateScope(ctx);
+        el('memory-pins').setAttribute('aria-pressed', String(pinnedOnly));
+        const names = new Map((ports.state.chats[ctx.owner] || []).map(chat => [chat.id, chat.name]));
+        const last = ctx.session.messages?.at(-1);
+        const recall = ctx.session.lastMemoryRecall;
+        const canInspect = !ctx.world && tab === 'episodic' && last?.role === 'assistant' && last.id &&
+            recall?.messageId === last.id && recall.version === (last.currentVersion || 0) && Array.isArray(recall.notes);
+        el('memory-recalled').classList.toggle('hidden', !canInspect);
+        if (!canInspect) recalledOnly = false;
+        el('memory-recalled').setAttribute('aria-pressed', String(recalledOnly));
+        const recalled = new Map(canInspect ? recall.notes.filter(note => note?.id).map(note => [note.id, note]) : []);
+        const items = tab === 'biography' ? background(ctx) : store(ctx)
+            .filter(record => record?.text && (!pinnedOnly || record.pinned))
+            .map(ref => ({ ref, text: String(ref.text), embedding: ref.embedding, embeddingNamespace: ref.embeddingNamespace,
+                label: (ref.type || 'episode').replaceAll('_', ' '), source: names.get(ref.sourceSessionId) }))
+            .filter(item => {
+                const note = recalled.get(item.ref.id);
+                if (note && note.fingerprint === ports.HordeVectorMemory.hashText(item.text)) item.recall = note;
+                return !recalledOnly || !!item.recall;
+            })
+            .reverse();
+        const phrase = filterQuery.toLocaleLowerCase();
+        let method = phrase ? 'Text search' : '';
+        let rows = items.filter(item => item.text.toLocaleLowerCase().includes(phrase));
+        if (semanticSearch && phrase && items.length) {
+            count.textContent = 'Looking for related memories…';
+            listing.replaceChildren();
+            const memory = ports.HordeVectorMemory;
+            const namespace = memory.namespace();
+            let vector;
+            try {
+                vector = await memory.getCachedEmbedding(filterQuery, ctx.world ? diagnostic =>
+                    ports.recordWorldEmbeddingAttempt(ctx.config, ctx.session, 'inspectorSearch', diagnostic) : null);
+            } catch { /* Local search remains available during a provider outage. */ }
+            if (!valid()) return;
+            if (vector && memory.namespace() === namespace) {
+                const related = [];
+                for (const item of items) {
+                    if (item.text.toLocaleLowerCase().includes(phrase)) {
+                        item.match = 'Text match';
+                        continue;
                     }
-                    await (0, __hordeExtractPorts____________.saveState)();
-                    (0, __hordeExtractPorts____________.renderVectorMemoryList)(filterQuery);
-                    (0, __hordeExtractPorts____________.showToast)('Memory updated', 'success');
+                    const embedding = item.embedding && (!item.embeddingNamespace || item.embeddingNamespace === namespace)
+                        ? item.embedding : memory.cache.get(namespace + '|' + memory.hashText(item.text));
+                    if (!embedding || vector.length !== embedding.length) continue;
+                    const score = ports.cosineSimilarity(vector, embedding);
+                    if (score >= (ports.state.globalSettings.memoryThreshold ?? 0.35))
+                        related.push({ ...item, score, match: 'Related · similarity ' + score.toFixed(2) });
                 }
-            };
+                rows.push(...related.sort((a, b) => b.score - a.score));
+                method = 'Text and indexed memories';
+            } else method = 'Related search unavailable · text only';
         }
+        if (!valid()) return;
+        count.textContent = [method, rows.length + (rows.length === 1 ? ' result' : ' results')].filter(Boolean).join(' · ');
+        const fragment = document.createDocumentFragment();
+        if (!rows.length) {
+            const note = document.createElement('p');
+            note.className = 'memory-empty';
+            note.textContent = phrase ? 'No matches. Try a shorter phrase or clear the search.'
+                : pinnedOnly ? 'No pinned memories. Turn off Pinned only to see everything.'
+                : recalledOnly ? 'No unchanged saved notes matched the last reply’s prompt. The transcript and character background are separate.'
+                : tab === 'biography' ? 'No background information for this scene.'
+                : ctx.world || ctx.room ? 'No saved memories yet. Archive a batch after eight messages.'
+                : 'No saved memories yet. Add a fact to remember, or archive a batch after eight messages.';
+            fragment.appendChild(note);
+        }
+        for (const item of rows) fragment.appendChild(cardFor(ctx, item, valid));
+        listing.replaceChildren(fragment);
+        listing.scrollTop = 0;
+    }
 
-        listContainer.appendChild(card);
-    });
+    return { setupVectorMemoryViewerEvents, updateVectorTabUI, renderVectorMemoryList };
 }
-return { setupVectorMemoryViewerEvents, updateVectorTabUI, renderVectorMemoryList };
-}
-(function (root, api) {
-    root.HordeMemoryViewer = api;
-    if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})(__hordeExtractRoot____________, { create });
+const api = Object.freeze({ create });
+root.HordeMemoryViewer = api;
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);
