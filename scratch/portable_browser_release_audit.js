@@ -81,7 +81,13 @@ async function main() {
                 if (!companion) throw Error('Missing bundled human: ' + entry.id);
                 if ((state.companionTimelines?.[companion.id]?.sessions || []).some(value => value.messages?.length || value.vh2?.worldId)
                     || (state.companionThreads?.[companion.id] || []).length) throw Error('Bundled human contains a saved chat or life.');
-                if (companion.priorContact !== 'never_spoken' || companion.knownBeforeDays !== 0
+                // Ren's authored childhood friendship is part of her opening premise.
+                // The empty-session check above still applies to every starter.
+                if (entry.id === 'ren-kowalski-v20') {
+                    if (companion.priorContact !== 'spoken_before' || companion.knownBeforeDays !== 4380
+                        || companion.startingRelationship !== 26 || !companion.relationshipContext.includes('close childhood friends'))
+                        throw Error('Missing authored childhood friendship for Ren.');
+                } else if (companion.priorContact !== 'never_spoken' || companion.knownBeforeDays !== 0
                     || companion.startingRelationship !== 0 || companion.relationshipContext) throw Error('Bundled human contains a player relationship.');
                 return { id: entry.id, characterId: companion.id, posts: companion.startingSocialPosts.length,
                     refs: companion.startingReferences.length, gallery: companion.startingGallery.length,
