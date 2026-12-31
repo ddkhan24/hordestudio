@@ -226,8 +226,10 @@ function worldPlayerHoldsExitItem(sess, exit) {
     if (!requiredItem) return false;
     const key = (0, __hordeExtractPorts.questTextKey)(requiredItem);
     return Array.isArray(sess?.inventory) && sess.inventory.some(item => {
-        const name = globalThis.HordeRpgMechanics?.itemName(item) || String(item || '');
-        return (0, __hordeExtractPorts.questTextKey)(name) === key && (typeof item !== 'object' || Number(item.quantity ?? 1) > 0);
+        const name = typeof item === 'string' ? item : item?.name;
+        const quantity = Number(item?.quantity === undefined ? 1 : item.quantity);
+        return !!key && (item?.id === requiredItem || (0, __hordeExtractPorts.questTextKey)(name) === key)
+            && Number.isSafeInteger(quantity) && quantity > 0;
     });
 }
 
@@ -312,8 +314,10 @@ function worldExitRequirement(sess, exit, fromLocationId = '', npcId = '', world
     const key = (0, __hordeExtractPorts.questTextKey)(requiredItem);
     const carried = npcId ? sess?.entityStates?.[npcId]?.inventory : sess?.inventory;
     const held = !!requiredItem && Array.isArray(carried) && carried.some(item => {
-        const name = globalThis.HordeRpgMechanics?.itemName(item) || String(item || '');
-        return (0, __hordeExtractPorts.questTextKey)(name) === key && (typeof item !== 'object' || Number(item.quantity ?? 1) > 0);
+        const name = typeof item === 'string' ? item : item?.name;
+        const quantity = Number(item?.quantity === undefined ? 1 : item.quantity);
+        return !!key && (item?.id === requiredItem || (0, __hordeExtractPorts.questTextKey)(name) === key)
+            && Number.isSafeInteger(quantity) && quantity > 0;
     });
     // A held matching key authorizes opening as part of a confirmed passage.
     // The passage executor records the shared door state in that same turn.

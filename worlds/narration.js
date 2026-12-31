@@ -160,7 +160,11 @@ function addressedQuestion(input, people, previous = []) {
     if (!match) return null;
     const words = match[2].trim();
     const question = /^(?:I (?:have|am|feel|only have|don['’]t have) [^.!?]{1,50}\.\s+)?(?:who|what|where|why|when|whose|how|is|are|did|do|does|have|has|which|was|were)\b[^.!?]+\?$/iu;
-    if (!question.test(words) && !/^(?:hi|hello|hey|thanks|thank you|good (?:morning|evening))[.!?]?$/iu.test(words)) return null;
+    const questions = words.replace(/^(?:hey|hi|hello|sorry|um|uh)(?:,\s*(?:sorry|um|uh))?[,.!]\s+/iu,'')
+        .split(/\?\s+(?:and\s+)?(?=\p{L})/iu);
+    const shortExchange = questions.length <= 3 && questions.every((part,index) =>
+        question.test(part + (index < questions.length - 1 ? '?' : '')));
+    if (!shortExchange && !/^(?:hi|hello|hey|thanks|thank you|good (?:morning|evening))[.!?]?$/iu.test(words)) return null;
     if (/\b(?:please|let[’']?s|can you|could you|will you|would you|follow|bring|give|take|open|close|unlock|lock|move|wait|buy|sell|trade|pay (?!attention)|price|meet|promise|agree|offer|accept|threaten|persuade|check|roll|deadline|due|tomorrow|tonight)\b|;|\d\s*(?:am|pm)\b/iu.test(words)) return null;
     let choices;
     if (match[1]) {
@@ -177,8 +181,23 @@ function addressedQuestion(input, people, previous = []) {
     return { person, words };
 }
 
+// Preserve a short body beat and the exact spoken words when the
+// visible scene supplies one unambiguous, reachable listener.
+function asideQuestion(world, session, input) {
+    if (!world.actionRules?.unified || !root.HordeWorldPlayerView) return null;
+    const pair = /^([^“”"\n]{1,60}?)\s+([“"][^“”"\n]{1,500}[”"])$/u.exec(input.trim());
+    if (!pair || !root.HordeResolvedIntent?.isDialogueAside(pair[1])) return null;
+    const people = root.HordeWorldPlayerView.scene(world,session).people.map(p => ({ ...p,visible:true }));
+    const addressed = addressedQuestion(pair[2],people);
+    if (!addressed || !addressed.words.endsWith('?')) return null;
+    return { protocol:'resolved_intent_v1',steps:[
+        { kind:'gesture', source_quote:pair[1], actor_id:'player', target_ids:[] },
+        { kind:'question', source_quote:pair[2], target_ids:[addressed.person.id],
+            utterance:addressed.words, social_purpose:'conversation' }
+    ] };
+}
+
 // Directed words and their answers belong to the same participants.
-// Keep the ordinary room audience for public speech or mixed actions.
 function listeners(witnesses, addressed, intent) {
     if (addressed) return witnesses.filter(id => id === addressed.person.id);
     const steps = intent?.steps || [];
@@ -513,8 +532,20 @@ function roomRequest(model, language, input, world, session, view, facts, action
             }
         }
     }
-    const craft = evidence.handling
+    const door = action === 'transition' && facts.doors?.find(d => input.toLowerCase().includes(d.name.toLowerCase()));
+    if (door) {
+        evidence.focus = {name:door.name, state:door.current};
+        evidence.people = [];
+        evidence.fixtures = [];
+        evidence.objects = [];
+        evidence.scene = '';
+    }
+    const craft = door
+        ? 'One sentence from this side of the door about the handle or latch, consistent with its final state. The player stays here. Leave everything on the far side undescribed.'
+        : evidence.handling
         ? 'Describe only the witnessed transfer in one sentence. Identify the actor by the supplied label. For a pickup, describe the object already in their hands. Omit the starting point. For placement, use the supplied position and exact spatial relation. Use one listed detail. Do not explain its history or add new lighting. No extra gestures, prop, sound, dialogue or explanation.'
+        : action === 'take' && evidence.focus?.detail
+        ? 'Give one close-up of the item already in hand. Use a single sentence with one specific physical detail from focus.detail. No new materials, person, sound, weather, origin or movement. Leave any conclusions to the player.'
         : action === 'place' && evidence.focus?.position
         ? 'Show the object at rest in one sentence. Name the object and its exact position from focus. Use one listed detail. Omit the person who placed it, movement, backstory and any other surface.'
         : evidence.focus && (action === 'look' || action === 'travel')
@@ -538,15 +569,19 @@ function observation(raw, world, view, fallback = view.description) {
     const onset = /\b(?:meanwhile|unbeknownst|secretly|doesn['’]t know it yet|(?:he|she|they) (?:thinks?|knows?|hopes?|decides?|wants?|remembers?|wishes?)|you (?:decide|realize|remember|reach|step|walk|pick up|take|turn|wonder|think|feel compelled)|(?:clicks?|snaps?|swings?|slams?|slides?|falls?) (?:open|shut|closed)|(?:opens?|closes?|locks?|unlocks?|picks? up|puts? down|tucks?|slips?|feeds?) (?:the|a|an|his|her|their|it)\b)/iu;
     let kept = '';
     if (!isWritingNote(text) && !/[{}<>]/u.test(text)) {
+        const seen = new Set();
         for (const sentence of text.split(/(?<=[.!?…])\s+/u)) {
             if (onset.test(sentence)) break;
+            const key = sentence.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
             kept += (kept ? ' ' : '') + sentence;
         }
     }
     return pov.redactNarration(world, view, kept || fallback);
 }
 
-const api = Object.freeze({ isWritingNote, quietLook, quietCraft, sensoryRequest, roomRequest, matchesPosition, matchesHandling, observation, style, voice, direction, sceneCraft, speechCraft, speaker, conversation, addressedQuestion, listeners, dialogueLine, dialogueDraft, displayReply });
+const api = Object.freeze({ isWritingNote, quietLook, quietCraft, sensoryRequest, roomRequest, matchesPosition, matchesHandling, observation, style, voice, direction, sceneCraft, speechCraft, speaker, conversation, addressedQuestion, asideQuestion, listeners, dialogueLine, dialogueDraft, displayReply });
 root.HordeWorldNarration = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

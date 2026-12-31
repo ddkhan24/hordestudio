@@ -34,6 +34,7 @@ function simulate(model,text) {
         items:[{id:'target',name:cup},{id:'other',name:other}],
         fixtures:[{id:'table',name:table},{id:'box',name:box}],doors:[],transitions:[],
         destinations:[{id:'table',relation:'on'},{id:'box',relation:'in'}] };
+    text = rules.commandText(text,{routes});
     const result = model.classify('world',text);
     const plan = rules.plan(result,text);
     const single = {...result,text};

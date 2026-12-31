@@ -66,13 +66,15 @@
     }
 
     function itemName(value) { return clean(typeof value === 'string' ? value : value?.name, 120); }
-    function itemKey(value) { return itemName(value).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+    function itemKey(value) { return itemName(value).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim(); }
 
     function findItem(inventory, query) {
         const key = itemKey(query); if (!key) return null;
         const items = normalizeInventory(inventory);
-        return items.find(item => item.id === query || itemKey(item) === key)
-            || items.find(item => itemKey(item).includes(key) || key.includes(itemKey(item))) || null;
+        const exact = items.find(item => item.id === (query?.id || query)) || items.find(item => itemKey(item) === key);
+        if (exact) return exact;
+        const possible = items.filter(item => (' ' + itemKey(item) + ' ').includes(' ' + key + ' '));
+        return possible.length === 1 ? possible[0] : null;
     }
 
     function validateEquip(sheet, itemValue, slot) {

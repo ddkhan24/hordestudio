@@ -385,7 +385,10 @@ function conversationTarget(intent, draft, people) {
     const targets = new Set([...(talk[0].target_ids || []), talk[0].recipient_id].filter(Boolean));
     if (targets.size !== 1) return null;
     const person = people.find(item => targets.has(item.id) && item.reachable && item.visible);
-    if (!person || shown && !person.displayedByPlayer) return null;
+    // A change of voice or posture shows no object. Keep the possession
+    // check for gestures with props and all other physical interactions.
+    const aside = shown && root.HordeResolvedIntent?.isDialogueAside(gestures[0].source_quote);
+    if (!person || shown && !aside && !person.displayedByPlayer) return null;
     const action = draft.actions.find(entry => entry.kind === talk[0].kind);
     if (!action?.response?.[0]?.speech?.some(row => row.speaker === 'player')) return null;
     return { person, action };

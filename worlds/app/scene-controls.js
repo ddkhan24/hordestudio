@@ -621,8 +621,11 @@ async function executeSequence(ports,world,session,plan) {
             // the player, split a stack or allowed an NPC to take the item.
             const view = ports.worldForSession(world,session);
             const o = actionOptions(ports,view,session);
-            let hint;
-            const action = root.HordeWorldActionBinding.bind(o,session,step,step.text,message => { hint=message; });
+            let hint, code;
+            const action = root.HordeWorldActionBinding.bind(o,session,step,step.text,(message,reason) => { hint=message; code=reason; });
+            // An NPC may already have opened the named cabinet. Continue
+            // without charging a second action or fabricating an event.
+            if (!action && code === 'already_open' && index < plan.steps.length-1) continue;
             if (!action) return stop(hint || 'Choose one reachable target for that action.', 'unbound');
             if (step.pronoun && !root.HordeWorldActionBinding.sameReferent(action,subject)) return stop('Name the item instead of “it”.','unbound');
             const issue = restriction(session,action);
@@ -915,27 +918,28 @@ async function interpret(ports,world,session,input,text,brain) {
     const stale = { ok:false, reason:'stale_timeline' };
     const generation = brain.snapshot().generation;
     input.addEventListener('input', cancel, { once:true });
+    const binding = root.HordeWorldActionBinding;
+    const command = binding.commandText(text, actionOptions(ports,ports.worldForSession(world,session),session));
     let result;
-    try { result = await brain.read('world',text); }
+    try { result = await brain.read('world',command); }
     finally { input.removeEventListener('input', cancel); }
     if (generation !== brain.snapshot().generation && brain.snapshot().status !== 'unavailable') return stale;
     if (!current()) { result?.mark('stale'); return stale; }
-    const binding = root.HordeWorldActionBinding;
     if (result && !brain.current(result)) return stale;
-    const sequence = binding.plan(result,text);
+    const sequence = binding.plan(result,command);
     let action, clarification;
     if (result && !['none','sequence','clarify'].includes(result.label)) {
-        try { action = ground(ports,world,session,result,text, reason => { clarification = reason; }); }
+        try { action = ground(ports,world,session,result,command, reason => { clarification = reason; }); }
         catch { clarification = 'Check the current room before trying that action.'; }
     }
     if (!sequence && !action) {
-        if (!clarification && !binding.needsChoice(result,text) && !binding.automaticStep({ ...result,text })) return next;
+        if (!clarification && !binding.needsChoice(result,command) && !binding.automaticStep({ ...result,text:command })) return next;
         result?.mark('unbound');
         clarification ||= 'Choose a specific exit or item, edit the steps, or send this as story.';
     }
     const apply = async () => {
         clearReview();
-        if (!current() || !brain.current(result) || (!sequence && !sameAction(action,ground(ports,world,session,result,text)))) {
+        if (!current() || !brain.current(result) || (!sequence && !sameAction(action,ground(ports,world,session,result,command)))) {
             result.mark('stale');
             return stale;
         }
@@ -977,7 +981,7 @@ async function interpret(ports,world,session,input,text,brain) {
         if (proposal) result.mark('review');
         return { ok:false, reason:'review' };
     }
-    if (result?.policy === 'assist' && (sequence?.automatic || action && binding.automaticStep({ ...result,text })))
+    if (result?.policy === 'assist' && (sequence?.automatic || action && binding.automaticStep({ ...result,text:command })))
         return apply();
     const proposed = sequence ? 'Try '+sequence.steps.length+' steps · '+sequence.steps.map(s=>s.text.replace(/^i /,'')).join(' → ')
         : action?.description;
@@ -1026,6 +1030,7 @@ function observeAction(ports,world,session,action,brain,text) {
         const before = { playerLocation:session.playerLocation, outfit:session.outfit,
             removedGarments:session.removedGarments, equipment:{...session.equipment},
             inventory:(session.inventory || []).map(item => typeof item === 'string' ? item : {...item}) };
+        text = root.HordeWorldActionBinding.commandText(text,o);
         void brain.read('world',text).then(result => {
             if (!result || !brain.current(result) || result.label === 'none') return;
             if (result.label === 'sequence' || result.label === 'clarify') {

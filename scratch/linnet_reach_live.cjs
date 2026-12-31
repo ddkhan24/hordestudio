@@ -1,6 +1,9 @@
 /** Optional paid test. Run with --live REPORT_DIRECTORY SCRIPT.json.
  * Pipe an OpenRouter key on stdin. Uses isolated storage, synthetic player
  * input, an explicit model allowlist and a shared per-directory cost limit.
+ * For an offline replay, use --replay REPORT_DIRECTORY SCRIPT.json
+ * with a traced run JSON array on stdin. Only successful, non-streaming
+ * responses with matching scenario, turn, input and model are supported.
  * Keep the report directory outside the source tree. No actual key goes to
  * the page, file, request log or terminal. Never run in the offline gate.
  */
@@ -27,7 +30,8 @@ const defaults = ['deepseek/deepseek-v4-flash', 'aion-labs/aion-2.0'];
 const prices = { [defaults[0]]: [0.12, 0.25], [defaults[1]]: [1, 2],
     'deepseek/deepseek-v4.1-flash': [0.18, 0.65], 'google/gemma-4-31b-it': [0.15, 0.4] };
 const [mode, directory, script] = process.argv.slice(2);
-if (mode !== '--live' || !directory || !script || process.stdin.isTTY) throw Error('See instructions at top of file');
+const replay = mode === '--replay';
+if ((!replay && mode !== '--live') || !directory || !script || process.stdin.isTTY) throw Error('See instructions at top of file');
 const job = JSON.parse(fs.readFileSync(script, 'utf8'));
 assert(Array.isArray(job.runs) && job.runs.length > 0);
 const selected = process.argv[5];
@@ -51,10 +55,12 @@ assert(!fs.existsSync(reportFile));
 const budget = fs.existsSync(budgetFile) ? JSON.parse(fs.readFileSync(budgetFile)) : { charged: 0, reserved: 0, calls: 0 };
 assert(['charged', 'reserved', 'calls'].every(k => Number.isFinite(budget[k]) && budget[k] >= 0),
     'Invalid usage file');
-const key = fs.readFileSync(0,'utf8').trim();
+const stdin = fs.readFileSync(0,'utf8').trim();
+const recorded = replay ? JSON.parse(stdin) : [];
+const key = replay ? '[offline replay]' : stdin;
 // Child bridge and browser processes have no need for the credential.
 delete process.env.OPENROUTER_API_KEY;
-assert(/^sk-or-v1-[a-z0-9]+$/i.test(key), 'Expected an OpenRouter key');
+if (!replay) assert(/^sk-or-v1-[a-z0-9]+$/i.test(key), 'Expected an OpenRouter key');
 const clean = val => JSON.stringify(val, null, 2).replaceAll(key,'[redacted]').replace(/sk-or-v1-[a-z0-9]+/ig,'[redacted]');
 const save = (file, val) => fs.writeFileSync(file, clean(val), {mode:0o600});
 const ledger = () => save(budgetFile,budget);
@@ -120,9 +126,11 @@ async function play(browser, scenario) {
         fs.rmSync(config,{recursive:true,force:true});
     }
 }
-async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, worldId, start, focus, narrateActions}, origin) {
+async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, worldId, start, focus, narrateActions, confirmSteps = [], prose = {}}, origin) {
     assert(Object.hasOwn(prices,model) && Array.isArray(steps));
-    const run = {model, name, turns:[], errors:[]};
+    const run = {model, name, turns:[], errors:[], replay};
+    const prior = replay && recorded.find(item => item.name === name && item.model === model);
+    if (replay) assert.equal(prior?.turns?.length, steps.length, 'Missing or incomplete replay');
     runs.push(run);record();
     const context = await browser.newContext({viewport:{width:1400,height:940},serviceWorkers:'block'});
     // Parallel models must never wait on one another’s response bodies.
@@ -149,6 +157,22 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             || budget.charged+budget.reserved+reserve>1.5) {
             entry.blocked = true;record();
             return route.fulfill({status:429,json:{error:{message:'Live test guard'}}});
+        }
+        if (replay) {
+            const snapshot = prior.turns[run.turns.length - 1];
+            const reply = snapshot.calls[current.calls.length - 1];
+            if (snapshot.input !== current.input || !reply || reply.status !== 200
+                || reply.model !== model || reply.stream || entry.stream || !reply.output
+                || reply.messages?.[0]?.content?.slice(0, 24) !== system.slice(0, 24)) {
+                entry.blocked = true;
+                run.errors.push('No matching recorded response');
+                return route.abort();
+            }
+            calls.set(req, entry);
+            entry.messages = body.messages;
+            return route.fulfill({status:200, json:{model:reply.returned || model, choices:[{
+                message:{role:'assistant', content:reply.output}, finish_reason:reply.finish
+            }]}});
         }
         budget.reserved += reserve; budget.calls++;ledger();
         calls.set(req,entry);
@@ -199,7 +223,10 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
         }
         await page.locator('#nav-worlds-btn').click();
         await page.locator('#world-grid .char-card').filter({hasText:'Linnet Reach'}).getByRole('button',{name:/Enter World/}).click();
-        if (initial) await page.locator('#sz-begin-btn').click();
+        if (initial) {
+            if (narrateActions) await page.locator('#sz-narrate-actions').check({force:true});
+            await page.locator('#sz-begin-btn').click();
+        }
         await page.waitForFunction(()=>getCurrentWorldSession()?.setupComplete && getCurrentWorldSession()?.history.some(m=>m.role==='dm') && !worldTurnInProgress && !worldMutationInProgress);
     };
     try {
@@ -224,9 +251,10 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                 await page.locator('#world-send-btn').click();
                 if (job.tinyBrain) await page.waitForFunction(()=>!HordeTinyBrain3.snapshot().pending
                     && !document.querySelector('#world-user-input[aria-busy="true"]'));
-                if (job.acceptSuggestions && await page.locator('#world-brain-review').isVisible()) {
+                if ((job.acceptSuggestions || confirmSteps.includes(run.turns.length)) && await page.locator('#world-brain-review').isVisible()) {
                     const suggested = page.locator('#world-brain-review > button:first-child');
                     assert(await suggested.isVisible(), 'Unexpected clarification. Refusing automatic Send as story.');
+                    current.confirmed = await suggested.innerText();
                     await suggested.click();
                 }
                 await page.waitForFunction(()=>!worldTurnInProgress && !worldMutationInProgress
@@ -257,7 +285,14 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                 const messages=[...document.querySelectorAll('#world-messages-container .msg-text')];
                 const handlers=(s.turnEvents||[]).filter(e=>e.committed&&e.actor_id==='player'&&e.type==='inventory'&&e.item_id);
                 const witnesses=Object.fromEntries(handlers.map(e=>[e.item_id,e.witnessed_by||[]]));
-                return {at:s.playerLocation,place:get('world-loc-name'),outfit:s.outfit,removed:s.removedGarments || [],minute:getWorldTimeData(w,s).currentTotalMinutes,turn:s.turnCount,
+                const authoritative = getLocationRef(w,s.playerLocation);
+                const clock=getWorldTimeData(w,s);
+                return {clockText:w.hudConfig?.showClock ? document.getElementById('world-clock-display')?.textContent : null,
+                    mobileTime:document.getElementById('world-mobile-clock')?.textContent,
+                    expectedTime:(clock.hours24%12||12)+':'+String(clock.mins).padStart(2,'0')+(clock.hours24>=12?' PM':' AM'),
+                    locationName:authoritative?.name,mobilePlace:document.getElementById('world-mobile-loc-name')?.textContent,
+                    draft:document.getElementById('world-user-input')?.value,reviewText:get('world-brain-review'),
+                    at:s.playerLocation,place:get('world-loc-name'),outfit:s.outfit,removed:s.removedGarments || [],minute:getWorldTimeData(w,s).currentTotalMinutes,turn:s.turnCount,
                     social:Object.fromEntries(Object.entries(s.entityStates).filter(([,state])=>state.socialLife)
                         .map(([id,state])=>[id,state.socialLife])),bonds:s.npcRelationships,
                     version:s.worldStateVersion,added:s.history.length-count,source:last?.roomAction||last?.stateSource||s.lastTurnStateSource,
@@ -274,14 +309,23 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             },count));
             if (job.tinyBrain && input !== '@reload') {
                 current.review = await page.locator('#world-brain-review').isVisible();
-                current.brain = await page.evaluate(()=>HordeTinyBrain3.snapshot().records[0]);
+                current.brain = input.length>512 ? {mode:'world',outcome:'over_limit'} : await page.evaluate(()=>HordeTinyBrain3.snapshot().records[0]);
                 if (!current.brain || current.brain.mode !== 'world') run.errors.push('Missing local classification');
             }
             current.ms=Date.now()-start;
             log(name,run.turns.length,current.at,current.minute,current.source,current.calls.map(c=>[c.status,c.finish,c.blocked?'guard':''].join('/')).join(','),current.error.slice(0,100),current.text.slice(0,105),budget.charged.toFixed(4));
             record();
             const fail = detail => run.errors.push('Turn ' + run.turns.length + ' failed. ' + detail);
-            if (job.tinyBrain === 'assist' && job.trace && input !== '@reload' && !job.acceptSuggestions) {
+            if (replay && prior.turns[run.turns.length - 1].calls.length !== current.calls.length)
+                fail('Replay did not consume the expected calls.');
+            if (job.freePlay && current.clockText !== null
+                && (!current.clockText?.endsWith(current.expectedTime) || current.mobileTime !== current.expectedTime))
+                fail('Desktop or mobile clock disagrees with saved time.');
+            if (job.freePlay && current.issues?.length) fail('Physical ledger inconsistency.');
+            if (job.freePlay && (!current.locationName || current.place !== current.locationName || current.mobilePlace !== current.locationName))
+                fail('Desktop or mobile location disagrees with saved scene.');
+            if (job.tinyBrain === 'assist' && job.trace && input !== '@reload' && !job.acceptSuggestions
+                && (!job.freePlay || current.brain?.outcome === 'applied')) {
                 // One optional description follows a successful plan. A
                 // rolled-back or unclear plan must never reach the provider.
                 const applied = current.brain?.outcome === 'applied';
@@ -314,6 +358,13 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             for (const [field,value] of Object.entries(expect[run.turns.length] || {}))
                 try { assert.deepEqual(field.split('.').reduce((o,k)=>o?.[k],current),value); }
                 catch { fail('Unexpected ' + field); }
+            const writing = prose[run.turns.length];
+            if (writing) {
+                const shown = [current.text,current.impression].filter(Boolean).join(' ').toLowerCase();
+                if (writing.contains?.some(phrase => !shown.includes(phrase.toLowerCase()))
+                    || writing.excludes?.some(phrase => shown.includes(phrase.toLowerCase())))
+                    fail('Displayed narrative disagrees with established facts.');
+            }
             const check = dialogue[run.turns.length];
             if (check) {
                 const line = current.speech?.find(row => row.speaker === check.speaker)?.statement?.toLowerCase() || '';
@@ -324,7 +375,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             if (run.errors.length) break;
         }
         if (!run.turns.some(turn => turn.calls.some(call => call.status === 200)))
-            run.errors.push('No successful live model response observed.');
+            run.errors.push('No successful model response observed.');
     } finally {await context.close();record();}
 }
 (async()=>{

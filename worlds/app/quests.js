@@ -2,7 +2,7 @@
 (function (__hordeExtractRoot___) {
 function create(__hordeExtractPorts___) {
 function questTextKey(value) {
-    return String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    return String(value || '').trim().normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 }
 
 function makeQuestId(sess, title = 'quest', requestedId = '') {
@@ -188,6 +188,7 @@ function grantQuestRewards(world, sess, quest, options = {}) {
     // disabled system. Preflight the whole bundle before granting any part;
     // the author can fix the reward and the next evaluation will settle it.
     const pending = [];
+    if ((sess.inventory?.length || 0) + rewards.items.length > 500) pending.push('inventory is full');
     if (rewards.items.length && !modules.inventory) pending.push('inventory is disabled');
     if (Object.keys(rewards.stats).length && !modules.stats) pending.push('stats are disabled');
     if (rewards.factionReputation.length && !(modules.relationships || modules.livingWorld)) {
@@ -199,6 +200,13 @@ function grantQuestRewards(world, sess, quest, options = {}) {
             item.statId || item.reason).join(', ')}`);
     }
     if (rewards.factionReputation.length) {
+        const factions = Array.isArray(sess.factions) ? sess.factions : [];
+        for (const { factionId } of rewards.factionReputation) {
+            const key = questTextKey(factionId);
+            if (!key || (!factions.some(item => item.id === factionId)
+                && factions.filter(item => [item.id,item.name].some(value => questTextKey(value) === key)).length > 1))
+                pending.push('ambiguous or invalid faction');
+        }
         const existing = new Set((Array.isArray(sess.factions) ? sess.factions : [])
             .flatMap(item => [(0, __hordeExtractPorts___.questTextKey)(item.id), (0, __hordeExtractPorts___.questTextKey)(item.name)]));
         const newNames = new Set(rewards.factionReputation.map(entry => (0, __hordeExtractPorts___.questTextKey)(entry.factionId))
@@ -232,7 +240,7 @@ function grantQuestRewards(world, sess, quest, options = {}) {
     if (modules.relationships || modules.livingWorld) rewards.factionReputation.forEach(entry => {
         const query = (0, __hordeExtractPorts___.questTextKey)(entry.factionId);
         if (!Array.isArray(sess.factions)) sess.factions = [];
-        let faction = sess.factions.find(item =>
+        let faction = sess.factions.find(item => item.id === entry.factionId) || sess.factions.find(item =>
             (0, __hordeExtractPorts___.questTextKey)(item.id) === query || (0, __hordeExtractPorts___.questTextKey)(item.name) === query);
         if (!faction && sess.factions.length < 200) {
             faction = {
@@ -250,8 +258,10 @@ function grantQuestRewards(world, sess, quest, options = {}) {
             sess.factions.push(faction);
         }
         if (!faction) return;
-        faction.reputation = Math.max(-100, Math.min(100, (Number(faction.reputation) || 0) + entry.change));
-        receipt.push(`${faction.name} reputation ${entry.change > 0 ? '+' : ''}${entry.change}`);
+        const before = Number(faction.reputation) || 0;
+        faction.reputation = Math.max(-100, Math.min(100, before + entry.change));
+        const delta = faction.reputation - before;
+        receipt.push(`${faction.name} reputation ${delta > 0 ? '+' : ''}${delta}`);
     });
     quest.rewardsGranted = true;
     quest.rewardGrantedTurn = sess.turnCount || 1;
@@ -265,21 +275,28 @@ function evaluateQuestObjective(world, sess, objective) {
     let current = Number(objective.current) || 0;
     const targetKey = (0, __hordeExtractPorts___.questTextKey)(objective.target);
     if (objective.type !== 'manual' && !targetKey) current = 0;
-    if (objective.type === 'location') {
+    else if (objective.type === 'location') {
+        // A visit stays recorded while the player pursues the next objective.
+        if (objective.status === 'completed' && current >= objective.required) return true;
         const target = (0, __hordeExtractPorts___.getLocationRef)(world, objective.target);
         current = target && sess.playerLocation === target.id ? objective.required : 0;
     } else if (objective.type === 'inventory') {
+        const byId = (world.entities || []).some(item => item.type === 'item' && item.id === objective.target)
+            || (sess.inventory || []).some(item => item?.id === objective.target);
         current = targetKey ? (sess.inventory || []).reduce((total, item) => {
             const itemName = globalThis.HordeRpgMechanics?.itemName(item)
                 || (typeof item === 'string' ? item : item?.name || '');
             const key = (0, __hordeExtractPorts___.questTextKey)(itemName);
-            if (!key || !(key === targetKey || key.includes(targetKey) || targetKey.includes(key))) return total;
+            if (byId ? item?.id !== objective.target : key !== targetKey) return total;
             const quantity = item && typeof item === 'object' && item.quantity !== undefined
                 ? Math.max(0, Math.floor(Number(item.quantity) || 0)) : 1;
-            return total + quantity;
+            return Number.isSafeInteger(quantity) ? total + quantity : total;
         }, 0) : 0;
     } else if (objective.type === 'stat') {
-        current = Number(sess.playerStats?.[objective.target]) || 0;
+        const stats = world.hudConfig?.stats || [];
+        const matches = stats.filter(stat => [stat.id, stat.name].some(value => questTextKey(value) === targetKey));
+        const stat = stats.find(stat => stat.id === objective.target) || (matches.length === 1 && matches[0]);
+        current = Number(sess.playerStats?.[stat ? stat.id : objective.target] ?? stat?.value) || 0;
     } else if (objective.type === 'secret') {
         const target = (0, __hordeExtractPorts___.questTextKey)(objective.target);
         current = (sess.revealedSecrets || []).some(label => (0, __hordeExtractPorts___.questTextKey)(label) === target) ? objective.required : 0;
@@ -347,16 +364,17 @@ function evaluateQuestProgress(world, sess, options = {}) {
     return result;
 }
 
-function applyQuestUpdates(world, sess, updates) {
+function applyQuestUpdates(world, sess, updates, options = {}) {
     if (!(0, __hordeExtractPorts___.normalizeWorldGameRules)(world).modules.quests) {
         return { changed: false, completed: [], failed: [], rewardsGranted: [], disabled: true };
     }
     (0, __hordeExtractPorts___.normalizeQuestState)(world, sess);
-    if (!Array.isArray(updates)) return (0, __hordeExtractPorts___.evaluateQuestProgress)(world, sess);
+    if (!Array.isArray(updates)) return (0, __hordeExtractPorts___.evaluateQuestProgress)(world, sess, options);
     updates.slice(0, 100).forEach(rawUpdate => {
         if (!isPlainObject(rawUpdate)) return;
         let quest = (0, __hordeExtractPorts___.findSessionQuest)(sess, rawUpdate.id, rawUpdate.title);
-        const engineTracked = quest?.objectives.some(objective => objective.type === 'interactable_state');
+        const tracked = quest?.objectives.some(objective => objective.type !== 'manual');
+        const engineTracked = tracked && (!options.editor || quest.objectives.some(objective => objective.type === 'interactable_state'));
         if (!quest) {
             const title = String(rawUpdate.title || '').trim().slice(0, 200);
             if (!title || sess.quests.length >= 500) return;
@@ -377,7 +395,7 @@ function applyQuestUpdates(world, sess, updates) {
                 completionNote: ''
             };
             sess.quests.push(quest);
-            (0, __hordeExtractPorts___.showToast)(`New quest: ${quest.title}`, 'success');
+            (options.notify || __hordeExtractPorts___.showToast)(`New quest: ${quest.title}`, 'success');
         }
         if (!engineTracked) {
             if (rawUpdate.title !== undefined) quest.title = String(rawUpdate.title || quest.title).trim().slice(0, 200);
@@ -399,6 +417,10 @@ function applyQuestUpdates(world, sess, updates) {
                     if (quest.objectives.length >= 100) return;
                     const ids = new Set(quest.objectives.map(item => item.id.toLowerCase()));
                     objective = (0, __hordeExtractPorts___.normalizeQuestObjective)(rawObjective, objectiveIndex, ids);
+                    if (objective.type !== 'manual') {
+                        objective.current = 0;
+                        objective.status = 'active';
+                    }
                     quest.objectives.push(objective);
                 } else {
                     if (!engineTracked) {
@@ -424,14 +446,16 @@ function applyQuestUpdates(world, sess, updates) {
             });
         }
         const previousStatus = quest.status;
-        if (!engineTracked && (0, __hordeExtractPorts___.QUEST_STATUSES).has(rawUpdate.status)) quest.status = rawUpdate.status;
+        if (!engineTracked && (0, __hordeExtractPorts___.QUEST_STATUSES).has(rawUpdate.status)
+            && (options.editor || rawUpdate.status !== 'completed' || quest.objectives.every(o => o.type === 'manual')))
+            quest.status = rawUpdate.status;
         if (quest.status !== previousStatus) {
             quest.resolvedTurn = ['completed', 'failed', 'abandoned'].includes(quest.status) ? (sess.turnCount || 1) : null;
         }
         quest.updatedTurn = sess.turnCount || 1;
     });
     (0, __hordeExtractPorts___.normalizeQuestState)(world, sess);
-    return (0, __hordeExtractPorts___.evaluateQuestProgress)(world, sess);
+    return (0, __hordeExtractPorts___.evaluateQuestProgress)(world, sess, options);
 }
 
 function getQuestPrompt(world, sess) {

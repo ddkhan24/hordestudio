@@ -92,10 +92,30 @@ const directions = { upstairs:'up', downstairs:'down', outside:'out', inside:'in
 const direction = name => Object.hasOwn(directions,key(name)) ? directions[key(name)] : key(name);
 const motion = /\b(?:north|south|east|west|northeast|northwest|southeast|southwest|upstairs|downstairs|up|down|outside|inside)\b/g;
 const routeHint = 'I can’t match that to a single exit here. Choose an exit or edit the destination.';
+// Only peel off limited conversational padding. An unknown clause, a
+// quotation, a correction or a condition stays intact for the interpreter.
+// Never trim the end of a long message to fit the classifier.
+function commandText(text, options) {
+    if (typeof text !== 'string' || text.length > 512 || /["“”?!;:\n]/.test(text)) return text;
+    let line = text.trim().replace(/^(?:ok(?:ay)?|alright|right|well|fine)[ ,]+(?=i\s)/i,'');
+    const rejected = /^i(?:'m|’m| am) not (?:going|heading|walking) (?:to|into|inside) (?:the )?([\p{L} ]+)\.\s+(?=i\s)/iu.exec(line);
+    if (rejected) {
+        // A contrast may only select a *different*, explicitly named exit.
+        const following = line.slice(rejected[0].length);
+        const refused = options?.routes.filter(r => sameName(r.target,key(rejected[1])));
+        const named = options?.routes.filter(r => (' '+key(following)+' ').includes(' '+key(r.target.name)+' '));
+        if (refused?.length !== 1 || named?.length !== 1 || named[0].target.id === refused[0].target.id
+            || !/^i (?:keep (?:walking|going)|walk|go|head|step|enter|duck|slip)\b/i.test(following)
+            || /\b(?:and|then|also)\b/i.test(following)) return text;
+        line = following;
+    }
+    return line.replace(/^i keep (?:walking|going) /i, 'I walk ')
+        .replace(/,\s*(?:(?:my )?(?:shoulders hunched|head down|collar up)(?: against (?:the )?(?:rain|wind|cold))?|(?:quietly|carefully|quickly|slowly))\.?$/i,'.');
+}
 function travel(o, session, words, line, clarify) {
     const hold = () => { clarify(routeHint); return null; };
     const slots = words.map(key);
-    if (!slots.length || slots.length > 2 || slots.some(x => !x || !line.includes(' '+x+' '))) return hold();
+    if (!slots.length || slots.length > 3 || slots.some(x => !x || !line.includes(' '+x+' '))) return hold();
     // Longest literal wins for “Front Yard” vs “Yard”. Two unrelated
     // names or two routes to the same room still need disambiguation.
     const literals = o.routes.flatMap(r => [r.target.name,...(Array.isArray(r.target.aliases) ? r.target.aliases : [])]
@@ -103,13 +123,14 @@ function travel(o, session, words, line, clarify) {
     const titles = [...new Set(literals)].filter(s => !literals.some(t => s !== t && (' '+t+' ').includes(' '+s+' ')));
     if (titles.length > 1) return hold();
     const title = titles[0];
+    if (slots.length > 2 && !title) return hold();
     const rest = title ? line.replace(' '+title+' ',' ') : line;
     const hints = [...new Set(rest.match(motion) || [])];
     const side = r => direction(r.direction);
     const matches = (r,s) => sameName(r.target,s) || side(r) === direction(s)
         || key(r.exit?.text) === s || (title && sameName(r.target,title) && (' '+title+' ').includes(' '+s+' '));
     const options = o.routes.filter(r => (!title || sameName(r.target,title))
-        && slots.every(s => matches(r,s))
+        && slots.every(s => matches(r,s) || (title && hints.some(h => s === h+' '+title)))
         // An extra direction outside the name must describe the edge.
         // “West to West Pier” cannot take an eastbound route.
         && hints.every(s => side(r) === direction(s)));
@@ -126,6 +147,7 @@ const uncertain = /\b(?:no|not|never|without|if|unless|but|or|before|after|inste
 const speech = /["“”'‘’?!:\n()[\]{}<>*\/\\]/;
 const stepVerbs = {
     travel:'go head walk step stride dash leave enter move return take climb run rush duck cross slip make sneak stroll hurry drift wander pass cut follow',
+    open:'open',
     take:'take pick grab collect pocket retrieve lift scoop get',
     remove:'take remove pull slip slide shrug peel',
     wear:'put pull slip wear don',
@@ -135,8 +157,8 @@ const stepVerbs = {
 };
 const fillers = {
     travel:'to into onto through over the my back straight right out in inside outside stairs steps up down path way across for north south east west northeast northwest southeast southwest upstairs downstairs',
-    take:'the my up', wear:'on back the my', remove:'off the my', inspect:'at the my closely',
-    place:'the my down onto on into in', look:'around about my surroundings room the me'
+    open:'the door to', take:'the my up', wear:'on back the my', remove:'off the my', inspect:'at the my closely',
+    place:'the my back down onto on into in', look:'around about my surroundings room the me'
 };
 function automaticStep(step) {
     const { label, spans, text } = step;
@@ -159,8 +181,9 @@ function automaticStep(step) {
     // Unaccounted content can change intent (“brush the dust off my
     // shirt”) or distinguish similar names (“east lobby”, “blue mug”).
     let left = ' '+clause.join(' ')+' ';
+    if (label === 'travel' && spans.place?.length) left = left.replace(/ through (?:the )?door (?:to|into) /u,' ');
     for (const [role,chunks] of Object.entries(spans)) {
-        if (!(label === 'travel' ? role === 'place' : role === 'item' || label === 'place' && role === 'surface')) return false;
+        if (!(label === 'travel' ? role === 'place' : label === 'open' && role === 'place' || role === 'item' || label === 'place' && role === 'surface')) return false;
         if (!Array.isArray(chunks) || !chunks.length) return false;
         for (const chunk of chunks) {
             const s = key(chunk);
@@ -199,6 +222,11 @@ function needsChoice(result,text) {
         && new Set((text.toLowerCase().match(motion) || []).map(direction)).size > 1) return true;
     if (!/^\s*(?:i\s+)?(?:go|walk|move|head|step|enter|wander|run|take|pick|grab|put|pull|remove|wear|slip|make|return|travel|climb|open|close|turn|drop|inspect|place|choose|follow|pass|look|dash|rush|sneak|stride|stroll|cross|drift|duck|hurry|leave|collect|pocket|set|lay)\b/i.test(text)) return false;
     if (/\b(?:i (?:say|read|tell)|in my (?:imagination|memory|head|thoughts)|in a dream|in the (?:photo|picture)|walk (?:right )?by|(?:step|move) away from)\b/i.test(text)) return false;
+    // A conversation or multiple sentences with narrative context belong
+    // to the full interpreter. Keep alternate destinations for review.
+    if (result?.label === 'none' && !/\b(?:or|either|instead|unless|if|but)\b/i.test(text)
+        && (/\b(?:and|then)\s+(?:i\s+)?(?:ask|say|tell|call|whisper|greet|shout)\b/i.test(text)
+            || /[.]\s+[A-Z]/u.test(text))) return false;
     return ['sequence','clarify'].includes(result?.label)
         || /\b(?:then|or|either|instead|other|there|which|that way|back|stairs|exit|one of|unless|if|but)\b|[,;]/i.test(text)
         || /\band\b/i.test(text) && !/^unlock and open\b/i.test(text)
@@ -211,7 +239,7 @@ function bind(o, session, prediction, text, clarify = () => {}) {
     const { label, spans } = prediction;
     if (!spans || Object.values(spans).some(chunks => !Array.isArray(chunks) || !chunks.length)) return null;
     if (Object.entries(spans).some(([role,chunks]) => chunks.length !== 1
-        && !(label === 'travel' && role === 'place' && chunks.length === 2))) return null;
+        && !(label === 'travel' && role === 'place' && chunks.length <= 3))) return null;
     const source = session.playerLocation;
     const line = ' ' + key(text) + ' ';
     const part = role => {
@@ -233,7 +261,13 @@ function bind(o, session, prediction, text, clarify = () => {}) {
             return { kind:'wait', minutes, source, description:'Wait ' + minutes + ' min' };
         return null;
     }
-    if (label === 'travel' && place && !noun && !surface) return travel(o,session,spans.place,line,clarify);
+    if (label === 'travel' && !noun && !surface) {
+        if (place) return travel(o,session,spans.place,line,clarify);
+        // Some checkpoints tag the verb correctly but leave a bare stair
+        // direction untagged. Require a complete, affirmative stair clause.
+        const stairs = /^ i (?:go|head|run|walk|climb|step|rush) (?:back )?(up|down) (?:the )?(?:stairs|steps) $/u.exec(line);
+        if (!spans.place && stairs) return travel(o,session,[stairs[1]],line,clarify);
+    }
     if (['wear','remove'].includes(label) && noun && !place && !surface) {
         const result = clothing(session,o.modules,label,noun);
         if (result) return { ...result, source, description:(label === 'wear' ? 'Put on ' : 'Take off ') + result.name };
@@ -263,6 +297,15 @@ function bind(o, session, prediction, text, clarify = () => {}) {
         const target = one(names([...o.doors, ...o.fixtures], namedDoor ? 'door to ' + place : noun));
         const to = ({open:'open', close:'closed', lock:'locked', unlock:'open'})[label];
         const step = target && one(o.transitions.filter(s => s.object === target && s.to === to && !s.explicitChoice));
+        if (label === 'open') {
+            const state = target?.current ?? session.entityStates?.[target?.id]?.interactableState ?? target?.interactable?.initialState;
+            if (state === 'open') {
+                clarify(target.name + ' is already open.', 'already_open');
+                return null;
+            }
+            if (state !== 'closed' || !step || step.requiredItem || step.check || step.actionLabel
+                || step.resultText || target.check || step.cost || step.effects || step.requires) return null;
+        }
         if (step) return { kind:'transition', id:target.id, to, source, description:step.label + ' · ' + target.name };
     }
     return null;
@@ -287,7 +330,7 @@ function contradiction(view, session, action, prose) {
     }
     return false;
 }
-const api = { contradiction, bind, plan, sameReferent, needsChoice, automaticStep, changeEquipment, applyClothing, clothing, garment, setAside };
+const api = { commandText, contradiction, bind, plan, sameReferent, needsChoice, automaticStep, changeEquipment, applyClothing, clothing, garment, setAside };
 if (typeof module === 'object') module.exports = api;
 root.HordeWorldActionBinding = api;
 })(globalThis);

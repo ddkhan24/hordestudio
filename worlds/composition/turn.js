@@ -443,6 +443,7 @@ let getHordeWorldCheckUiInstanceCache;
 
 function getHordeWorldCheckUiInstance() {
     if (!getHordeWorldCheckUiInstanceCache) getHordeWorldCheckUiInstanceCache = HordeWorldCheckUi.create({
+        get worldCheckBonuses() { return worldCheckBonuses; },
         get addWorldMessage() { return addWorldMessage; },
         get attemptWorldStateMutation() { return attemptWorldStateMutation; },
         get CHECK_GUARDED_ACTION_FIELDS() { return CHECK_GUARDED_ACTION_FIELDS; },
@@ -627,6 +628,8 @@ let getHordeWorldRuntimeRulesInstanceCache;
 
 function getHordeWorldRuntimeRulesInstance() {
     if (!getHordeWorldRuntimeRulesInstanceCache) getHordeWorldRuntimeRulesInstanceCache = HordeWorldRuntimeRules.create({
+        get commitWorldPlayerStateChange() { return commitWorldPlayerStateChange; },
+        get getCurrentWorldSession() { return getCurrentWorldSession; },
         get appendWorldLedgerEntry() { return appendWorldLedgerEntry; },
         get applyPlayerStatChanges() { return applyPlayerStatChanges; },
         get applyWorldInventoryRemovalPlan() { return applyWorldInventoryRemovalPlan; },
@@ -897,6 +900,8 @@ function worldGameRulesForDisplay(arg0) { return getHordeWorldRuntimeRulesInstan
 function normalizeWorldGameRules(arg0) { return getHordeWorldRuntimeRulesInstance().normalizeWorldGameRules.apply(this, arguments); }
 
 function normalizePlayerRulesState(arg0, arg1) { return getHordeWorldRuntimeRulesInstance().normalizePlayerRulesState.apply(this, arguments); }
+
+function worldCheckBonuses(arg0, arg1, arg2) { return getHordeWorldRuntimeRulesInstance().worldCheckBonuses.apply(this, arguments); }
 
 function worldEquipmentModifiers(arg0, arg1) { return getHordeWorldRuntimeRulesInstance().worldEquipmentModifiers.apply(this, arguments); }
 

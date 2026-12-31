@@ -2,18 +2,24 @@
 (function (root) {
     'use strict';
 
+    const integer = (value, fallback) => {
+        const n = Number(value);
+        return value != null && value !== '' && Number.isSafeInteger(Math.trunc(n)) ? Math.trunc(n) : fallback;
+    };
     function getWorldTimeData(world, sess) {
-        if (!sess.turnCount) sess.turnCount = 1;
-        const timeStep = world.hudConfig?.timeStep !== undefined ? world.hudConfig.timeStep : 5;
-        const startMinutes = (world.hudConfig?.startTimeHours !== undefined ? world.hudConfig.startTimeHours : 8) * 60
-            + Math.max(0, Math.min(59, parseInt(world.hudConfig?.startTimeMinutes) || 0));
-        const totalElapsedMinutes = (sess.turnCount - 1) * timeStep + (sess.bonusTimeMinutes || 0);
+        sess.turnCount = Math.max(1, integer(sess.turnCount,1));
+        sess.bonusTimeMinutes = integer(sess.bonusTimeMinutes,0);
+        const timeStep = Math.max(0,integer(world.hudConfig?.timeStep,5));
+        const startMinutes = Math.max(0, Math.min(23,integer(world.hudConfig?.startTimeHours,8))) * 60
+            + Math.max(0, Math.min(59,integer(world.hudConfig?.startTimeMinutes,0)));
+        const totalElapsedMinutes = (sess.turnCount - 1) * timeStep + sess.bonusTimeMinutes;
         const clock = sess.worldClock;
-        const currentTotalMinutes = clock && Number.isFinite(clock.absoluteMinutes)
+        const adjusted = clock && Number.isFinite(clock.absoluteMinutes)
             && Number.isFinite(clock.turnCount) && Number.isFinite(clock.bonusTimeMinutes)
-            ? Math.max(0, clock.absoluteMinutes + (sess.turnCount - clock.turnCount) * timeStep
-                + (sess.bonusTimeMinutes || 0) - clock.bonusTimeMinutes)
-            : Math.max(0, startMinutes + totalElapsedMinutes);
+            ? clock.absoluteMinutes + (sess.turnCount - clock.turnCount) * timeStep
+                + (sess.bonusTimeMinutes - clock.bonusTimeMinutes)
+            : startMinutes + totalElapsedMinutes;
+        const currentTotalMinutes = Math.max(0,integer(adjusted,startMinutes));
         sess.worldClock = {
             absoluteMinutes: currentTotalMinutes,
             turnCount: sess.turnCount,
@@ -30,15 +36,17 @@
 
     function advanceMinutes(world, sess, minutes) {
         const before = getWorldTimeData(world, sess).currentTotalMinutes;
-        const after = before + Math.max(0, Number.isFinite(Number(minutes)) ? Math.trunc(Number(minutes)) : 0);
+        const after = integer(before + Math.max(0,integer(minutes,0)),before);
         sess.worldClock.absoluteMinutes = after;
         return { before, after };
     }
 
     function setAbsoluteMinutes(world, sess, minutes) {
         const before = getWorldTimeData(world, sess).currentTotalMinutes;
-        const target = Math.max(0, Number.isFinite(Number(minutes)) ? Math.trunc(Number(minutes)) : before);
-        sess.bonusTimeMinutes = (Number(sess.bonusTimeMinutes) || 0) + target - before;
+        const target = Math.max(0,integer(minutes,before));
+        sess.bonusTimeMinutes = integer(sess.bonusTimeMinutes + (target - before),0);
+        sess.worldClock.absoluteMinutes = target;
+        sess.worldClock.bonusTimeMinutes = sess.bonusTimeMinutes;
         return getWorldTimeData(world, sess);
     }
 

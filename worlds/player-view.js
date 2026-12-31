@@ -340,6 +340,28 @@ function blockedDoor(intent, outcomes, facts, arrival) {
         .filter(Boolean).join('\n\n');
 }
 
+// Draft passages describe an attempt. A confirmed move needs an arrival,
+// even if the optional description failed or invented a door transition.
+// Never collapse a multi-stop route, a blocked step, or a separate action.
+function confirmedArrival(intent, linked, from, arrival, language) {
+    if (!['en', 'de'].includes(language) || !arrival?.locationName || !arrival.locationId
+        || !from || from === arrival.locationId) return '';
+    const steps = list(intent?.steps).filter(step => step.kind !== 'context');
+    const travel = steps.findIndex(step => step.kind === 'travel');
+    if (travel < 0 || steps[travel].destination_id !== arrival.locationId
+        || steps.length !== linked.outcomes.size
+        || [...linked.outcomes.values()].some(value => value !== 'succeeded')
+        || !steps.every((step, index) => (!step.actor_id || step.actor_id === 'player')
+            && (index === travel || !step.target_id && !step.recipient_id && !step.target_ids?.length
+                && (step.kind === 'gesture' || index < travel && ['activity','observation'].includes(step.kind))))) return '';
+    const moves = list(linked.events).filter(event => event.type === 'movement' && event.actor_id === 'player'
+        && event.status === 'completed' && linked.outcomes.get(event.action_id) === 'succeeded');
+    if (moves.length !== 1 || moves[0].from_location_id !== from
+        || moves[0].to_location_id !== arrival.locationId) return '';
+    return language === 'de' ? 'Du bist jetzt hier – ' + arrival.locationName + '.'
+        : 'You arrive at ' + arrival.locationName + '.';
+}
+
 // A movement-only turn has no attributed speakers. Keep intact paragraphs
 // of sensory prose if a provider adds an unrequested conversation.
 function quietPassage(prose) {
@@ -374,11 +396,25 @@ function describeContents(name, contents) {
 // Exact text for authored documents. A request to read a record cannot
 // introduce a new signature, time or accusation into the investigation.
 function readRecord(intent, input, world, facts, positions) {
+    // Time can pass while the player reads. Use the end-of-turn positions,
+    // and inspect only the text that requested observation. A reference in
+    // an earlier thought is not a second document or a choice at a fixture.
+    const actors = new Set(list(world.entities).filter(entity => entity.type === 'npc').map(entity => entity.id));
     if (!intent.steps.some(step => step.kind === 'observation')
-        || intent.steps.some(step => !['context', 'observation', 'question'].includes(step.kind)
-            || step.target_ids?.length || step.recipient_id)
+        || intent.steps.some(step => !['context','observation','question','wait'].includes(step.kind)
+            || step.recipient_id || step.actor_id && step.actor_id !== 'player'
+            || (step.target_ids || []).some(id => actors.has(id)) || actors.has(step.target_id))
         || /["“„«]/u.test(input)) return '';
-    const targets = new Set(intent.steps.map(step => step.target_id).filter(Boolean));
+    const observations = intent.steps.filter(step => ['observation','question'].includes(step.kind));
+    const quoted = observations.map(step => step.source_quote).filter(Boolean).join(' ');
+    if (quoted && observations.every(step => step.source_quote)) {
+        // “I keep hold of the ledger and compare the entries” can put the
+        // only document name in a context step. Preserve that reference.
+        const named = list(world.entities).some(item => item.type === 'item' && item.properties?.readable
+            && item.name && quoted.toLowerCase().includes(item.name.toLowerCase()));
+        if (named || observations.some(step => step.target_id || step.target_ids?.length)) input = quoted;
+    }
+    const targets = new Set(observations.flatMap(step => [step.target_id,...(step.target_ids || [])]).filter(Boolean));
     if (/\b(?:listen|hear)\b/iu.test(input) && /\bdoor\b/iu.test(input)) {
         const doors = list(facts.doors).filter(door => door.closedListenText
             && (targets.has(door.id) || !targets.size && facts.doors.length === 1));
@@ -401,9 +437,24 @@ function readRecord(intent, input, world, facts, positions) {
     const outcomes = list(facts.currentInteractables).filter(entry => {
         const fixture = world.entities.find(item => item.id === entry.id);
         if (!fixture || !list(fixture.interactable?.transitions).some(step => step.explicitChoice)) return false;
-        return [entry.name, ...list(fixture.aliases)].some(mentions);
+        // "I keep my hands off the press. I read it again." may leave
+        // only the pronoun in the observation. The fixture must be here.
+        return targets.size === 1 && targets.has(entry.id)
+            || [entry.name, ...list(fixture.aliases)].some(mentions);
     });
-    if (outcomes.length === 1) return outcomes[0].printedResult || outcomes[0].description;
+    if (outcomes.length === 1) {
+        const entry = outcomes[0];
+        if (!entry.printedResult) return entry.description;
+        // A prerequisite is not a transfer. Only the live inventory can
+        // establish that the player still holds the qualifying document.
+        const fixture = world.entities.find(item => item.id === entry.id);
+        const choices = list(fixture.interactable.transitions).filter(step => step.explicitChoice && step.to === entry.state);
+        const held = choices.length === 1 && choices[0].requiredItem && positions.find(item =>
+            item.id === choices[0].requiredItem && item.owner_id === 'player');
+        const item = held && world.entities.find(entity => entity.id === held.id && entity.type === 'item');
+        return item?.properties?.readable && item.name && world.outputLanguage === 'en'
+            ? entry.printedResult + ' You still have the ' + item.name + '.' : entry.printedResult;
+    }
     const documents = list(world.entities).filter(item => item.type === 'item' && item.properties?.readable === true
         && ([item.name, ...list(item.aliases)].some(mentions) || targets.size === 1 && targets.has(item.id)
             && positions.some(entry => entry.id === item.id && (!entry.owner_id || entry.owner_id === 'player'))));
@@ -427,18 +478,34 @@ function waitNotes(world, session, prior = null, before = null) {
     const lines = [];
     const moved = new Set();
     const subjectOf = label => (label.charAt(0).toUpperCase() + label.slice(1)).replace(/^An? /u, 'The ');
+    // Shorten an unnamed person's visible description after the first
+    // mention. Keep the distinguishing detail if two roles would collide.
+    const mentions = new Set();
+    const short = label => /^(?:the|an?) ([\p{L}-]+(?: [\p{L}-]+){0,2}?) (?:in|with|wearing|carrying)\b/iu.exec(label)?.[1];
+    const roles = new Map();
+    for (const npc of entities.values()) if (npc.type === 'npc') {
+        const role = short(text(npc.playerLabel))?.toLowerCase();
+        if (role) roles.set(role, (roles.get(role) || 0) + 1);
+    }
+    const refer = (npc, label) => {
+        const role = short(label);
+        return !view.names.has(npc.id) && mentions.has(npc.id) && roles.get(role?.toLowerCase()) === 1
+            ? 'The ' + role : subjectOf(label);
+    };
+    let pickup;
     for (const event of events) {
         const npc = entities.get(event.actor_id);
         if (npc?.type !== 'npc' || isConcealed(event)) continue;
         const label = view.names.get(npc.id) || text(npc.playerLabel) || 'Someone';
         const article = (person, text) => view.names.has(person.id) || /^(?:an?|the|someone)\b/iu.test(text)
             ? text : 'the ' + text.replace(/^./u,c => c.toLowerCase());
-        const subject = subjectOf(event.type === 'social' ? article(npc,label) : label);
+        const subject = refer(npc, event.type === 'social' ? article(npc,label) : label);
+        const count = lines.length;
         if (event.type === 'social' && event.location_id === here && event.witnessed_by?.includes('player')) {
             const other = entities.get(event.target_id);
             if (other?.type !== 'npc') continue;
             const name = view.names.get(other.id) || other.playerLabel || 'someone';
-            const peer = subjectOf(article(other,name));
+            const peer = refer(other,article(other,name));
             const object = entities.get(event.item)?.name;
             const line = {
                 contested: object && subject + ' reaches for the ' + object + '. ' + peer + ' objects.',
@@ -448,17 +515,31 @@ function waitNotes(world, session, prior = null, before = null) {
                 invited: subject + ' asks for a minute. ' + peer + ' nods.',
                 helped: peer + ' stops to listen.',
                 returned: peer + ' stops to listen. “I owed you one.”',
-                refused: subject + ' asks for a minute. ' + peer + ' shakes their head.'
+                refused: subject + ' asks for a minute. ' + peer + ' answers with a shake of the head.'
             }[event.action];
-            if (line) lines.push(line);
+            if (line) {
+                lines.push(line);
+                if (['contested','offered','invited','refused'].includes(event.action)) mentions.add(npc.id);
+                mentions.add(other.id);
+            }
         } else if (event.type === 'movement' && event.from_location_id !== event.to_location_id) {
             moved.add(npc.id);
-            if (event.from_location_id === here && event.departure_minute == null) lines.push(subject + ' leaves.');
+            if (event.from_location_id === here && event.departure_minute == null) {
+                const elapsed = event.world_time?.absolute_minute - pickup?.minute;
+                if (pickup?.id === npc.id && pickup.index === count - 1 && elapsed >= 0 && elapsed <= 1) {
+                    const last = lines.pop().replace(/^The /u, 'the ');
+                    lines.push('Before leaving, ' + last);
+                    pickup = null;
+                } else lines.push(subject + ' leaves.');
+            }
             if (event.to_location_id === here) lines.push(subject + ' arrives.');
         } else if (event.type === 'inventory' && event.location_id === here) {
-            const item = entities.get(event.item);
+            const item = entities.get(event.item_id || event.item);
             if (item?.type !== 'item' || !item.name) continue;
-            if (event.action === 'pickup') lines.push(subject + ' picks up the ' + item.name + '.');
+            if (event.action === 'pickup') {
+                pickup = { id:npc.id, index:count, minute:event.world_time?.absolute_minute };
+                lines.push(subject + ' picks up the ' + item.name + '.');
+            }
             if (event.action === 'place') lines.push(subject + ' sets down the ' + item.name + '.');
             if (event.action === 'consume') lines.push(subject + ' uses the ' + item.name + '.');
         } else if (event.type === 'environment' && event.location_id === here) {
@@ -466,6 +547,7 @@ function waitNotes(world, session, prior = null, before = null) {
             const verb = ({ closed: 'closes', open: 'opens', locked: 'locks' })[event.action];
             if (target?.name && verb) lines.push(subject + ' ' + verb + ' the ' + target.name + '.');
         }
+        if (lines.length > count && event.type !== 'social') mentions.add(npc.id);
     }
     // Schedule departures and arrivals do not have a goal event. Only
     // describe a change the stationary player could see, never its route.
@@ -473,14 +555,14 @@ function waitNotes(world, session, prior = null, before = null) {
         const then = new Map(before.people.map(person => [person.id, person.name]));
         const now = new Map(view.people.map(person => [person.id, person.name]));
         for (const [id, label] of then) if (entities.has(id) && !now.has(id) && !moved.has(id))
-            lines.push(subjectOf(label) + ' leaves.');
+            lines.push(refer(entities.get(id), label) + ' leaves.');
         for (const [id, label] of now) if (entities.has(id) && !then.has(id) && !moved.has(id))
             lines.push(subjectOf(label) + ' arrives.');
     }
     return lines.map(line => redactNarration(world, view, line));
 }
 
-const api = Object.freeze({ describeContents, blockedDoor, quietPassage, visibleCompany, waitNotes, project, scene, person, map, allowedExits, introducedName, redactNarration, audibleNarration, remember, narrationGuidance, narrationContext, readRecord });
+const api = Object.freeze({ describeContents, blockedDoor, confirmedArrival, quietPassage, visibleCompany, waitNotes, project, scene, person, map, allowedExits, introducedName, redactNarration, audibleNarration, remember, narrationGuidance, narrationContext, readRecord });
 root.HordeWorldPlayerView = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

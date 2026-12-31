@@ -80,7 +80,7 @@ function normalizeWorldCapabilityEntry(raw, index, kind) {
         id,
         name,
         description: String(value.description || '').trim().slice(0, 300),
-        cost: Math.max(0, Math.min(20, parseInt(value.cost) || 1)),
+        cost: Math.max(0, Math.min(20, Number.isFinite(parseInt(value.cost)) ? parseInt(value.cost) : 1)),
         modifier: Math.max(-10, Math.min(10, value.modifier !== '' && value.modifier != null && Number.isFinite(Number(value.modifier))
             ? Math.trunc(Number(value.modifier)) : kind === 'flaw' ? -1 : kind === 'perk' ? 1 : 2))
     };
@@ -339,6 +339,14 @@ function normalizePlayerRulesState(world, sess) {
     const rules = (0, __hordeExtractPorts__.normalizeWorldGameRules)(world);
     if (!isPlainObject(sess.playerState)) sess.playerState = {};
     const playerState = sess.playerState;
+    if (!isPlainObject(sess.playerStats)) sess.playerStats = {};
+    for (const stat of world.hudConfig?.stats || []) {
+        if (!Object.hasOwn(sess.playerStats,stat.id)) continue;
+        const raw = sess.playerStats[stat.id];
+        const value = (typeof raw === 'number' || typeof raw === 'string' && raw.trim()) && Number.isFinite(Number(raw))
+            ? Number(raw) : Number(stat.value) || 0;
+        sess.playerStats[stat.id] = Math.max(Number(stat.min) || 0, stat.max > 0 ? Math.min(stat.max,value) : value);
+    }
     if (!['active', 'incapacitated', 'dead'].includes(playerState.status)) playerState.status = 'active';
     playerState.defeatCount = Math.max(0, parseInt(playerState.defeatCount) || 0);
     playerState.lastDefeatTurn = playerState.lastDefeatTurn == null ? null : Math.max(1, parseInt(playerState.lastDefeatTurn) || 1);
@@ -407,27 +415,52 @@ function worldOptionalRpgEnabled(world) {
 async function toggleWorldOptionalRpg() {
     const world = (0, __hordeExtractPorts__.state).worlds.find(item => item.id === (0, __hordeExtractPorts__.state).activeWorldId);
     if (!world) return;
-    const rules = (0, __hordeExtractPorts__.normalizeWorldGameRules)(world);
+    const previous = world.gameRules;
+    const session = (0, __hordeExtractPorts__.getCurrentWorldSession)();
     const enabled = (0, __hordeExtractPorts__.worldOptionalRpgEnabled)(world);
+    const rules = structuredClone(world.gameRules);
     if (enabled) {
         rules.pausedMechanicalModules = Object.fromEntries((0, __hordeExtractPorts__.WORLD_OPTIONAL_RPG_MODULE_KEYS).map(key => [key, !!rules.modules[key]]));
         (0, __hordeExtractPorts__.WORLD_OPTIONAL_RPG_MODULE_KEYS).forEach(key => { rules.modules[key] = false; });
-        (0, __hordeExtractPorts__.showToast)('RPG mechanics paused. Stats, builds and items remain saved.', 'info');
     } else {
         const restore = isPlainObject(rules.pausedMechanicalModules)
             ? rules.pausedMechanicalModules : (0, __hordeExtractPorts__.WORLD_RULE_PROFILES).adventure.modules;
         (0, __hordeExtractPorts__.WORLD_OPTIONAL_RPG_MODULE_KEYS).forEach(key => { rules.modules[key] = !!restore[key]; });
-        (0, __hordeExtractPorts__.showToast)('RPG mechanics restored for this world.', 'success');
     }
     rules.profileId = 'custom';
-    world.gameRules = rules;
-    await (0, __hordeExtractPorts__.saveWorldsState)();
-    (0, __hordeExtractPorts__.renderWorldPlayState)();
+    if (session) {
+        const saved = await (0, __hordeExtractPorts__.commitWorldPlayerStateChange)(world,session,() => {
+            world.gameRules = rules;
+            return true;
+        });
+        if (!saved) {
+            // Turn snapshots cover timeline state, not world settings.
+            if (world.gameRules !== previous) {
+                world.gameRules = previous;
+                (0, __hordeExtractPorts__.renderWorldPlayState)();
+            }
+            return;
+        }
+    } else {
+        world.gameRules = rules;
+        try { await (0, __hordeExtractPorts__.saveWorldsState)(); }
+        catch {
+            world.gameRules = previous;
+            (0, __hordeExtractPorts__.showToast)('Could not save RPG settings.', 'error');
+            return;
+        }
+        (0, __hordeExtractPorts__.renderWorldPlayState)();
+    }
+    (0, __hordeExtractPorts__.showToast)(enabled
+        ? 'RPG mechanics paused. Stats, builds and items remain saved.'
+        : 'RPG mechanics restored for this world.', enabled ? 'info' : 'success');
 }
 
 function effectiveWorldStatValue(world, sess, stat) {
-    const base = Number(sess.playerStats?.[stat.id] ?? stat.value ?? 0);
     const bonuses = (0, __hordeExtractPorts__.worldEquipmentModifiers)(world, sess);
+    const base = Number(sess.playerStats?.[stat.id] ?? stat.value ?? 0);
+    if (world.gameRules?.modules?.health && stat.id === world.gameRules.vitalStatId
+        && base <= stat.min) return base;
     return base + Number(bonuses.stats?.[stat.id] || bonuses.stats?.[stat.name] || 0);
 }
 
@@ -445,7 +478,11 @@ function applyPlayerStatChanges(world, sess, changes, options = {}) {
     const playerState = (0, __hordeExtractPorts__.normalizePlayerRulesState)(world, sess);
     const definitions = world.hudConfig?.stats || [];
     const planned = [];
-    Object.entries(changes).slice(0, 100).forEach(([requestedId, rawAmount]) => {
+    if (Object.keys(changes).length > 100) {
+        result.rejected.push({ reason:'too_many_stat_changes' });
+        return result;
+    }
+    Object.entries(changes).forEach(([requestedId, rawAmount]) => {
         const key = String(requestedId || '').trim().toLowerCase();
         const definition = definitions.find(stat => stat.id.toLowerCase() === key);
         const amount = Number(rawAmount);
@@ -453,7 +490,12 @@ function applyPlayerStatChanges(world, sess, changes, options = {}) {
             result.rejected.push({ statId: requestedId, reason: 'unknown_stat' });
             return;
         }
-        if (!Number.isFinite(amount) || Math.abs(amount) > 1e9) {
+        if (planned.some(change => change.definition.id === definition.id)) {
+            result.rejected.push({ statId:definition.id, reason:'duplicate_stat' });
+            return;
+        }
+        if ((typeof rawAmount !== 'number' && !(typeof rawAmount === 'string' && rawAmount.trim()))
+            || !Number.isFinite(amount) || Math.abs(amount) > 1e9) {
             result.rejected.push({ statId: definition.id, reason: 'invalid_amount' });
             return;
         }
@@ -537,23 +579,26 @@ function planWorldInventoryRemoval(inventory, item, quantity = 1) {
     const itemName = value => globalThis.HordeRpgMechanics?.itemName(value) || String(value || '');
     const query = (0, __hordeExtractPorts__.questTextKey)(itemName(item));
     if (!query || !Array.isArray(inventory)) return { ok: false, reason: 'invalid_item', owned: 0, removals: [] };
-    const exact = [];
-    const fuzzy = [];
-    inventory.forEach((entry, index) => {
+    if (!Number.isSafeInteger(Number(quantity)) || Number(quantity) <= 0)
+        return { ok:false, reason:'invalid_quantity', owned:0, removals:[] };
+    const exact = [], byId = [], partial = [];
+    const units = entry => {
+        const amount = entry?.quantity === undefined ? 1 : Number(entry.quantity);
+        return Number.isSafeInteger(amount) && amount > 0 ? amount : 0;
+    };
+    inventory.forEach((entry,index) => {
+        if (!units(entry)) return;
+        if (entry?.id && entry.id === (item?.id || item)) byId.push(index);
         const key = (0, __hordeExtractPorts__.questTextKey)(itemName(entry));
         if (key === query) exact.push(index);
-        else if (key.includes(query) || query.includes(key)) fuzzy.push(index);
+        else if (key && (' '+key+' ').includes(' '+query+' ')) partial.push(index);
     });
-    if (!exact.length && new Set(fuzzy.map(index => (0, __hordeExtractPorts__.questTextKey)(itemName(inventory[index])))).size > 1) {
-        return { ok: false, reason: 'ambiguous_item', owned: 0, removals: [] };
-    }
-    const matches = exact.length ? exact : fuzzy;
-    const units = entry => {
-        const amount = typeof entry === 'object' && entry !== null ? Number(entry.quantity) : 1;
-        return Number.isFinite(amount) && amount > 0 ? Math.max(1, Math.trunc(amount)) : 1;
-    };
+    const matches = byId.length ? byId : item?.id ? [] : exact.length ? exact : partial;
+    if (matches === partial && new Set(partial.map(index =>
+        (0, __hordeExtractPorts__.questTextKey)(itemName(inventory[index])))).size > 1)
+        return { ok:false, reason:'ambiguous_item', owned:0, removals:[] };
     const owned = matches.reduce((sum, index) => sum + units(inventory[index]), 0);
-    let remaining = Math.max(1, Math.trunc(Number(quantity) || 1));
+    let remaining = Number(quantity);
     const removals = [];
     matches.forEach(index => {
         if (!remaining) return;
@@ -566,7 +611,8 @@ function planWorldInventoryRemoval(inventory, item, quantity = 1) {
 
 function applyWorldInventoryRemovalPlan(sess, plan) {
     const removedUnits = [];
-    [...(plan?.removals || [])].sort((a, b) => b.index - a.index).forEach(({ index, quantity }) => {
+    if (!plan?.ok) return removedUnits;
+    [...(plan.removals || [])].sort((a, b) => b.index - a.index).forEach(({ index, quantity }) => {
         const entry = sess.inventory[index];
         if (entry === undefined) return;
         const amount = typeof entry === 'object' && entry !== null ? Number(entry.quantity) : 1;
@@ -606,11 +652,15 @@ function executeCommerceTransactions(world, sess, transactions) {
 
     transactions.slice(0, 20).forEach((raw, index) => {
         const type = raw?.type === 'sell' ? 'sell' : raw?.type === 'buy' ? 'buy' : '';
-        const quantity = Math.max(1, Math.min(100, parseInt(raw?.quantity) || 1));
+        const quantity = Number(raw?.quantity === undefined ? 1 : raw.quantity);
         const location = (0, __hordeExtractPorts__.getLocationRef)(world, raw?.location_id || sess.playerLocation);
         const itemQuery = (0, __hordeExtractPorts__.questTextKey)(raw?.item);
         const base = { index, type, item: String(raw?.item || '').slice(0, 100), quantity, success: false };
-        if (!type || !location || !itemQuery) return results.push({ ...base, reason: 'invalid_transaction' });
+        if (!type || !location || !itemQuery || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100)
+            return results.push({ ...base, reason: 'invalid_transaction' });
+        if (location.id !== sess.playerLocation) return results.push({ ...base,reason:'market_out_of_reach' });
+        if (type === 'buy' && (sess.inventory?.length || 0) + quantity > 500)
+            return results.push({ ...base,reason:'inventory_full' });
         if (!currencyDef) return results.push({ ...base, reason: 'currency_not_configured' });
         const market = sess.economy.markets[location.id];
         // Most worlds never define a market — nobody sets up stock tables for a
@@ -624,10 +674,10 @@ function executeCommerceTransactions(world, sess, transactions) {
                 return results.push({ ...base, reason: 'no_market_and_no_price' });
             }
             const itemName = String(raw?.item || '').trim().slice(0, 100);
-            const total = Math.round(statedPrice * quantity);
+            const total = statedPrice * quantity;
             const funds = Number(sess.playerStats?.[currencyDef.id] ?? currencyDef.value) || 0;
             if (type === 'buy') {
-                if (funds < total) return results.push({ ...base, item: itemName, reason: 'cannot_afford', cost: total, funds });
+                if (funds < total || funds - total < currencyDef.min) return results.push({ ...base, item: itemName, reason: 'cannot_afford', cost: total, funds });
                 const statResult = (0, __hordeExtractPorts__.applyPlayerStatChanges)(world, sess, { [currencyDef.id]: -total },
                     { showToast: false, cause: `Purchased ${itemName}.` });
                 if (!statResult.success && total > 0) return results.push({ ...base, item: itemName, reason: 'currency_update_failed' });
@@ -656,7 +706,7 @@ function executeCommerceTransactions(world, sess, transactions) {
         }
         const candidates = Object.entries(market).filter(([key, stock]) => {
             const stockKey = (0, __hordeExtractPorts__.questTextKey)(stock?.item || key);
-            return stockKey === itemQuery || stockKey.includes(itemQuery) || itemQuery.includes(stockKey);
+            return !!stockKey && (' ' + stockKey + ' ').includes(' ' + itemQuery + ' ');
         });
         const exact = candidates.filter(([key, stock]) => (0, __hordeExtractPorts__.questTextKey)(stock?.item || key) === itemQuery);
         const selected = exact.length === 1 ? exact[0] : candidates.length === 1 ? candidates[0] : null;
@@ -668,7 +718,7 @@ function executeCommerceTransactions(world, sess, transactions) {
 
         if (type === 'buy') {
             if (stock.quantity < quantity) return results.push({ ...base, item: stock.item, reason: 'insufficient_stock', available: stock.quantity });
-            if (funds < total) return results.push({ ...base, item: stock.item, reason: 'cannot_afford', cost: total, funds });
+            if (funds < total || funds - total < currencyDef.min) return results.push({ ...base, item: stock.item, reason: 'cannot_afford', cost: total, funds });
             const statResult = (0, __hordeExtractPorts__.applyPlayerStatChanges)(world, sess, { [currencyDef.id]: -total }, { showToast: false, cause: `Purchased ${stock.item}.` });
             if (!statResult.success && total > 0) return results.push({ ...base, item: stock.item, reason: 'currency_update_failed' });
             stock.quantity -= quantity;
@@ -704,6 +754,28 @@ function executeCommerceTransactions(world, sess, transactions) {
     return results;
 }
 
+// One modifier calculation for the roll preview, result and recorded total.
+function worldCheckBonuses(world, sess, raw, rules = (0, __hordeExtractPorts__.normalizeWorldGameRules)(world)) {
+    const definitions = world.hudConfig?.stats || [];
+    const statId = String(raw?.stat_id || '').trim();
+    const definition = rules.modules.stats && definitions.find(stat => stat.id.toLowerCase() === statId.toLowerCase());
+    const statModifier = rules.modules.stats
+        ? (0, __hordeExtractPorts__.worldCheckModifier)(world, sess, definition?.id || '') : 0;
+    const capability = (0, __hordeExtractPorts__.resolveWorldCheckCapability)(world, sess, raw?.capability_id);
+    const capabilityModifier = capability?.appliedModifier || 0;
+    const situationalModifier = Math.max(-5, Math.min(5, Math.trunc(Number(raw?.modifier) || 0)));
+    let equipmentModifier = 0;
+    if (rules.modules.equipment && globalThis.HordeRpgMechanics) {
+        const equippedIds = new Set(Object.values(sess.equipment || {}).filter(Boolean));
+        const equipped = (sess.inventory || []).filter(item => item?.equipped || equippedIds.has(item?.id));
+        const bonuses = globalThis.HordeRpgMechanics.combinedModifiers(equipped);
+        equipmentModifier = Number(bonuses.checks || 0)
+            + Number(bonuses.stats?.[definition?.id] || bonuses.stats?.[definition?.name] || 0)
+            + Number(bonuses.skills?.[capability?.id] || bonuses.skills?.[capability?.name] || 0);
+    }
+    return { definition, capability, statModifier, capabilityModifier, situationalModifier, equipmentModifier };
+}
+
 function performAuthoritativeChecks(world, sess, checks, options = {}) {
     const results = [];
     if (!Array.isArray(checks)) return results;
@@ -719,7 +791,6 @@ function performAuthoritativeChecks(world, sess, checks, options = {}) {
     }
     if (!Array.isArray(sess.checkHistory)) sess.checkHistory = [];
     const dice = (0, __hordeExtractPorts__.normalizeWorldDiceConfig)(world);
-    const definitions = world.hudConfig?.stats || [];
     checks.slice(0, 10).forEach((raw, index) => {
         const turn = sess.turnCount || 1;
         const label = String(raw?.label || `Check ${index + 1}`).trim().slice(0, 120);
@@ -744,21 +815,8 @@ function performAuthoritativeChecks(world, sess, checks, options = {}) {
             if (!options.silent && dice.visibility !== 'hidden') (0, __hordeExtractPorts__.showToast)(`↻ ${existing.label}: keeping ${existing.roll} → ${existing.total}`, 'info');
             return;
         }
-        const statId = String(raw?.stat_id || '').trim();
-        const definition = definitions.find(stat => stat.id.toLowerCase() === statId.toLowerCase());
-        const statModifier = (0, __hordeExtractPorts__.worldCheckModifier)(world, sess, definition?.id || '');
-        const capability = (0, __hordeExtractPorts__.resolveWorldCheckCapability)(world, sess, raw?.capability_id);
-        const capabilityModifier = capability?.appliedModifier || 0;
-        const situationalModifier = Math.max(-5, Math.min(5, Math.trunc(Number(raw?.modifier) || 0)));
-        let equipmentModifier = 0;
-        if (rules.modules.equipment && globalThis.HordeRpgMechanics) {
-            const equippedIds = new Set(Object.values(sess.equipment || {}).filter(Boolean));
-            const equipped = (sess.inventory || []).filter(item => item?.equipped || equippedIds.has(item?.id));
-            const bonuses = globalThis.HordeRpgMechanics.combinedModifiers(equipped);
-            equipmentModifier = Number(bonuses.checks || 0)
-                + Number(bonuses.stats?.[definition?.id] || bonuses.stats?.[definition?.name] || 0)
-                + Number(bonuses.skills?.[capability?.id] || bonuses.skills?.[capability?.name] || 0);
-        }
+        const { definition, capability, statModifier, capabilityModifier, situationalModifier, equipmentModifier } =
+            worldCheckBonuses(world,sess,raw,rules);
         const difficulty = Math.max(2, Math.min(dice.sides + 10,
             Math.trunc(Number(raw?.difficulty) || dice.defaultDifficulty)));
 
@@ -864,7 +922,7 @@ function performAuthoritativeChecks(world, sess, checks, options = {}) {
         sess.pendingCheck = sess.pendingChecks?.[0] || null;
         results.push(result);
         if (!options.silent && dice.visibility !== 'hidden') {
-            (0, __hordeExtractPorts__.showToast)(`${success ? '✓' : '×'} ${label}: ${roll}${statModifier || situationalModifier ? ` → ${total}` : ''} vs ${difficulty}`, success ? 'success' : 'info');
+            (0, __hordeExtractPorts__.showToast)(`${success ? '✓' : '×'} ${label}: ${roll}${total !== roll ? ` → ${total}` : ''} vs ${difficulty}`, success ? 'success' : 'info');
         }
     });
     if (sess.checkHistory.length > 100) sess.checkHistory.splice(0, sess.checkHistory.length - 100);
@@ -932,7 +990,7 @@ function applyPlayerConditionUpdates(world, sess, updates) {
     });
     return results;
 }
-return { rollSecureDie, normalizeWorldKernelConfig, worldReceiptRepairOutputLimit, normalizeWorldDiceConfig, normalizeWorldCapabilityEntry, parseWorldCapabilityLines, worldCapabilityLines, resolveWorldCheckCapability, normalizeWorldCapabilities, worldStatRollConfig, worldRuleProfileDescription, applyWorldRuleProfile, worldGameRulesForDisplay, normalizeWorldGameRules, normalizePlayerRulesState, worldEquipmentModifiers, worldOptionalRpgEnabled, toggleWorldOptionalRpg, effectiveWorldStatValue, applyPlayerStatChanges, planWorldInventoryRemoval, applyWorldInventoryRemovalPlan, executeCommerceTransactions, performAuthoritativeChecks, applyWorldCapabilityProgress, applyPlayerConditionUpdates };
+return { rollSecureDie, normalizeWorldKernelConfig, worldReceiptRepairOutputLimit, normalizeWorldDiceConfig, normalizeWorldCapabilityEntry, parseWorldCapabilityLines, worldCapabilityLines, resolveWorldCheckCapability, normalizeWorldCapabilities, worldStatRollConfig, worldRuleProfileDescription, applyWorldRuleProfile, worldGameRulesForDisplay, normalizeWorldGameRules, normalizePlayerRulesState, worldEquipmentModifiers, worldOptionalRpgEnabled, toggleWorldOptionalRpg, effectiveWorldStatValue, applyPlayerStatChanges, planWorldInventoryRemoval, applyWorldInventoryRemovalPlan, executeCommerceTransactions, worldCheckBonuses, performAuthoritativeChecks, applyWorldCapabilityProgress, applyPlayerConditionUpdates };
 }
 __hordeExtractRoot__.HordeWorldRuntimeRules = { create };
 })(globalThis);

@@ -21,6 +21,36 @@ const room = {
 };
 const bind = (text, result) => binding.bind(room,state,result || model.classify('world',text),text);
 const unchanged = JSON.stringify([state,room]);
+// Natural phrasing observed during the Linnet Reach campaigns.
+const streets = {...room,routes:[route('Dispatch House','office',0,'inside'),route('Market Passage','market',1,'north'),
+    route('Steam & Salt','tea',2,'west'),route('Council Landing','stairs',3,'up')]};
+const assist = text => {
+    const command = binding.commandText(text,streets);
+    const result = model.classify('world',command);
+    return binding.automaticStep({...result,text:command}) && binding.bind(streets,state,result,command);
+};
+assert.equal(assist("I'm not going into Dispatch House. I keep walking north into Market Passage, shoulders hunched against the rain.").locationId,'market');
+assert.equal(assist('ok, i go inside dispatch house').locationId,'office');
+assert.equal(assist('I walk west to Steam & Salt.').locationId,'tea');
+assert.equal(assist('I run back up the stairs.').locationId,'stairs');
+for (const ambiguous of [
+    'I go back.', 'I walk east into Market Passage.', 'I go north or south.',
+    'I walk toward Dispatch House but stop at the door.',
+    'I take the stairs if nobody objects.', 'I run back up the stairs, then change my mind.',
+    'I say, "I walk north to Market Passage."',
+    "I'm not going into Dispatch House. I walk into Dispatch House.",
+    'I go inside Dispatch House. ' + 'Hold on. '.repeat(70) + 'I never move.'
+]) assert(!assist(ambiguous),ambiguous);
+const stash = {id:'stash',name:'Travel Case',interactable:{initialState:'closed'}};
+const cabinet = {...room,fixtures:[stash],transitions:[{object:stash,to:'open'}]};
+const open = {label:'open',score:1,spans:{item:['travel case']}};
+const unlock = () => binding.bind(cabinet,state,open,'I open the Travel Case.');
+assert.equal(unlock().id,'stash');
+for (const rule of [{explicitChoice:true},{requiredItem:'Key'},{check:true},{actionLabel:'Decide'},{cost:2}]) {
+    cabinet.transitions = [{object:stash,to:'open',...rule}];
+    assert(!unlock());
+}
+
 assert.equal(bind('I step into the front yard.').locationId,'yard');
 assert.equal(bind('I make my way to Dispatch House.').locationId,'office');
 assert.equal(bind('I go back downstairs to the loading bay.').locationId,'bay');

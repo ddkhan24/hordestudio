@@ -46,7 +46,7 @@ function createLinnetReachWorld() {
     };
 
     return {
-        id: 'linnet_reach', linnetReachRevision: 4, name: 'Linnet Reach', icon: '🕯️',
+        id: 'linnet_reach', linnetReachRevision: 5, name: 'Linnet Reach', icon: '🕯️',
         description: 'A neighborhood on the tidal steps. Trace the evidence of a flood decision, then decide whose names the public notice will carry.',
         outputLanguage: 'en',
         narrationStyle: 'A working riverside district in the rain. Let the way people mend, mark and reuse things carry the history. Use short, precise local phrasing. Use one concrete detail that matters now, then leave space for the player.',
@@ -156,10 +156,10 @@ function createLinnetReachWorld() {
             surface('lr_front_desk', 'Dispatch Counter', 'lr_dispatch', 'The countersunk edge keeps papers from sliding under the press.'),
             cabinet('lr_dispatch_drawer', 'Key Drawer', 'lr_dispatch', 'A small public drawer labelled REGISTRY VISITORS.'),
             item('lr_registry_key', 'Registry Key', 'lr_dispatch',
-                'A square brass key. Its paper tab reads REGISTRY and RETURN TO DISPATCH.', { containerId: 'lr_dispatch_drawer' }),
+                'A square brass key. Its paper tab reads REGISTRY and RETURN TO DISPATCH.', { containerId: 'lr_dispatch_drawer', visibleDescription: 'A square brass key with a paper return tab.' }),
             cabinet('lr_witness_cabinet', 'Witness Cabinet', 'lr_registry', 'A frayed paper handle is threaded through two holes in the cabinet door. WITNESSES is written along its fold.'),
             item('lr_witness_slip', 'Witness Slip', 'lr_registry',
-                'The box for a name has been cut out. Through the hole you can see the grain of the paper behind it. A clerk has stamped the margin CERTIFIED. The witness says a gate order was relayed before the warning bell. The slip authorizes a protected review and keeps the witness off the public notice.', { containerId: 'lr_witness_cabinet', readable: true }),
+                'The box for a name has been cut out. Through the hole you can see the grain of the paper behind it. A clerk has stamped the margin CERTIFIED. The witness says a gate order was relayed before the warning bell. The slip authorizes a protected review and keeps the witness off the public notice.', { containerId: 'lr_witness_cabinet', readable: true, visibleDescription: 'A neat rectangle has been cut through the slip where a name should go. The cut has left a fringe of paper fibres at one corner.' }),
             item('lr_access_register', 'Access Register', 'lr_registry',
                 'Two names signed in to the pump station before the tide came in. A later entry reads “wrong gate corrected,” with a gap where the time should be. The signature line for dispatch is blank.',
                 { readable: true, visibleDescription: 'The Access Register lies on the clerk’s desk. The ink on the cover has run down the cloth spine.' }),
@@ -168,7 +168,7 @@ function createLinnetReachWorld() {
             cabinet('lr_intake_case', 'Records Case', 'lr_intake',
                 'A public case for signed district evidence. The filing card lists the flood ledger by name.', 'open'),
             item('lr_flood_ledger', 'Flood Ledger', 'lr_loading',
-                'The signed times do not match. Under EAST GATE, a line in blue ink says to hold it open through the ferry warning. A later hand has squeezed three words into the margin. “Closed before warning.”\n\nThe signatures are hard to read, but both end in the same crooked loop. Rain has blurred both clock times. This original can authorize a public hearing.', { anchorId: 'lr_log_shelf', spatialRelation: 'on', readable: true }),
+                'The signed times do not match. Under EAST GATE, a line in blue ink says to hold it open through the ferry warning. A later hand has squeezed three words into the margin. “Closed before warning.”\n\nThe signatures are hard to read, but both end in the same crooked loop. Rain has blurred both clock times. This original can authorize a public hearing.', { anchorId: 'lr_log_shelf', spatialRelation: 'on', readable: true, visibleDescription: 'Rain has drawn the blue ink into fine branching lines. The signatures end in the same crooked loop.' }),
             surface('lr_pump_bench', 'Pump Bench', 'lr_pump', 'A broad iron work surface with a clean space for a gauge chart.'),
             cabinet('lr_gauge_cabinet', 'Gauge Cabinet', 'lr_pump', 'The locker rattles in its frame. A blue label reads GAUGES.'),
             item('lr_gauge_chart', 'Gauge Chart', 'lr_pump',
@@ -407,7 +407,7 @@ function createLinnetReachWorld() {
 // edits to descriptions, author-created transitions or deleted entities.
 function updateInstalled(world) {
     const result = { changed: false, applied: [], skipped: [] };
-    if (world?.id !== 'linnet_reach' || ![1, 2, 3].includes(world.linnetReachRevision ?? 1)
+    if (world?.id !== 'linnet_reach' || ![1, 2, 3, 4].includes(world.linnetReachRevision ?? 1)
         || world.startLocationId !== 'lr_square' || !world.actionRules?.minutePlans
         || !Array.isArray(world.locations) || !Array.isArray(world.entities)) return result;
     const source = createLinnetReachWorld();
@@ -428,6 +428,18 @@ function updateInstalled(world) {
         result.applied.push(label + '.' + key);
         result.changed = true;
     };
+    for (const id of ['lr_registry_key','lr_flood_ledger','lr_witness_slip']) {
+        const current = records.get(id);
+        const fresh = source.entities.find(row => row.id === id);
+        if (current?.type === 'item' && !current.sessionOrigin && current.name === fresh.name
+            && current.description === fresh.description && current.properties && !current.playerDescription
+            && !Object.hasOwn(current.properties,'visibleDescription'))
+            set(current.properties,'visibleDescription',fresh.properties.visibleDescription,id);
+    }
+    if (world.linnetReachRevision === 4) {
+        set(world, 'linnetReachRevision', source.linnetReachRevision, world.id);
+        return result;
+    }
     if (world.actionRules.residents === undefined) {
         const fresh = id => source.entities.find(entity => entity.id === id);
         const same = id => {

@@ -136,13 +136,48 @@ function itemUseReachFailure(step, items, position, locationId) {
     }
     return null;
 }
+function isDialogueAside(value) {
+    return /^(?:i )?(?:(?:lower|raise|drop|soften|steady) my voice|clear my throat|nod|shrug|smile|lean (?:in|closer)|pause|take a (?:deep )?breath)[.! ,]*$/iu.test(String(value || '').trim());
+}
 function normalizeProposal(proposal, context = {}) {
     if (!object(proposal) || !Array.isArray(proposal.steps)) return proposal;
     const originalIndexes = new Map();
     let quoteCursor = 0;
     proposal = { ...proposal, steps: proposal.steps.map(step => {
         if (!object(step)) return step;
-        const span = sourceSpan(String(context.input || ''), step.source_quote, quoteCursor);
+        const input = String(context.input || '');
+        let span = sourceSpan(input, step.source_quote, quoteCursor);
+        // In a mixed turn a thought carries no physical state. Keep its
+        // entire source span. Never shorten an action to fit the activity
+        // field, and never demote a targeted step or a player command.
+        if (span && ['activity','other'].includes(step.kind) && !step.target_id && !step.target_ids?.length
+            && !step.depends_on?.length && !step.recipient_id && (!step.actor_id || step.actor_id === 'player')
+            && proposal.steps.some(other => other?.kind === 'observation')
+            && /^(?:it (?:sounds|seems|feels) (?:like|as if)|i (?:wonder|worry|suspect|reckon|imagine|think) |i(?:'m|’m| am) still (?:here|thinking)\b)/iu.test(step.source_quote.trim())
+            && !/\b(?:i\s+)?(?:go|head|run|move|step|walk|take|open|leave|press|file|drop|put down|close|unlock|pick up|hand over|say|tell|ask|speak|read|wait|wear|remove|give|inspect|turn|post)\b|["“”]/iu.test(step.source_quote))
+            step = {kind:'context',source_quote:step.source_quote};
+        if (span && step.kind === 'activity' && (!step.actor_id || step.actor_id === 'player')
+            && !step.target_ids?.length && !step.target_id && !step.depends_on?.length
+            && isDialogueAside(step.source_quote) && proposal.steps.some(other => ['speech','question'].includes(other?.kind))) {
+            step = { kind:'gesture', source_quote:step.source_quote, actor_id:'player', target_ids:[] };
+        }
+        // A model may switch the outer quote marks or leak a JSON field
+        // into speech. Recover only a complete literal utterance, using the
+        // player's original text. Never infer a target or an action.
+        if (['speech','question'].includes(step.kind) && typeof step.source_quote === 'string') {
+            const literal = /^(?:“([^“”]+)”|"([^"]+)"|'(.+)')$/u.exec(step.source_quote.trim());
+            const words = literal && (literal[1] || literal[2] || literal[3]);
+            if (!span && words && !/["“”]/u.test(words)) {
+                const remaining = input.slice(quoteCursor);
+                const quoted = /^\s*(?:"([^"]+)"|“([^“”]+)”)/u.exec(remaining);
+                if (quoted && (quoted[1] || quoted[2]) === words) {
+                    const end = quoteCursor + quoted[0].length;
+                    span = { start:end - words.length - 2, end };
+                }
+            }
+            if (span && words && input.slice(span.start + 1, span.end - 1) === words
+                && !sourceSpan(words,step.utterance)) step = { ...step, utterance:words };
+        }
         if (!span) return { ...step };
         quoteCursor = span.end;
         const source_quote = String(context.input || '').slice(span.start, span.end);
@@ -909,7 +944,7 @@ function fromLinkedActions(actions, input) {
             ...((action.action_effects?.actor_move || []).map(move => move.to_location_id))]
             .filter(Boolean).map(id => ({ id }))) });
 }
-const api = { schema, validate, normalizeProposal, sourceSpan, recoverDialogue,
+const api = { isDialogueAside, schema, validate, normalizeProposal, sourceSpan, recoverDialogue,
     itemUseReachFailure, fromLinkedActions, kinds, operations };
 root.HordeResolvedIntent = api;
 if (typeof module !== 'undefined') module.exports = api;

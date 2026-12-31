@@ -59,7 +59,7 @@ function worldCheckModifier(world, sess, statId) {
     else {
         const min = Number(definition.min) || 0;
         const max = Number(definition.max);
-        if (Number.isFinite(max) && max > min) {
+        if (Number.isFinite(max) && max > 0 && max > min) {
             const ratio = Math.max(0, Math.min(1, (value - min) / (max - min)));
             modifier = Math.round((ratio * 6) - 3);
         } else {
@@ -96,13 +96,17 @@ function renderWorldCheckPreview() {
     const preview = document.getElementById('world-check-preview');
     if (!world || !sess || !preview) return;
     const dice = (0, __hordeExtractPorts___.normalizeWorldDiceConfig)(world);
-    const statId = document.getElementById('world-check-stat')?.value || '';
-    const statModifier = (0, __hordeExtractPorts___.worldCheckModifier)(world, sess, statId);
-    const situation = Math.max(-5, Math.min(5, parseInt(document.getElementById('world-check-modifier')?.value) || 0));
-    const difficulty = Math.max(2, Math.min(dice.sides + 10, parseInt(document.getElementById('world-check-difficulty')?.value) || dice.defaultDifficulty));
-    const combined = statModifier + situation;
-    preview.innerHTML = `Roll <span class="world-check-result-chip">d${dice.sides}${combined ? `${combined > 0 ? '+' : ''}${combined}` : ''}</span> against <span class="world-check-result-chip">${difficulty}</span>. ${dice.criticals ? `Natural 1/${dice.sides} are critical.` : 'No automatic critical results.'}`;
     const pending = (Array.isArray(sess.pendingChecks) ? sess.pendingChecks[0] : null) || sess.pendingCheck;
+    const modifiers = __hordeExtractPorts___.worldCheckBonuses(world,sess,{
+        stat_id:pending?.stat_id || document.getElementById('world-check-stat')?.value || '',
+        capability_id:pending?.capability_id || '',
+        modifier:pending?.modifier ?? (parseInt(document.getElementById('world-check-modifier')?.value) || 0)
+    });
+    const difficulty = Math.max(2, Math.min(dice.sides + 10, Number(pending?.difficulty)
+        || parseInt(document.getElementById('world-check-difficulty')?.value) || dice.defaultDifficulty));
+    const combined = modifiers.statModifier + modifiers.capabilityModifier
+        + modifiers.situationalModifier + modifiers.equipmentModifier;
+    preview.innerHTML = `Roll <span class="world-check-result-chip">d${dice.sides}${combined ? `${combined > 0 ? '+' : ''}${combined}` : ''}</span> against <span class="world-check-result-chip">${difficulty}</span>. ${dice.criticals ? `Natural 1/${dice.sides} are critical.` : 'No automatic critical results.'}`;
     const outcome = pending?.on_success || (!pending && (0, __hordeExtractPorts___.worldManualCheckExitUnlock)(world, sess,
         document.getElementById('world-check-label')?.value));
     const opening = outcome?.exit_unlocks?.[0];
@@ -190,7 +194,7 @@ async function resolveWorldCheckFromModal() {
             if (committed?.audit?.rejected?.length) {
                 return { ok: false, reason: committed.audit.rejected[0].reason || 'check_receipt_rejected' };
             }
-            const combinedModifier = result.statModifier + (result.capabilityModifier || 0) + result.situationalModifier;
+            const combinedModifier = result.total - result.roll;
             const modifierText = combinedModifier
                 ? ` + modifiers ${combinedModifier >= 0 ? '+' : ''}${combinedModifier}` : '';
             const openedExit = outcomeResult?.exitUnlockResults?.[0];

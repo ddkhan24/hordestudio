@@ -233,10 +233,17 @@ function runLivingWorldTick(world, sess, options = {}) {
     const residents = world.actionRules?.residents && rpg
         ? population.filter(npc => rpg.profile(world, npc.id)) : [];
     const start = Number(sess.lastNpcSimulationMinute) || Number(options.fromMinute ?? time.currentTotalMinutes);
+    // Seed every enabled system at the start of the first interval.
+    // Initializing on arrival loses the whole first wait for non-residents.
+    if (time.currentTotalMinutes > start) for (const npc of population) {
+        const state = sess.entityStates?.[npc.id];
+        if (!state?.needState) globalThis.HordeNpcNeeds?.ensure?.(world,sess,npc,start);
+        if (!state?.healthState) globalThis.HordeNpcHealth?.ensure?.(world,sess,npc,start);
+        if (!state?.personalityState) globalThis.HordeNpcPersonality?.ensure?.(world,sess,npc,start);
+    }
     const simulateNeeds = residents.length && time.currentTotalMinutes > start;
     // Advance needs with the actor, before each choice during a long wait.
     if (simulateNeeds) {
-        for (const npc of residents) globalThis.HordeNpcNeeds?.ensure(world, sess, npc, start);
         tickNpcVitals(world, sess, population.filter(npc => !residents.includes(npc)), time.currentTotalMinutes);
     } else tickNpcVitals(world, sess, population, time.currentTotalMinutes);
     // The turn-based simulation advances exactly once per turn. The world clock,
@@ -934,8 +941,11 @@ function runLivingWorldTick(world, sess, options = {}) {
     if (targetNpcMinute > previousNpcMinute) {
         const savedClock = structuredClone(sess.worldClock);
         const fineUntil = previousNpcMinute + (residents.length ? 120 : fineSteps ? 10 : social && !sess.lastSocialMinute ? 3 : 0);
-        const nextMinute = minute => Math.min(targetNpcMinute, minute + (minute < fineUntil ? 1 : 10));
-        const firstMinute = previousNpcMinute > 0 || residents.length && options.fromMinute === 0 ? nextMinute(previousNpcMinute) : targetNpcMinute;
+        // Keep short waits minute-accurate. Large calendar edits still
+        // account for the entire interval, with bounded planning work.
+        const coarseStep = Math.max(10, Math.ceil((targetNpcMinute - fineUntil) / 288));
+        const nextMinute = minute => Math.min(targetNpcMinute, minute + (minute < fineUntil ? 1 : coarseStep));
+        const firstMinute = previousNpcMinute > 0 || options.fromMinute === 0 ? nextMinute(previousNpcMinute) : targetNpcMinute;
         let intervalStart = previousNpcMinute || (options.fromMinute === 0 ? 0 : Math.max(0,
             targetNpcMinute - Math.max(0, Number(world.hudConfig?.timeStep ?? 5))));
         try {

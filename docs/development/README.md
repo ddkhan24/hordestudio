@@ -7,6 +7,7 @@ This is the maintained guide to the current source tree. Read the relevant secti
 | Understand startup, shared state, storage, or the browser/backend split | [Architecture](ARCHITECTURE.md) |
 | Find the owner and entry point for a feature | [Module map](MODULE_MAP.md) |
 | Run locally, add a module or route, bundle content, or prepare a release | [Development guide](DEVELOPMENT_GUIDE.md) |
+| Audit Worlds mechanics and replay the Linnet Reach campaigns | [Living Worlds playtest](LIVING_WORLDS_PLAYTEST.md) |
 | Work as a coding agent | [AGENTS.md](../../AGENTS.md) |
 
 Quick routes: character chat and presets → `chat/`; World authoring → `worlds/app/editor/`; World turns → `worlds/app/turn/` and `worlds/` engine helpers; NPC simulation → `worlds/app/npc-simulation.js` and `worlds/background-sim.js`; Virtual Humans → `virtual_humans/`; provider wiring → `infrastructure/providers/`; local HTTP/MCP behavior → `horde_mcp_bridge.py`; portable contents → `scripts/build-portable.sh` and `scripts/portable-package.py`.

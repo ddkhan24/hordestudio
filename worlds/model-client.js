@@ -317,16 +317,17 @@ function latencySummary(history) {
 function isAion2(provider, model) {
     return provider === 'openrouter' && /^aion-labs\/aion-2\.0(?::|$)/i.test(model);
 }
-// Aion can spend the entire response allowance on reasoning. Retry only
-// a truncated interpretation, once, using the original input and IDs. No
-// partial text or state from the first completion is carried into the retry.
+// Aion can exhaust the allowance on reasoning. Gemma can repeat an
+// action until truncation. Retry once with the untouched request and IDs.
+// Never carry partial actions or partial text into the next attempt.
 function compactIntentRetry(body, provider, data) {
-    if (!isAion2(provider, body.model) || data?.choices?.[0]?.finish_reason !== 'length'
+    const gemma = provider === 'openrouter' && /^google\/gemma-4-31b-it(?::|$)/i.test(body.model);
+    if (!(isAion2(provider, body.model) || gemma) || data?.choices?.[0]?.finish_reason !== 'length'
         || data.choices[0].message?.refusal || !body.messages?.length) return null;
     const request = body.messages.at(-1);
     if (request.role !== 'user') return null;
-    return { ...body, messages: [{ role: 'system', content:
-        'Interpret the player message as one JSON object {"protocol":"resolved_intent_v1","steps":[{"kind":"observation","source_quote":"exact input"}]}. Use the schema. Cover all input in order with exact, non-overlapping source quotes. Choose canonical IDs from the supplied references. Keep reading and questions about what the player can see together as observation. Holding an already carried item to read it is observation. Use question with target_ids and utterance for addressed questions. Use travel with destination_id for movement, interaction with target_id and operation for doors, transfer with item_id and operation for items. Omit optional fields unless needed. No prose. Do not decide whether the action succeeds.' }, request] };
+    return { ...body, ...(gemma ? { temperature:0.25 } : {}), messages: [{ role: 'system', content:
+        'Interpret the player message as one JSON object {"protocol":"resolved_intent_v1","steps":[{"kind":"observation","source_quote":"exact input"}]}. Use the schema. Cover all input in order with exact, non-overlapping source quotes. Choose canonical IDs from the supplied references. Use context for thoughts, descriptions and rejected alternatives. Never repeat a source span. Keep reading and questions about what the player can see together as observation. Holding an already carried item to read it is observation. Use question with target_ids and utterance for addressed questions. Use travel with destination_id for movement, interaction with target_id and operation for doors, transfer with item_id and operation for items. Omit optional fields unless needed. No prose. Do not decide whether the action succeeds.' }, request] };
 }
 
 function worldRequestSettings(body, { provider, kind, reasoning, contextLimit, outputLimit, worldLimit }) {

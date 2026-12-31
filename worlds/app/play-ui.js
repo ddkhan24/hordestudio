@@ -306,41 +306,62 @@ function setupWorldPlayLogic() {
         document.getElementById('world-clock-modal-overlay').classList.add('hidden');
     };
 
-    document.getElementById('apply-clock-offset-btn').onclick = () => {
-        const sess = (0, __hordeExtractPorts.getCurrentWorldSession)();
-        if (!sess) return;
-        const input = document.getElementById('m-clock-offset').value;
-        const mins = parseInt(input);
-        if (!isNaN(mins)) {
-            sess.bonusTimeMinutes = (sess.bonusTimeMinutes || 0) + mins;
-            (0, __hordeExtractPorts.saveWorldsState)().catch(() => {});
-            (0, __hordeExtractPorts.renderWorldPlayState)();
-            document.getElementById('world-clock-modal-overlay').classList.add('hidden');
-            (0, __hordeExtractPorts.showToast)(`Clock adjusted by ${mins} minutes.`, 'success');
-        } else {
-            (0, __hordeExtractPorts.showToast)('Please enter a valid number of minutes.', 'error');
+    async function adjustClock(world, sess, target) {
+        if (!Number.isSafeInteger(target) || target < 0) {
+            __hordeExtractPorts.showToast('Choose a valid time on or after Day 1.', 'error');
+            return;
         }
+        const saved = await __hordeExtractPorts.commitWorldPlayerStateChange(world,sess,() => {
+            const before = __hordeExtractPorts.getWorldTimeData(world,sess).currentTotalMinutes;
+            globalThis.HordeWorldTime.setAbsoluteMinutes(world,sess,target);
+            if (target > before) {
+                __hordeExtractPorts.runLivingWorldTick(world,sess,{ clockOnly:true, fromMinute:before });
+                __hordeExtractPorts.syncNPCSchedules(world,sess);
+            } else if (target < before) {
+                // A clock correction does not undo history or make a second
+                // copy of rewards. Keep the remaining duration of active plans.
+                sess.lastNpcSimulationMinute = sess.lastLivingWorldMinute = target;
+                if (Number.isFinite(sess.lastSocialMinute)) sess.lastSocialMinute = target;
+                for (const state of Object.values(sess.entityStates || {})) {
+                    for (const data of [state?.needState,state?.healthState,state?.personalityState])
+                        if (data) data.lastMinute = target;
+                    const life = state?.socialLife;
+                    for (const [data,field] of [[state?.rpgLife?.rest,'until'],[life?.visit,'until'],[life?.plan,'due'],[life,'holdUntil']])
+                        if (Number.isFinite(data?.[field])) data[field] = Math.max(0,data[field] + target - before);
+                }
+            }
+            return true;
+        });
+        if (!saved) return;
+        document.getElementById('world-clock-modal-overlay').classList.add('hidden');
+        __hordeExtractPorts.showToast('Clock updated.', 'success');
+    }
+    const clockNumber = field => document.getElementById('m-clock-' + field).valueAsNumber;
+    document.getElementById('apply-clock-offset-btn').onclick = () => {
+        const sess = __hordeExtractPorts.getCurrentWorldSession();
+        const world = __hordeExtractPorts.state.worlds.find(w => w.id === __hordeExtractPorts.state.activeWorldId);
+        if (!sess || !world) return;
+        return adjustClock(world,sess,__hordeExtractPorts.getWorldTimeData(world,sess).currentTotalMinutes + clockNumber('offset'));
     };
 
     document.getElementById('save-world-clock-btn').onclick = () => {
-        const sess = (0, __hordeExtractPorts.getCurrentWorldSession)();
-        const world = (0, __hordeExtractPorts.state).worlds.find(w => w.id === (0, __hordeExtractPorts.state).activeWorldId);
+        const sess = __hordeExtractPorts.getCurrentWorldSession();
+        const world = __hordeExtractPorts.state.worlds.find(w => w.id === __hordeExtractPorts.state.activeWorldId);
         if (!sess || !world) return;
-
-        const targetDay = parseInt(document.getElementById('m-clock-day').value);
-        const targetHour = parseInt(document.getElementById('m-clock-hour').value);
-        const targetMins = parseInt(document.getElementById('m-clock-minute').value);
+        const targetDay = clockNumber('day');
+        const targetHour = clockNumber('hour');
+        const targetMins = clockNumber('minute');
         const targetAmPm = document.getElementById('m-clock-ampm').value;
         
-        if (isNaN(targetDay) || targetDay < 1) {
+        if (!Number.isSafeInteger(targetDay) || targetDay < 1) {
             (0, __hordeExtractPorts.showToast)('Please enter a valid Day (minimum 1).', 'error');
             return;
         }
-        if (isNaN(targetHour) || targetHour < 1 || targetHour > 12) {
+        if (!Number.isSafeInteger(targetHour) || targetHour < 1 || targetHour > 12) {
             (0, __hordeExtractPorts.showToast)('Please enter a valid Hour (1-12).', 'error');
             return;
         }
-        if (isNaN(targetMins) || targetMins < 0 || targetMins > 59) {
+        if (!Number.isSafeInteger(targetMins) || targetMins < 0 || targetMins > 59) {
             (0, __hordeExtractPorts.showToast)('Please enter a valid Minute (0-59).', 'error');
             return;
         }
@@ -350,15 +371,7 @@ function setupWorldPlayLogic() {
         if (targetAmPm === 'AM' && h24 === 12) h24 = 0;
         
         const targetTotalMinutes = (targetDay - 1) * 24 * 60 + h24 * 60 + targetMins;
-        globalThis.HordeWorldTime.setAbsoluteMinutes(world, sess, targetTotalMinutes);
-        (0, __hordeExtractPorts.tickNpcVitals)(world, sess,
-            (0, __hordeExtractPorts.sessionNpcs)(world, sess),
-            (0, __hordeExtractPorts.getWorldTimeData)(world, sess).currentTotalMinutes);
-        
-        (0, __hordeExtractPorts.saveWorldsState)().catch(() => {});
-        (0, __hordeExtractPorts.renderWorldPlayState)();
-        document.getElementById('world-clock-modal-overlay').classList.add('hidden');
-        (0, __hordeExtractPorts.showToast)('Clock updated to new date & time.', 'success');
+        return adjustClock(world,sess,targetTotalMinutes);
     };
 
     
@@ -450,20 +463,16 @@ function setupWorldPlayLogic() {
         }
         const absolute = {};
         statsModal.querySelectorAll('.m-stat-input').forEach(inp => {
-            absolute[inp.dataset.id] = Number(inp.value) || 0;
+            absolute[inp.dataset.id] = inp.valueAsNumber;
         });
-        const statResult = (0, __hordeExtractPorts.applyPlayerStatChanges)(world, sess, absolute, {
-            absolute: true,
-            allowDeadRecovery: true,
-            cause: 'Manual stat correction.'
+        const saved = await __hordeExtractPorts.commitWorldPlayerStateChange(world,sess,() => {
+            const result = __hordeExtractPorts.applyPlayerStatChanges(world,sess,absolute,{
+                absolute:true, allowDeadRecovery:true, showToast:false, cause:'Manual stat correction.'
+            });
+            if (result.rejected.length) __hordeExtractPorts.showToast('Stats not saved. ' + result.rejected[0].reason, 'error');
+            return result.success;
         });
-        if (!statResult.success && statResult.rejected.length) {
-            (0, __hordeExtractPorts.showToast)(`Stats not saved: ${statResult.rejected[0].reason}`, 'error');
-            return;
-        }
-        (0, __hordeExtractPorts.evaluateQuestProgress)(world, sess);
-        await (0, __hordeExtractPorts.saveWorldsState)();
-        (0, __hordeExtractPorts.renderWorldPlayState)();
+        if (!saved) return;
         statsModal.classList.add('hidden');
         (0, __hordeExtractPorts.showToast)('Character Stats Updated', 'success');
     };
@@ -474,7 +483,7 @@ function setupWorldPlayLogic() {
     document.getElementById('quest-manage-btn').onclick = () => (0, __hordeExtractPorts.openWorldQuestManager)();
     document.getElementById('close-world-quest-btn').onclick = closeQuestModal;
     document.getElementById('cancel-world-quest-btn').onclick = closeQuestModal;
-    document.getElementById('save-world-quest-btn').onclick = () => {
+    document.getElementById('save-world-quest-btn').onclick = async () => {
         const sess = (0, __hordeExtractPorts.getCurrentWorldSession)();
         const world = (0, __hordeExtractPorts.state).worlds.find(w => w.id === (0, __hordeExtractPorts.state).activeWorldId);
         const id = document.getElementById('m-quest-id').value;
@@ -520,9 +529,15 @@ function setupWorldPlayLogic() {
             })
         };
         if (objectiveText) update.objectives.push({ text: objectiveText, type: 'manual' });
-        (0, __hordeExtractPorts.applyQuestUpdates)(world, sess, [update]);
-        (0, __hordeExtractPorts.saveWorldsState)().catch(() => {});
-        (0, __hordeExtractPorts.renderWorldPlayState)();
+        if (id && !existingQuest || !id && sess.quests?.length >= 500) {
+            __hordeExtractPorts.showToast('Cannot save this quest. Reopen the quest ledger.', 'error');
+            return;
+        }
+        const saved = await __hordeExtractPorts.commitWorldPlayerStateChange(world,sess,options => {
+            __hordeExtractPorts.applyQuestUpdates(world,sess,[update],{ ...options,editor:true });
+            return true;
+        });
+        if (!saved) return;
         closeQuestModal();
         (0, __hordeExtractPorts.showToast)(id ? 'Quest updated.' : 'Quest added.', 'success');
     };
@@ -532,11 +547,15 @@ function setupWorldPlayLogic() {
         const quest = sess ? (0, __hordeExtractPorts.findSessionQuest)(sess, id) : null;
         if (!quest) return;
         (0, __hordeExtractPorts.showConfirmModal)('Delete Quest', `Delete "${quest.title}" from this timeline?`, async () => {
-            const index = sess.quests.findIndex(item => item.id === quest.id);
-            if (index !== -1) sess.quests.splice(index, 1);
-            await (0, __hordeExtractPorts.saveWorldsState)();
+            const world = __hordeExtractPorts.state.worlds.find(w => w.id === __hordeExtractPorts.state.activeWorldId);
+            const saved = await __hordeExtractPorts.commitWorldPlayerStateChange(world,sess,() => {
+                const index = sess.quests.findIndex(item => item.id === quest.id);
+                if (index < 0) return false;
+                sess.quests.splice(index,1);
+                return true;
+            });
+            if (!saved) return;
             closeQuestModal();
-            (0, __hordeExtractPorts.renderWorldPlayState)();
             (0, __hordeExtractPorts.showToast)('Quest deleted.', 'info');
         });
     };
@@ -893,7 +912,7 @@ function renderWorldPlayState() {
             const baseVal = Number(sess.playerStats[stat.id] !== undefined ? sess.playerStats[stat.id] : stat.value);
             const val = (0, __hordeExtractPorts.effectiveWorldStatValue)(world, sess, stat);
             const equipmentDelta = val - baseVal;
-            const hasRange = Number(stat.max) > Number(stat.min);
+            const hasRange = Number(stat.max) > 0 && Number(stat.max) > Number(stat.min);
             const fillPercent = hasRange
                 ? livingClamp(((Number(val) - Number(stat.min)) / (Number(stat.max) - Number(stat.min))) * 100, 0, 100)
                 : 0;
@@ -1363,7 +1382,7 @@ function renderWorldPlayState() {
             cards.push(`${event.urgent ? '⚠️' : '⏳'} ${event.title} · ${(0, __hordeExtractPorts.describeWorldEventDeadline)(world, sess, event)}`);
         });
         sess.factions.filter(faction => !['defeated', 'disbanded'].includes(faction.status)).slice(0, 3).forEach(faction => {
-            cards.push(`⚑ ${faction.name} · influence ${faction.influence}${faction.goal ? ` · ${faction.goalProgress}% toward its goal` : ''}`);
+            cards.push(`⚑ ${faction.name} · reputation ${faction.reputation > 0 ? '+' : ''}${faction.reputation ?? 0} · influence ${faction.influence}${faction.goal ? ` · ${faction.goalProgress}% toward its goal` : ''}`);
         });
         const market = ruleModules.commerce ? sess.economy.markets[sess.playerLocation] : null;
         if (market && Object.keys(market).length) {

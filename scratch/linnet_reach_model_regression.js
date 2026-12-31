@@ -46,6 +46,9 @@ assert(!JSON.stringify(retry).includes('partial'));
 assert.equal(compactIntentRetry(prompt, 'openrouter', { choices: [{ finish_reason: 'stop' }] }), null);
 assert.equal(compactIntentRetry({ ...prompt, ...flash }, 'openrouter', truncated), null);
 assert.equal(compactIntentRetry(prompt, 'local', truncated), null);
+const gemmaRetry = compactIntentRetry({...prompt,model:'google/gemma-4-31b-it'},'openrouter',truncated);
+assert.deepEqual(gemmaRetry.messages.at(-1),prompt.messages.at(-1));
+assert(!JSON.stringify(gemmaRetry).includes('partial'));
 const proposal = (steps, input) => intent.normalizeProposal({ protocol: 'resolved_intent_v1', steps },
     { input, references, activeAddresseeIds: ['lr_mara'] });
 const travel = { source_quote: 'I slip through the doorway into Dispatch House', kind: 'travel',
@@ -143,6 +146,16 @@ assert.doesNotMatch(JSON.stringify(registry.currentInteractables), /envelope|Wit
 session.entityStates.lr_press = { interactableState: 'protected review' };
 assert.match(read('I check the dispatch slot again.'), /sealed receipt.*No second notice/);
 assert.equal(read('I check the press and leave.', [], [{ kind: 'observation' }, walk]), '');
+const pronoun = [
+    { kind:'context', source_quote:'I keep my hands off the press.' },
+    { kind:'question', source_quote:'The slot already took the slip, right?' },
+    { kind:'observation', source_quote:'I lean closer to read it again.', target_id:'lr_press' }
+];
+const rereadPress = owner_id => read(pronoun.map(step=>step.source_quote).join(' '),
+    [{id:'lr_witness_slip',owner_id}], pronoun);
+assert.match(rereadPress('player'),/sealed receipt.*still have the Witness Slip/);
+assert.doesNotMatch(rereadPress('lr_ivo'),/Witness Slip|still have/);
+assert.equal(pov.readRecord({steps:pronoun},'I read it again.',world,registry,[]),'');
 const follow = 'I check the dispatch slot again. Could a second notice go out?';
 for (const blank of ['', '   ']) {
     const reread = proposal([
@@ -169,11 +182,79 @@ const witnessed = pov.waitNotes(world, session);
 assert.equal(witnessed.length, 1);
 assert.match(witnessed[0], /ink-stained cuff picks up the Flood Ledger/);
 assert.doesNotMatch(witnessed[0], /Ivo|Saye/);
+const timed = { ...event, world_time:{absolute_minute:42} };
+const leave = { ...event, type:'movement',from_location_id:'lr_dispatch',to_location_id:'lr_intake',
+    world_time:{absolute_minute:43} };
+session.turnEvents = [{...timed,action:'place'}, timed, leave];
+const watch = pov.waitNotes(world, session).join(' ');
+assert.match(watch,/ink-stained cuff sets down the Flood Ledger. Before leaving, the man picks up the Flood Ledger\./);
+assert.doesNotMatch(watch,/Ivo|Saye|Intake/);
+const twin = { type:'npc',id:'other',playerLabel:'a man with a blue hat' };
+assert.match(pov.waitNotes({...world,entities:[...world.entities,twin]},session).join(' '),
+    /Before leaving, the man with an ink-stained cuff/);
+session.turnEvents = [timed,{...leave,world_time:{absolute_minute:68}}];
+assert.equal(pov.waitNotes(world,session).length,2);
 session.entityStates.lr_ivo = { hidden: true };
 assert.deepEqual(pov.waitNotes(world, session), []);
 // Patch an older seeded definition in place, preserving custom records
 // and the entire saved timeline. Subsequent app starts must be no-ops.
+const narrative = require('../worlds/narration');
+const arrivalStep = { kind:'travel', destination_id:'lr_dispatch' };
+const entry = { type:'movement', actor_id:'player', action_id:'walk', status:'completed',
+    from_location_id:'lr_square', to_location_id:'lr_dispatch' };
+const arrived = (steps, result = 'succeeded', moves = [entry]) => pov.confirmedArrival({ steps },
+    { events:moves, outcomes:new Map([['walk',result],['aside','succeeded']]) }, 'lr_square',
+    { locationId:'lr_dispatch',locationName:'Dispatch House' },'en');
+const wipedFeet = [arrivalStep, {kind:'gesture'}];
+assert.equal(arrived(wipedFeet),'You arrive at Dispatch House.');
+assert.equal(arrived([{kind:'activity'},arrivalStep]),'You arrive at Dispatch House.');
+assert.equal(arrived([{kind:'observation'},arrivalStep]),'You arrive at Dispatch House.');
+assert.equal(arrived([{kind:'observation',target_id:'lr_press'},arrivalStep]),'');
+assert.equal(arrived(wipedFeet,'blocked'),'');
+assert.equal(arrived(wipedFeet,'succeeded',[{...entry,actor_id:'lr_ivo'}]),'');
+assert.equal(arrived(wipedFeet,'succeeded',[{...entry,to_location_id:'lr_market'}]),'');
+assert.equal(arrived([arrivalStep,{kind:'transfer'}]),'');
+assert.equal(arrived([arrivalStep,{kind:'activity'}]),'');
+assert.equal(arrived([arrivalStep,arrivalStep]),'');
+const aside = 'I lower my voice.';
+const words = "Hey, sorry. Who gets hurt if I put the names up? And what's your name?";
+const line = aside + ' "' + words + '"';
+const repaired = intent.normalizeProposal({protocol:'resolved_intent_v1',steps:[
+    {kind:'activity',source_quote:aside,activity:'lowering voice'},
+    {kind:'question',source_quote:"'"+words+"'",target_ids:['lr_mara'],utterance:"who','social_purpose:conversation"}
+]}, {input:line});
+assert.equal(repaired.steps[0].kind,'gesture');
+assert.equal(repaired.steps[1].utterance,words);
+assert.equal(repaired.steps[1].source_quote,'"'+words+'"');
+assert.equal(intent.isDialogueAside('I hold up the witness slip.'),false);
+assert.equal(narrative.asideQuestion(world,session,'I nod. "Would you open the case?"'),null);
+const longRead = {steps:[
+    {kind:'wait',source_quote:'I wait for a minute.'},
+    {kind:'context',source_quote:'I worry about the press.'},
+    {kind:'observation',source_quote:'I read the Witness Slip again.',target_ids:['lr_witness_slip']},
+    {kind:'question',source_quote:'What does it say about the warning bell?'}
+]};
+const thought = 'It sounds like posting the names would be the fastest way to get an answer, and I can see why somebody would want to do it. But the witness probably had a reason for cutting out the name, and I really do not fancy getting them in trouble.';
+const mixed = value => proposal([{kind:'activity',source_quote:value,activity:'considering a choice'},
+    longRead.steps[2]],value+' '+longRead.steps[2].source_quote);
+assert.equal(mixed(thought).steps[0].kind,'context');
+assert.equal(mixed(thought+' Then I walk away.').steps[0].kind,'activity');
+const readingText = longRead.steps.map(step=>step.source_quote).join(' ');
+const readSlip = positions => pov.readRecord(longRead, readingText,world,
+    {describe:item=>item.description,currentInteractables:[]},positions);
+assert.match(readSlip([{id:'lr_witness_slip',owner_id:'player'}]),/relayed before the warning bell/);
+assert.doesNotMatch(readSlip([{id:'lr_witness_slip',owner_id:'lr_mara'}]),/relayed before/);
+assert.doesNotMatch(readSlip([]),/relayed before/);
 const bundled = require('../assets/worlds/bundled-content');
+const v4 = createLinnetReachWorld();
+v4.linnetReachRevision=4;
+const oldItem = id => v4.entities.find(e=>e.id===id);
+delete oldItem('lr_flood_ledger').properties.visibleDescription;
+oldItem('lr_registry_key').properties.visibleDescription = 'Player edit.';
+assert(bundled.update(v4).changed);
+assert(oldItem('lr_flood_ledger').properties.visibleDescription);
+assert.equal(oldItem('lr_registry_key').properties.visibleDescription,'Player edit.');
+assert.equal(bundled.update(v4).changed,false);
 const installed = createLinnetReachWorld();
 delete installed.linnetReachRevision;
 installed.hudConfig.timeStep = 2;
