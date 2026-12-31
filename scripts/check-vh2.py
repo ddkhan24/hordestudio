@@ -77,6 +77,12 @@ def main():
                 output.write('\n'+str(error));code=-1
         report['checks'].append({'name':name,'passed':code==0,'exitCode':code,'seconds':round(time.monotonic()-started,2),'log':str(log.resolve())})
         print(('PASS ' if code==0 else 'FAIL ')+name,flush=True)
+        if code and name == 'engine':
+            # Surface suite names without copying fixture data or prompts into public logs.
+            for line in log.read_text(errors='replace').splitlines():
+                fields = line.split()
+                if len(fields) == 2 and fields[0] == 'FAIL' and all(c.isalnum() or c in '_./-' for c in fields[1]):
+                    print('Failed engine suite: ' + fields[1], flush=True)
         report['passed']=all(c['passed'] for c in report['checks'])
         (args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
     report['complete']=True

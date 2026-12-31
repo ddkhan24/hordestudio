@@ -34,3 +34,6 @@ runtime/
 
 # Generated manual Living Worlds audit runs; retain locally, not in Git
 /scratch/living-world-manual-*/
+
+# Generated local service logs
+/*.log

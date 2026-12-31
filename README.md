@@ -1,18 +1,20 @@
-![Horde Studio 20 — Build characters. Shape worlds. Simulate lives.](assets/marketing/v18.0.0/github-hero.png)
-
 # Horde Studio 20
 
-### Build characters. Shape worlds. Simulate lives.
+Play a character, run a campaign or keep in touch with a simulated person. Horde Studio runs in your browser on your own computer. Bring a local model or connect a provider for AI replies.
 
-**A free, self-hosted creative studio for AI roleplay, persistent worlds and simulated lives.**
+[**Download the portable ZIP**](https://github.com/ddkhan24/hordestudio/releases/latest) · [Quick start](#quick-start) · [Illustrated manual](docs/user/README.md) · [Release notes](docs/releases/v20.0.2.md) · [Discord](https://discord.gg/9eyjcMbsST)
 
-Character cards & group rooms · Living Worlds · Virtual Humans 2.0 · Optional RPG rules · Multiplayer · Video Adventures
+![Horde Studio 20 welcome screen with Chat, Virtual Humans and Worlds](assets/readme/v20/welcome.jpg)
 
-[**Download v20.0.2**](https://github.com/ddkhan24/hordestudio/releases/tag/v20.0.2) · [Release notes](https://github.com/ddkhan24/hordestudio/blob/v20.0.2/docs/releases/v20.0.2.md) · [Quick start](#quick-start) · [Discord](https://discord.gg/9eyjcMbsST)
+## Pick a first session
 
-Horde Studio brings your characters, stories and simulations into one local application. Import a character card and start a conversation, build a world with places and consequences, host a campaign with friends, or create a virtual human whose conversations draw on an ongoing life. Connect your own local models or cloud providers; the application does not include paid inference.
+| Open | Try this |
+| --- | --- |
+| **Chat** | Import a character card, pick your persona and start a conversation. Use a group room to bring several characters into one scene. |
+| **Worlds** | Enter **Linnet Reach**. Look around Ferry Square, check the available exits and follow a route. Check the map and journal as the district changes. |
+| **Virtual Humans** | Open **Erin “Ren” Kowalski**. An old roller rink photo has put you back in touch. Check her posts, then reply to her first message. |
 
-**New in 20** · Explore connected rooms and waterways in Worlds, try local action interpretation with TinyBrain 3, or meet Erin “Ren” Kowalski in Virtual Humans.
+New to Horde? Extract the portable ZIP before launching. The GitHub source archives leave out the bundled runtimes. See [Quick start](#quick-start) for Windows, macOS and Linux.
 
 ## Built-in user manual and Pip
 
@@ -22,36 +24,13 @@ Open **User manual** directly beneath **Pip** in the sidebar. The complete illus
 
 Pip searches this same knowledge offline. In **Pip → Assistant settings**, choose a separate provider and model for guided answers, including DeepSeek through OpenRouter. Configure credentials in **Settings → Connections** first; an exact model ID is accepted even when it is absent from the provider catalog. The selected LLM generates each answer using retrieved manual and control-reference passages. **Test assistant** confirms a real model response and its active identity. Optional **Semantic + full-text retrieval** uses the embedding model in **Settings → Memory**; **Build semantic index** indexes product documentation only, with no library or timeline data. Cloud chat and embedding requests use provider credits.
 
-## New in v18: Virtual Humans 2.0
+## Virtual Humans
 
-### The texts are a window into a life.
+Ren works shifts at North Cut Fuel and helps with live sound at the Anchor Room. Her starter includes 15 places in Gull Harbor, five supporting characters, seven posts and two clips. Her opening message and initial posts are authored. The simulation tracks her time, plans and relationships from there.
 
-A message is one part of what is happening. Virtual Humans 2.0 connects conversations to a persistent simulation of places, travel, needs, supporting people, relationships and personal calendars. Open **Life** to inspect that state; open the social profile to see posts, photos and clips.
+![Ren’s first conversation with her profile, availability and recent posts](assets/readme/v20/ren.jpg)
 
-**Aslyn Jonas is included as a starting point.** Explore her authored places and social profile, or use the AI builder to create someone of your own. Each new life starts without the publisher's personal chats, player relationships or memories.
-
-<table>
-  <tr>
-    <td width="50%"><img src="assets/marketing/v18.0.0/screenshots/chat.png" alt="Virtual Humans 2.0: Aslyn's conversation in a staged demo life" /></td>
-    <td width="50%"><img src="assets/marketing/v18.0.0/screenshots/feed.png" alt="Aslyn's social feed with an existing generated photo and caption" /></td>
-  </tr>
-  <tr>
-    <td><strong>Conversations with context</strong><br />Current activity and personal history inform the conversation, with optional short message bursts.</td>
-    <td><strong>A shared social life</strong><br />Feed, Gallery and Clips belong to the same life across persona-specific conversations.</td>
-  </tr>
-  <tr>
-    <td><img src="assets/marketing/v18.0.0/screenshots/map.png" alt="Virtual Humans 2.0 map showing places in the demo life" /></td>
-    <td><img src="assets/marketing/v18.0.0/screenshots/life.png" alt="Virtual Humans 2.0 Life view showing recorded simulation state" /></td>
-  </tr>
-  <tr>
-    <td><strong>Places and journeys</strong><br />Geography, travel and supporting people's activity are recorded state.</td>
-    <td><strong>Inspect the life behind the chat</strong><br />Review activity, people, needs, calendars and autonomy controls.</td>
-  </tr>
-</table>
-
-*Actual app screens from a staged demonstration, with AI replies and existing generated media. Starter posts are authored content; the screenshots do not imply that every pictured event happened autonomously.*
-
-What changes in practice:
+You can also start with **Aslyn Jonas** or build your own person. The [manual](docs/user/README.md) covers setup, timelines and reference photos.
 
 - **One life, distinct relationships.** Different player personas have their own conversations and relationship histories within the same persistent life.
 - **A day beyond the inbox.** Needs, travel, supporting people, calendars and bounded story proposals connect to activity and conversation context.
@@ -61,19 +40,11 @@ What changes in practice:
 
 Aslyn includes **28 starter posts, two private gallery photos, five clips and 62 approved visual references**, covering all **22 authored places and six rooms**. These are included starter assets, not a promise of automatic paid generation.
 
-By default the local server must stay running for background life. Version 18.2 can instead move one running life to a private VH2 server in a hosting account you control, while this computer keeps a paused recovery mirror. See the in-app **Always-on private server** walkthrough or the [private-server guide](deploy/vh2-self-host/README.md). This is a model of decisions and continuity, not a claim of consciousness or guaranteed human realism. Results vary by the model and provider you connect.
+By default the local server must stay running for background life. You can also move one running life to a private VH2 server in a hosting account you control, while this computer keeps a paused recovery mirror. See the in-app **Always-on private server** walkthrough or the [private-server guide](deploy/vh2-self-host/README.md). This is a model of decisions and continuity, not a claim of consciousness or guaranteed human realism. Results vary by the model and provider you connect.
 
 [Start with Virtual Humans 2.0 →](docs/vh2/START-HERE.md)
 
-### How is this different from character chat?
-
-[SillyTavern](https://docs.sillytavern.app/) is an established LLM frontend with character cards, group chat, lorebooks, media integrations and an extensive [extension ecosystem](https://docs.sillytavern.app/extensions/). Horde Studio is a separate application that also imports SillyTavern-compatible character cards and presets.
-
-Horde's focus is the **built-in simulation around the conversation**: a saved life with spatial activity, needs and supporting people; structured World state and optional game rules; and host-owned multiplayer campaigns. These are integrated application systems rather than facts you must keep in a chat prompt. SillyTavern's core is not presented as this same integrated life simulator; its scripts and extensions can add substantial capabilities, and this is not a claim about everything its community can build.
-
-## The rest of the studio
-
-Virtual Humans 2.0 is the new flagship. Character roleplay, worldbuilding and shared campaigns remain central to Horde Studio.
+## Chat, Worlds and shared campaigns
 
 | Experience | What you can build or play |
 | --- | --- |
@@ -84,22 +55,11 @@ Virtual Humans 2.0 is the new flagship. Character roleplay, worldbuilding and sh
 | **Video Adventures** | Choose the next story beat and render it as a short video scene. A text Director plans choices; only the chosen path incurs video generation costs. Separate from simulation Worlds. |
 | **Persistent story memory** | Carry facts, relationships and unresolved threads across character-chat sessions. Inspect, pin, edit or archive memories, and continue, fork or start fresh. |
 
-<table>
-  <tr>
-    <td width="50%"><img src="assets/marketing/v16.6.0/reddit-pack/screenshots/08-living-world-gameplay.png" alt="Living World gameplay with location, time, character stats and outfit state" /></td>
-    <td width="50%"><img src="assets/marketing/v16.6.0/reddit-pack/screenshots/04-multiplayer-hub.png" alt="Dedicated Multiplayer campaign hub" /></td>
-  </tr>
-  <tr>
-    <td><strong>Build a playable world</strong><br />State and consequences stay attached to the campaign.</td>
-    <td><strong>Bring your party</strong><br />A shared campaign with independent player identities.</td>
-  </tr>
-</table>
+### Playing a World
 
-*Living Worlds and Multiplayer screenshots are from v16.6 and illustrate those continuing modes.*
+![Linnet Reach at Ferry Square with available actions, current time and nearby routes](assets/readme/v20/linnet.jpg)
 
-### Worlds changes in this fork
-
-The goal is to make the authored map, the model's account of a scene, and the saved game agree. Previously, a plausible sentence could imply movement or an opened door while the map and saved state still said otherwise. Large worlds also need enough local context for NPCs to make grounded decisions without sending the entire world to a model on every turn.
+The map, room actions and saved timeline share the same World state. Try leaving an object in a room, returning later and checking who had access. Optional TinyBrain 3 helps interpret typed actions. The World engine applies the rules.
 
 | Area | What changed | Why |
 | --- | --- | --- |
@@ -155,8 +115,6 @@ Horde Studio is free to run and its source is available in this repository. The 
 ## Quick start
 
 Download the [v20.0.2 portable ZIP](https://github.com/ddkhan24/hordestudio/releases/tag/v20.0.2), extract the complete folder, then run the launcher for your operating system. Do not open `index.html` by itself. When updating, keep a verified backup, restart the launcher and refresh the browser.
-
-That portable ZIP is the upstream release. For the Worlds changes in this fork, clone or download this repository's `main` branch and launch it from the source folder as shown under [Development](#development).
 
 ### Requirements
 
@@ -368,7 +326,7 @@ This makes the project easy to inspect, modify, back up, and run without a packa
 Clone or download the repository, then run the local bridge:
 
 ```bash
-git clone https://github.com/Frief84/hordestudio.git
+git clone https://github.com/ddkhan24/hordestudio.git
 cd hordestudio
 python3 horde_mcp_bridge.py --open
 ```
@@ -402,13 +360,3 @@ Useful feedback includes:
 - Accessibility and usability improvements
 
 When reporting an issue, include your operating system, browser, provider, model, reproduction steps, and a redacted export when possible.
-
----
-
-<div align="center">
-
-## Launch your universe.
-
-**Characters that remember. Worlds that evolve. Lives that continue.**
-
-</div>
