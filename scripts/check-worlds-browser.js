@@ -6,6 +6,8 @@ const root = path.resolve(__dirname, '..');
 const suites = [
     'tinybrain_browser_audit',
     'tinybrain_sequence_browser_audit',
+    'world_route_clock_browser_audit',
+    'world_errands_browser_audit',
     'world_mechanics_browser_audit',
     'world_npc_activity_persistence_browser_audit',
     'world_npc_debugger_browser_audit',

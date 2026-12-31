@@ -222,6 +222,21 @@ assert.equal(visit.effect.payload.to_location_id,'cs_platform');
 assert.equal(lookup.entityStates.cs_otis.socialLife.visit.other,'cs_ren');
 assert.equal(lookup.entityStates.cs_otis.socialLife.visit.place,'cs_yard');
 assert.equal(lookup.entityStates.cs_ren.location,'cs_platform');
+// Meeting a trusted contact in transit pauses the routine. If they
+// cannot help, continue the journey instead of repeating the first edge.
+const traveller = lookup.entityStates.cs_otis;
+traveller.location = 'cs_platform';
+lookup.npcRelationships['cs_otis|cs_ren'].score = 90;
+assert.equal(social.visit(plain,lookup,porter,212,(a,b) => [a,b]),null);
+assert(social.visiting(traveller,212));
+const afterPause = social.visit(plain,lookup,porter,217,(a,b) => [a,b]);
+assert.equal(afterPause.effect.payload.to_location_id,'cs_yard');
+traveller.location = 'cs_yard';
+social.reached(traveller,218);
+assert(social.visiting(traveller,220));
+assert(!social.visiting(traveller,224));
+traveller.needs.rest = 90;
+assert(!social.visiting(traveller,220));
 const retained = structuredClone(s);
 retained.npcRelationships['cs_otis|cs_ren'].score = 80;
 for (let day=1;day<50;day++) {

@@ -43,4 +43,63 @@ assert.deepEqual(perception.localWitnesses(crowd,scene,act),['present']);
 assert.deepEqual(perception.localWitnesses(crowd,{...scene,playerState:{hidden:true}},act),[]);
 assert.deepEqual(model.project([{text:'old conversation',sourceType:'unknown'}]).active,[]);
 assert.equal(model.canSense({}, {status:'sleeping'}, 'speech'),false);
+const prior={...first,turn:2};
+const short={...heard("No, wait — I was wrong. It's in the Registry Room."),turn:4};
+short.belief=model.deliveredClaim(short,[prior]);
+assert.equal(model.recall([prior,short],where).value,'in the Registry Room');
+assert.equal(model.deliveredClaim({...short,turn:8},[prior]),null);
+for (const row of [{...prior,sourceNpcId:'someone'}, {...prior,contradicted:true},
+    {...prior,allowed_to_share:false}, {...prior,sourceObservationId:'second-hand'}])
+    assert.equal(model.deliveredClaim(short,[row]),null);
+const other={...heard('The ticket is at the pier.'),turn:3};
+assert.equal(model.deliveredClaim(short,[prior,other]),null);
+for (const text of ["I was mistaken. The Flood Ledger's in the Registry Room.",
+    "The Flood Ledger isn’t in Dispatch House. It’s in the Registry Room.",
+    'Actually, the Flood Ledger is in the Registry Room, not Dispatch House.'])
+    assert.equal(model.assertion(text)?.value, 'in the Registry Room');
+for (const text of ['No ledger is in Dispatch House.', 'It is in the Registry Room.',
+    'The Flood Ledger is not in Dispatch House.', 'Maybe the ledger is at the wharf.'])
+    assert.equal(model.assertion(text), null);
+assert.equal(model.recall([prior,short],'Where’s the ledger?').value,short.belief.value);
+assert.equal(model.recall([prior,heard('The bell ledger is missing.')],'Where is the ledger?'),null);
+const exchange=[{role:'player',text:where},{role:'self',text:'You told me.'}];
+assert.equal(model.recall(local,'How do you know?',exchange).basis,'the player told me');
+assert.equal(model.recall(local,'How do you know?',[]),null);
+assert.equal(model.recall(local,'How do you know?',[...exchange,{role:'other',text:where}]),null);
+assert.equal(model.canSense({properties:{mute:true}}, {}, 'speech'),false);
+require('../memory/episodic');
+const episodic=globalThis.HordeWorldEpisodicMemory.create({getCurrentWorldSession:()=>({entityStates:{a:{observations:local}}})});
+assert.deepEqual(episodic.getObservationWindow('a'),[correction]);
+const narration=require('../narration');
+const listener={id:'a',name:'Anna',nameKnown:true,knowledge:[],topics:[],recollection:model.recall(local,where)};
+for(const quote of ['You said it’s not in the Registry Room.', 'You told me. I saw it in the Registry Room.']){
+    const answer=narration.dialogueLine({quote},listener,where,'en');
+    assert.notEqual(answer,quote);
+    assert.match(answer,/Registry Room/);
+}
+const hearing={...crowd,entities:[...crowd.entities,{type:'npc',id:'foreign',sessionOrigin:'elsewhere'}],
+    locations:[{id:'hall'}],perception:{channels:{hearing:{enabled:true}}},
+    perceptionRules:[{on:{type:'inventory'},stimuli:[{channel:'hearing',strength:2,
+        text:'The player rang the bell.',identifiesActor:true,hiddenText:'The bell rang.'}]}]};
+const arrivals=perception.perceiveConfirmedEvent(hearing,{...scene,id:'here',playerState:{hidden:true},
+    entityStates:{...scene.entityStates,foreign:{location:'hall'}}},{...act,id:'checked'});
+assert.deepEqual(arrivals.map(row=>row.npcId),['present','blind']);
+assert(arrivals.every(row=>row.observation.text==='The bell rang.'));
+const signal = {text:'A single bell rings.',channel:'hearing',sourceType:'witnessed',
+    belief:{subject:'the bell',value:'a warning',guess:true}};
+const ringing='What did the bell mean?';
+const uncertain=narration.dialogueLine({quote:'I saw Tessa. She rang it.'},
+    {...listener,recollection:model.recall([signal],ringing)},ringing,'en');
+assert.doesNotMatch(uncertain,/Tessa/);
+assert.match(uncertain,/guess/);
+assert.equal(model.recall([prior,{...heard('The second ledger is missing.'),allowedToShare:false}],
+    'Where is the ledger?'),null);
+const context=require('../turn-context');
+const proposal={action_results:[{action_id:'one',outcome:'succeeded'}],confirmed_effects:[],
+    events:[{action_id:'one',type:'observation',source_type:'told',source_npc_id:'player',
+        actor_id:'listener',status:'completed',observation:first.text}],
+    speech_attributions:[{speaker:'player',listeners:[],action_id:'one',statement:first.text}]};
+assert(!context.sceneMemory(proposal,'test','hall',1).records.some(row=>row.actor==='listener'));
+proposal.speech_attributions[0].listeners.push('listener');
+assert(context.sceneMemory(proposal,'test','hall',1).records.some(row=>row.actor==='listener'));
 console.log('Passed personal belief revision, attribution, recall, and sensory boundaries.');

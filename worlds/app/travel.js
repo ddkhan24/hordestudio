@@ -385,6 +385,11 @@ function findWorldTravelPath(world, fromLocationId, toLocationId, options = {}) 
 
 function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = {}) {
     if (!world || !Array.isArray(world.locations)) return null;
+    if (options.session && world.locations.some(location => location.sessionOrigin
+        && location.sessionOrigin !== options.session.id)) {
+        world = { ...world, locations: world.locations.filter(location =>
+            !location.sessionOrigin || location.sessionOrigin === options.session.id) };
+    }
     const locationById = new Map();
     const locationsByName = new Map();
     world.locations.forEach(location => {
@@ -415,7 +420,7 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
     if (!from || !to) return null;
     if (from.id === to.id) return [from.id];
 
-    // Dijkstra: minimize elapsed travel time, then hops for zero-time legacy
+    // Prefer fewer paid legs, then travel time, then hops for zero-time legacy
     // links. A heap keeps large, sparse worlds responsive on the main thread.
     let sequence = 0;
     const heap = [];
@@ -449,17 +454,21 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
         }
         return first;
     };
-    const previous = new Map([[from.id, null]]);
-    const best = new Map([[from.id, { paidEdges: 0, minutes: 0, hops: 0 }]]);
-    push({ id: from.id, paidEdges: 0, minutes: 0, hops: 0, order: sequence++ });
+    // A slower way to a junction can leave enough money for the last
+    // crossing. Keep separate arrival labels when neither dominates.
+    const origin = { id:from.id, paidEdges:0, minutes:0, hops:0, spent:null, order:sequence++ };
+    const best = new Map([[from.id, [origin]]]);
+    const dominates = (a,b) => (a.paidEdges < b.paidEdges
+        || a.paidEdges === b.paidEdges && (a.minutes < b.minutes
+            || a.minutes === b.minutes && a.hops <= b.hops))
+        && (!a.spent || Object.keys(a.spent).every(key => a.spent[key] <= (b.spent?.[key] || 0)));
+    push(origin);
     while (heap.length) {
         const step = pop();
-        const known = best.get(step.id);
-        if (step.paidEdges !== known.paidEdges || step.minutes !== known.minutes
-            || step.hops !== known.hops) continue;
+        if (!best.get(step.id).includes(step)) continue;
         if (step.id === to.id) {
             const path = [];
-            for (let id = to.id; id != null; id = previous.get(id)) path.push(id);
+            for (let label = step; label; label = label.previous) path.push(label.id);
             return path.reverse();
         }
         const current = locationById.get(String(step.id).trim().toLowerCase());
@@ -470,10 +479,10 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
             if (!options.ignoreRequirements && String(exit?.cost || '').trim()) continue;
             if (!options.ignoreRequirements && exit?.fare) {
                 const fare = exit.fare;
-                const balance = options.npcId
-                    ? options.session?.entityStates?.[options.npcId]?.resources?.[fare.resourceId]
-                    : options.session?.playerStats?.[fare.resourceId];
-                if (!Number.isSafeInteger(fare.amount) || fare.amount <= 0
+                // Autonomous moves have no authorized fare transaction.
+                const balance = options.session?.playerStats?.[fare.resourceId];
+                if (options.npcId || !/^[a-zA-Z][a-zA-Z0-9_-]{0,119}$/.test(fare.resourceId || '')
+                    || !Number.isSafeInteger(fare.amount) || fare.amount <= 0
                     || !Number.isFinite(balance) || balance < fare.amount) continue;
             }
             const key = String((0, __hordeExtractPorts.getExitTargetName)(exit) || '').trim().toLowerCase();
@@ -484,28 +493,34 @@ function findWorldTravelPathCore(world, fromLocationId, toLocationId, options = 
             const previousEdge = neighbors.get(target.id);
             if (!previousEdge || paidEdges < previousEdge.paidEdges
                 || paidEdges === previousEdge.paidEdges && minutes < previousEdge.minutes) {
-                neighbors.set(target.id, { target, minutes, paidEdges });
+                neighbors.set(target.id, { target, minutes, paidEdges, fare:exit?.fare });
             }
         }
         for (const target of containmentNeighbors.get(current.id) || []) {
             if (!neighbors.has(target.id)) neighbors.set(target.id, { target, minutes: 0, paidEdges: 0 });
         }
-        for (const { target, minutes, paidEdges } of neighbors.values()) {
+        for (const { target, minutes, paidEdges, fare } of neighbors.values()) {
             if (!options.ignoreRequirements && typeof __hordeExtractPorts.worldActorEntryPermission === 'function'
                 && !__hordeExtractPorts.worldActorEntryPermission(world, options.session, options.npcId || 'player', target.id).allowed) continue;
             if (options.npcId && globalThis.HordeWorldLore
                 && !globalThis.HordeWorldLore.placeAwareness(world, options.npcId, target.id, options.session).known
                 && !(options.explore === true && current.id === from.id && target.id === to.id)) continue;
             if (!options.ignoreRequirements && (0, __hordeExtractPorts.worldLocationTravelBlock)(options.session, target.id)) continue;
-            const candidate = { paidEdges: step.paidEdges + paidEdges,
-                minutes: step.minutes + minutes, hops: step.hops + 1 };
-            const old = best.get(target.id);
-            if (old && (old.paidEdges < candidate.paidEdges
-                || old.paidEdges === candidate.paidEdges && (old.minutes < candidate.minutes
-                    || old.minutes === candidate.minutes && old.hops <= candidate.hops))) continue;
-            best.set(target.id, candidate);
-            previous.set(target.id, step.id);
-            push({ id: target.id, ...candidate, order: sequence++ });
+            let spent = step.spent;
+            if (fare && !options.ignoreRequirements) {
+                const key = fare.resourceId;
+                const total = (spent && Object.hasOwn(spent,key) ? spent[key] : 0) + fare.amount;
+                if (total > options.session.playerStats[key]) continue;
+                spent = { ...spent, [key]:total };
+            }
+            const candidate = { id:target.id, paidEdges:step.paidEdges + paidEdges,
+                minutes:step.minutes + minutes, hops:step.hops + 1, previous:step, spent, order:sequence++ };
+            const labels = best.get(target.id) || [];
+            if (labels.some(old => dominates(old, candidate))) continue;
+            const retained = labels.filter(old => !dominates(candidate, old));
+            retained.push(candidate);
+            best.set(target.id, retained);
+            push(candidate);
         }
     }
     return null;
@@ -711,9 +726,13 @@ function getExitTravelTime(world, fromId, toId) {
 function getWorldTravelLeg(world, fromId, toId, session = null, npcId = '', options = {}) {
     const from = (0, __hordeExtractPorts.getLocationRef)(world, fromId);
     const to = (0, __hordeExtractPorts.getLocationRef)(world, toId);
-    if (!from || !to) return null;
+    if (!from || !to || session && [from, to].some(place =>
+        place.sessionOrigin && place.sessionOrigin !== session.id)) return null;
     const candidates = Number.isInteger(options.exitIndex)
         ? [from.exits?.[options.exitIndex]].filter(Boolean) : from.exits || [];
+    const affordable = exit => !session || !exit?.fare || !npcId
+        && Number.isFinite(session.playerStats?.[exit.fare.resourceId])
+        && session.playerStats[exit.fare.resourceId] >= exit.fare.amount;
     const exit = candidates.filter(candidate => {
         const target = (0, __hordeExtractPorts.resolveWorldExitTarget)(world, candidate);
         if (target?.id !== to.id || !(0, __hordeExtractPorts.worldExitRequirement)(session, candidate, from.id, npcId, world).ok) return false;
@@ -724,7 +743,8 @@ function getWorldTravelLeg(world, fromId, toId, session = null, npcId = '', opti
                 || !Number.isSafeInteger(fare.amount) || fare.amount <= 0) return false;
         }
         return true;
-    }).sort((a, b) => Number(!!String(a?.cost || '').trim() || !!a?.fare)
+    }).sort((a, b) => Number(affordable(b)) - Number(affordable(a))
+        || Number(!!String(a?.cost || '').trim() || !!a?.fare)
         - Number(!!String(b?.cost || '').trim() || !!b?.fare)
         || Math.max(0, Number(a?.travelTime) || 0)
             - Math.max(0, Number(b?.travelTime) || 0))[0];

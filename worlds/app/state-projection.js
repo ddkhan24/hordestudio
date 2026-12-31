@@ -406,6 +406,8 @@ function recoverNarratedUrgentDeadline(world, sess, narrative, playerInput = '')
 }
 
 function getWorldWeekday(world, dayNumber) {
+    const dated = globalThis.HordeWorldTime?.calendar?.(world?.hudConfig?.startDate, Number(dayNumber));
+    if (dated) return dated.weekday;
     const authored = String(world?.hudConfig?.startWeekday || 'Monday').trim().toLowerCase();
     const startIndex = Math.max(0, (0, __hordeExtractPorts_.WORLD_WEEKDAYS).findIndex(day => day.toLowerCase() === authored));
     const offset = Math.max(0, (parseInt(dayNumber) || 1) - 1);

@@ -143,6 +143,8 @@ test('a minute-repeating event reschedules on the world clock', () => {
     assert.equal(tickTurn(world, sess, 2).events, 0);
     assert.equal(tickTurn(world, sess, 3).events, 1);
     assert.equal(sess.scheduledEvents[0].dueMinute, 560);
+    assert.equal(tickTurn(world, sess, 18).events, 1);
+    assert.equal(sess.scheduledEvents[0].dueMinute, 680, 'a wait until minute 650 shifted the bell');
     assert.equal(sess.scheduledEvents[0].dueTurn, null, 'minute repeat left a stale turn trigger');
 });
 

@@ -33,7 +33,8 @@ const root = path.resolve(__dirname, '..');
                 scene: { player_location_id: 'hall', player_location_changed: false, present_character_ids: [] },
                 events: [], entity_updates: [], state_updates: {}
             };
-            const world = {
+            // This fixture exercises the DM transport even for exact commands.
+            const world = { actionRules: { unified: false },
                 id: 'provider_compat_fixture', name: 'Provider Compatibility Fixture',
                 model: 'fixture/model', contextSize: 32768, maxTokens: 1024,
                 dmPrompt: 'A quiet room.', intro: '', startLocationId: 'hall',

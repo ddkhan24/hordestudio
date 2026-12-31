@@ -1510,10 +1510,15 @@
                                     </div>
                                     <div>
                                         <label style="font-size:0.7rem; opacity:0.6;">Minutes per Turn</label>
-                                        <input type="number" id="w-hud-time-step" class="form-input" value="5">
+                                        <input type="number" id="w-hud-time-step" class="form-input" min="0" step="1" value="5">
                                     </div>
                                     <div>
-                                        <label style="font-size:0.7rem; opacity:0.6;">Day 1 Weekday</label>
+                                        <label for="w-hud-start-date" class="form-label">Day 1 date (optional)</label>
+                                        <input type="date" id="w-hud-start-date" class="form-input" min="0001-01-01" max="9999-12-31" aria-describedby="w-hud-date-help">
+                                        <small id="w-hud-date-help">A date sets the weekday. Leave blank for a fictional calendar.</small>
+                                    </div>
+                                    <div>
+                                        <label for="w-hud-start-weekday" class="form-label">Day 1 weekday</label>
                                         <select id="w-hud-start-weekday" class="form-select">
                                             <option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Friday</option><option>Saturday</option><option>Sunday</option>
                                         </select>
@@ -5708,7 +5713,7 @@
 <script src="policy-panic-world.js"></script>
     <script src="labs-needle.js?v=20260822-v161" data-horde-needle-adapter="true"></script>
 <script src="labs-embedded.js?v=20260810-pip-conversation-v2"></script>
-<script src="labs-core.js?v=tb3-2"></script>
+<script src="labs-core.js?v=world-play-3"></script>
 <script src="labs-tasks.js?v=20260822-v161"></script>
 <script src="horde-handbook.js?v=20261231-guide"></script>
 <script src="horde-manual.js?v=20261010"></script>
@@ -5717,7 +5722,7 @@
 <script src="labs-guide.js?v=20261010-rag"></script>
     <script src="help-system.js?v=20261231-guide"></script>
 <script src="infrastructure/labs/tinybrain/service.js?v=tb3-2"></script>
-<script src="labs-ui.js?v=tb3-2"></script>
+<script src="labs-ui.js?v=world-play-3"></script>
 <script src="rpg-mechanics.js?v=20260823-v166-rpg-release"></script>
 <script src="multiplayer-engine.js?v=20261010-world-lore-ai-4"></script>
 <script src="multiplayer.js?v=20261010-world-lore-ai-4"></script>
@@ -5746,29 +5751,29 @@
     <script src="bundled-humans.js?v=20261231-guide"></script>
     <script src="human-package.js?v=20260913-v18-storage"></script>
     <script src="large-archive.js?v=20261008-worlds-release"></script>
-    <script src="assets/worlds/world-lore.js?v=20261013-map-lock-config"></script>
+    <script src="assets/worlds/world-lore.js?v=world-play-3"></script>
     <script src="assets/worlds/world-lore-ui.js?v=20261011-place-index-4"></script>
     <script src="worlds/model-client.js?v=20261111-generalized-intent"></script>
     <script src="worlds/working-state.js?v=20261018-server-bound-turns"></script>
     <script src="worlds/npc-beliefs.js"></script>
-    <script src="worlds/effect-registry.js?v=20261030-p43h"></script>
+    <script src="worlds/effect-registry.js?v=world-play-3"></script>
     <script src="worlds/universal-checks.js?v=20261025-p41"></script>
     <script src="worlds/dynamic-object-discovery.js?v=20261030-p43h"></script>
     <script src="worlds/contextual-object-resolution.js?v=20261122-living-worlds"></script>
-    <script src="worlds/rpg-simulation.js"></script>
+    <script src="worlds/rpg-simulation.js?v=world-play-3"></script>
     <script src="worlds/bundled/social.js"></script>
     <script src="worlds/npc-social.js"></script>
-    <script src="worlds/linked-world-actions.js?v=20261030-p43h"></script>
+    <script src="worlds/linked-world-actions.js?v=world-play-3"></script>
     <script src="worlds/resolved-intent.js?v=20261111-generalized-intent"></script>
     <script src="worlds/perception.js?v=20261024-p27a"></script>
-    <script src="worlds/npc-goal-actions.js?v=20261030-p43h"></script>
+    <script src="worlds/npc-goal-actions.js?v=world-play-3"></script>
     <script src="worlds/scene-draft.js?v=20261111-generalized-intent"></script>
     <script src="worlds/turn-binding.js?v=20261111-generalized-intent"></script>
     <script src="worlds/bundled/writing.js"></script>
     <script src="worlds/narration.js"></script>
     <script src="worlds/turn-context.js?v=20261229-dialogue"></script>
     <script src="worlds/horde-client.js?v=20261111-communication"></script>
-    <script src="worlds/world-time.js?v=20261020-world-time"></script>
+    <script src="worlds/world-time.js?v=world-calendar-2"></script>
     <script src="worlds/player-view.js"></script>
     <script src="worlds/encounters.js"></script>
     <script src="worlds/npc-needs.js"></script>
@@ -5820,8 +5825,8 @@
     <script src="worlds/app/economy.js"></script>
     <script src="worlds/app/quests.js"></script>
     <script src="worlds/app/society.js"></script>
-    <script src="worlds/app/npc-simulation.js"></script>
-    <script src="worlds/app/world-agent.js"></script>
+    <script src="worlds/app/npc-simulation.js?v=world-play-3"></script>
+    <script src="worlds/app/world-agent.js?v=world-play-3"></script>
     <script src="worlds/app/session-state.js"></script>
     <script src="worlds/app/state-projection.js"></script>
     <script src="worlds/app/rules/runtime-config.js"></script>
@@ -5830,8 +5835,8 @@
     <script src="worlds/app/turn/resolved-intent-drafts.js"></script>
     <script src="worlds/app/turn/perception-adapter.js"></script>
     <script src="worlds/app/play-ui.js"></script>
-    <script src="worlds/action-binding.js"></script>
-    <script src="worlds/app/scene-controls.js"></script>
+    <script src="worlds/action-binding.js?v=world-play-3"></script>
+    <script src="worlds/app/scene-controls.js?v=world-play-3"></script>
     <script src="worlds/app/director-ui.js"></script>
     <script src="worlds/app/session-controller.js"></script>
     <script src="worlds/app/rules/check-ui.js"></script>
@@ -5870,7 +5875,7 @@
     <script src="worlds/app/turn/receipt-validation.js"></script>
     <script src="worlds/app/turn/commit.js"></script>
     <script src="worlds/app/turn/narration-guard.js"></script>
-    <script src="worlds/app/turn/controller.js"></script>
+    <script src="worlds/app/turn/controller.js?v=world-play-3"></script>
     <script src="chat/presentation/hud.js"></script>
     <script src="chat/memory/continuity.js"></script>
     <script src="chat/application/capabilities.js"></script>

@@ -95,7 +95,16 @@ function renderWorldPeopleDirectory(world, sess, presentNPCs) {
         const meta = document.createElement('span');
         meta.className = 'world-insight-meta';
         meta.textContent = person.activity || 'Open journal';
+        const actor = sess.entityStates?.[person.id];
+        if (person.present && actor?.followingPlayer) detail.textContent = 'Here now · In your party';
         card.append(name, detail, meta);
+        // Only show a promise the player heard and a witnessed handoff.
+        // Private plans, unmet needs and remote progress stay in Director.
+        if (actor?.playerFavor?.itemName) {
+            const favor = document.createElement('span');
+            favor.textContent = (actor.playerFavor.delivered ? 'Delivered · ' : 'Agreed to bring · ') + actor.playerFavor.itemName;
+            card.append(favor);
+        }
         card.onclick = () => (0, __hordeExtractPorts_.openNpcDossier)(person.id);
         list.appendChild(card);
     });

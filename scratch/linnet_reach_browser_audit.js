@@ -82,7 +82,8 @@ server.serve_forever()
         const route = name => page.locator('#world-exits-list button').filter({ hasText: name });
         const see = async expected => {
             await feedback.filter({ hasText: expected }).waitFor();
-            await page.waitForFunction(() => !worldTurnInProgress && !worldMutationInProgress);
+            await page.waitForFunction(() => !worldTurnInProgress && !worldMutationInProgress
+                && !document.querySelector('#world-user-input[aria-busy="true"]'));
         };
         const type = async (message, expected) => {
             await page.locator('#world-user-input').fill(message);
@@ -244,7 +245,8 @@ server.serve_forever()
         });
         await page.locator('#world-user-input').fill('I try to guess what song the ferryman is humming.');
         await page.locator('#world-send-btn').click();
-        await page.waitForFunction(() => !worldTurnInProgress && !worldMutationInProgress);
+        await page.waitForFunction(() => !worldTurnInProgress && !worldMutationInProgress
+                && !document.querySelector('#world-user-input[aria-busy="true"]'));
         assert(modelCalls.length > beforeOutage, 'Freeform narration used the failing provider fixture');
         assert.equal((await read()).press, 'ready', 'Provider failure leaves the pending decision intact');
         const beforeReview = modelCalls.length;
@@ -379,8 +381,11 @@ server.serve_forever()
         const freeform = async input => {
             await page.locator('#world-user-input').fill(input);
             await page.locator('#world-send-btn').click();
-            await page.waitForFunction(() => !worldTurnInProgress && !worldMutationInProgress);
-            assert.equal(responses.length, 0);
+            await page.waitForFunction(() => !worldTurnInProgress && !worldMutationInProgress
+                && !document.querySelector('#world-user-input[aria-busy="true"]'));
+            if (responses.length) assert.fail(JSON.stringify({ input, pending:responses.length,
+                review:await page.locator('#world-brain-review').textContent(),
+                latest:await page.evaluate(()=>HordeTinyBrain3.snapshot().records[0]) }));
             return page.evaluate(() => getCurrentWorldSession().history.at(-1).text);
         };
         responses.push({ content: { protocol: 'resolved_intent_v1', steps: [

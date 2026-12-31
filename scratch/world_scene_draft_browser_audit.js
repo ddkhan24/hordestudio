@@ -29,7 +29,8 @@ const root = path.resolve(__dirname, '..');
             state.apiKey = 'offline';
             state.globalSettings.apiProvider = provider;
             state.globalSettings.localBaseUrl = 'http://127.0.0.1:1234/v1';
-            const world = { id: 'scene_draft_fixture', name: 'Office', model: 'fixture/model',
+            // This fixture exercises the DM transport even for exact commands.
+            const world = { actionRules: { unified: false }, id: 'scene_draft_fixture', name: 'Office', model: 'fixture/model',
                 contextSize: 32768, maxTokens: 2048, dmPrompt: 'An examiner waits in the office.', intro: '',
                 startLocationId: 'office', locations: [{ id: 'office', name: 'Office', exits: ['to Hall'] },
                     { id: 'hall', name: 'Hall', exits: ['to Office'] }],

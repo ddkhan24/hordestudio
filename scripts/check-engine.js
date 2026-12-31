@@ -7,7 +7,7 @@ for (const file of ['ui/studio.js', 'worlds/app/editor/world-guide.js', 'virtual
     if (spawnSync(process.execPath,['--check',file],{cwd:root,stdio:'inherit'}).status !== 0) process.exit(1);
 }
 const suites = [
-    'tinybrain_audit', 'labs_cognition_audit',
+    'tinybrain_audit', 'labs_cognition_audit', 'nanogpt_provider_audit',
     'world_npc_arrival_regression',
     'world_npc_goal_actions_audit',
     'world_npc_goal_decision_audit',
@@ -18,6 +18,7 @@ const suites = [
     '../worlds/tests/bugfix-001.test',
     '../worlds/tests/bugfix-002.test',
     '../worlds/tests/npc-beliefs.test',
+    '../worlds/tests/world-clock.test',
     '../worlds/tests/npc-debug.test',
     '../worlds/tests/npc-health.test',
     '../worlds/tests/npc-needs.test',

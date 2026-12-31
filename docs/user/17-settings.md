@@ -66,7 +66,7 @@ Keep the application launcher running; it owns the loopback bridge. If an MCP ca
 ## Labs and TinyBrain local cognition
 
 
-For the bundled action interpreter, open Labs and select [TinyBrain 3 · Preview](tinybrain-3.md). Enable Labs and Worlds. Choose Assist with clear actions for automatic movement, clothing and object handling, including up to three linked steps. Choose Review each suggestion to approve them yourself. Click Save Labs setup. Other areas are observation only.
+Fresh setups use [TinyBrain 3](tinybrain-3.md) in Worlds. Select **TinyBrain** beside the composer or open **Labs** to change the setting. **Assist with clear actions** handles movement, clothing and objects, including up to three linked steps. Choose Review each suggestion to approve them yourself. Click Save Labs setup. Other areas are observation only.
 
 For the older runtimes, choose Connected local server, TinyBrain 2 - Needle, or the legacy embedded runtime. The connected route needs a running localhost server, optional key and a compatible selected model. Use Discover local servers and Test connection before saving.
 TinyBrain 2 is a structured router, not a roleplay writer. Its model downloads only after Download & install. The confidence gate rejects low-confidence proposals and keeps the deterministic fallback; valid JSON does not bypass world-state validation.

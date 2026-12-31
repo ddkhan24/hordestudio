@@ -289,7 +289,10 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             || (value.mode === 'teleport' && inTransit
                 ? inTransit.path?.[inTransit.progressIndex || 0] || inTransit.originId : null);
         const target = working.getLocation(value.to_location_id).definition;
-        if (!from || !target) throw new BlockedAction('unknown_or_unreachable_destination');
+        const actor = value.actor_id !== 'player' && working.getEntity(value.actor_id).definition;
+        if (!from || !target || target.sessionOrigin && target.sessionOrigin !== context.sessionId
+            || actor?.sessionOrigin && actor.sessionOrigin !== context.sessionId)
+            throw new BlockedAction('unknown_or_unreachable_destination');
         const scene = working.prepare();
         const verdict = context.canMove
             ? context.canMove(scene.world, scene.session, value.actor_id, from, value.to_location_id,
@@ -297,7 +300,7 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
                     exitIndex: value.exit_index })
             : (() => {
                 const source = working.getLocation(from).definition;
-                const connected = (source?.exits || []).some(exit => {
+                const connected = [...(source?.exits || []), ...(working.getLocation(from).dynamicExits || [])].some(exit => {
                     const name = typeof exit === 'string' ? exit.replace(/^to\s+/i, '')
                         : exit?.targetLocationId || exit?.to || exit?.name;
                     return name === target.id || name === target.name;
@@ -579,6 +582,9 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             else field.value[value.target_id] = 'locked';
         });
     });
+    // A completed event must not override an audible refusal or condition.
+    const declined = text => /\b(?:no|not|never|refuse|cannot|can['’]t|won['’]t|don['’]t|wouldn['’]t|if|unless|maybe|perhaps|might)\b|\?/iu.test(text)
+        && !/^(?:no problem|no worries)[.! ]*$/iu.test(text.trim());
     registerNative('npc_follow', value => safeId(value?.actor_id)
         && typeof value?.following === 'boolean', (value, working, context) => {
         const npc = working.getEntity(value.actor_id);
@@ -597,9 +603,14 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             speech.speaker === value.actor_id && String(speech.statement || '').trim()
             && evidenceFor(proof[0]).includes(speech.statement));
         if (testimony.length !== 1) throw new Error('missing_npc_follow_consent');
+        if (value.following && (declined(testimony[0].statement)
+            || !beliefs.canSense(npc.definition,npc.state,'speech')
+            || !beliefs.canSense(npc.definition,npc.state,'hearing',working.getWorld('perception')?.channels?.hearing)))
+            throw new BlockedAction('missing_npc_follow_consent');
         working.writeEntity(value.actor_id, entity => {
             entity.state ||= {};
             entity.state.followingPlayer = value.following;
+            if (entity.state.errand) delete entity.state.errand.rejoinParty;
         });
     });
     registerNative('npc_goal_set', value => safeId(value?.actor_id)
@@ -620,6 +631,30 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             && evidenceFor(proof[0]).includes(speech.statement));
         if (testimony.length !== 1) throw new Error('missing_npc_goal_consent');
         const goal = value.goal.trim();
+        if (!beliefs.canSense(npc.definition,npc.state,'speech')
+            || !beliefs.canSense(npc.definition,npc.state,'hearing',working.getWorld('perception')?.channels?.hearing))
+            throw new BlockedAction('goal_actor_unavailable');
+        const errand = physical?.acceptedErrand?.(working, context, value, goal);
+        if (errand) {
+            const { statement, listeners } = testimony[0];
+            if (!Array.isArray(listeners) || !listeners.includes('player')
+                || declined(statement)
+                || !/\b(?:yes|sure|okay|ok|deal|fine|agreed|all right|alright|of course|on it|no problem|no worries|i(?:['’]ll| will| can| promise| agree| accept))\b/iu.test(statement))
+                throw new BlockedAction('missing_npc_goal_consent');
+        }
+        if ((value.fetch_item_id || value.pickup_location_id) && !errand)
+            throw new BlockedAction('unverified_fetch_request');
+        if (npc.state?.errand && errand) throw new BlockedAction('errand_already_accepted');
+        if (errand) {
+            // The courier heard the pickup name and stood at the meeting
+            // place. Neither fact reveals a route, grants access or proves stock.
+            working.writeSession('placeDiscoveries', field => {
+                const known = field.value?.[value.actor_id];
+                field.value = { ...field.value, [value.actor_id]: [...new Set([
+                    ...(Array.isArray(known) ? known : []), errand.home, errand.pickup
+                ])] };
+            });
+        }
         const goalApi = typeof module !== 'undefined' && module.exports
             ? require('./npc-goal-actions') : root.HordeNpcGoalActions;
         if (typeof goalApi?.rememberNpcGoal !== 'function')
@@ -638,12 +673,21 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             state.goalStepIndex = 0;
             state.goalActionIndex = 0;
             state.goalSteps = [];
-            state.goalAutonomy = state.goalAutonomy === 'paused' ? 'medium'
-                : state.goalAutonomy || 'medium';
+            state.goalAutonomy ||= npc.definition.goalAutonomy || 'medium';
+            delete state.errand;
+            if (errand) {
+                state.errand = errand;
+                if (state.followingPlayer) {
+                    state.followingPlayer = false;
+                    state.errand.rejoinParty = true;
+                }
+                state.playerFavor = { goal, itemName:errand.itemName, acceptedAt:errand.start, delivered:false };
+            }
             for (const field of ['goalActionProposal', 'goalActionProgress',
                 'goalActionGoal', 'goalLastAction', 'goalBlockedReason',
                 'goalWaitStatus', 'goalResolvedTurn', 'goalCompletionProof',
                 'goalCompletion', 'goalDeadlineTurn']) delete state[field];
+            if (errand) state.goalCompletion = { type:'deliver_to_player', itemId:errand.itemId, room:errand.home };
             state.goalPool ||= [];
             if (!state.goalPool.some(item => (typeof item === 'string' ? item : item?.goal) === goal))
                 state.goalPool.push({ goal, priority: 70 });
@@ -1140,31 +1184,53 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             removeInventoryUnits(entity.state.inventory, value.item_id, quantity);
         });
     });
+    // Names must bind to a single record in this timeline. IDs share the
+    // canonical namespace even when the sibling timeline itself is hidden.
+    function newIdentity(working, context, value, kind) {
+        const name = value.name.trim();
+        const canonical = text => String(text || '').normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
+        const reserved = new Set(['player','pc','user','protagonist','constructor','prototype']);
+        const key = canonical(value.id);
+        if (!name || name.length > 160 || reserved.has(key) || reserved.has(canonical(name))
+            || [...working.entityIds(), ...working.locationIds()].some(id => canonical(id) === key))
+            throw new Error('duplicate_or_reserved_identity');
+        const peers = kind === 'npc' ? working.entityIds().map(id => working.getEntity(id).definition)
+            : working.locationIds().map(id => working.getLocation(id).definition);
+        if (peers.some(row => row && (!row.sessionOrigin || row.sessionOrigin === context.sessionId)
+            && [canonical(row.id),canonical(row.name)].some(token => token === canonical(name) || token === key)))
+            throw new Error('ambiguous_introduction');
+        return name;
+    }
     registerNative('entity_introduce', value => ids(value?.id, value?.location_id)
-        && typeof value?.name === 'string' && typeof value?.persona === 'string',
+        && typeof value?.name === 'string' && typeof value?.persona === 'string' && !!value.persona.trim(),
     (value, working, context) => {
-        if (working.getEntity(value.id).definition || !working.getLocation(value.location_id).definition)
+        const location = working.getLocation(value.location_id).definition;
+        if (!location || location.sessionOrigin && location.sessionOrigin !== context.sessionId)
             throw new Error('duplicate_or_unplaced_entity');
+        const name = newIdentity(working, context, value, 'npc');
         working.writeEntity(value.id, entity => {
-            entity.definition = { id: value.id, name: value.name, type: 'npc',
+            entity.definition = { id: value.id, name, type: 'npc', startLocation: value.location_id,
                 persona: value.persona, sessionOrigin: context.sessionId };
             entity.state = { location: value.location_id, observations: [] };
         });
     });
     registerNative('location_introduce', value => ids(value?.id, value?.connects_to)
         && typeof value?.name === 'string' && !!value.name, (value, working, context) => {
-        if (working.getLocation(value.id).definition || !working.getLocation(value.connects_to).definition)
-            throw new Error('duplicate_or_unconnected_location');
         const anchor = working.getLocation(value.connects_to).definition;
+        if (!anchor || anchor.sessionOrigin && anchor.sessionOrigin !== context.sessionId)
+            throw new Error('duplicate_or_unconnected_location');
+        const name = newIdentity(working, context, value, 'location');
         working.writeLocation(value.id, location => {
-            location.definition = { id: value.id, name: value.name,
+            location.definition = { id: value.id, name,
                 description: value.description || '', sessionOrigin: context.sessionId,
                 exits: [{ targetLocationId: anchor.id }] };
             location.state = {};
         });
+        // The backlink belongs to this save. Mutating an authored exit
+        // list also changes the map in every sibling timeline.
         working.writeLocation(anchor.id, location => {
-            location.definition.exits ||= [];
-            location.definition.exits.push({ targetLocationId: value.id });
+            location.dynamicExits ||= [];
+            location.dynamicExits.push({ targetLocationId: value.id });
         });
     });
     registerNative('condition_change', value => ids(value?.target_id)
@@ -1286,7 +1352,7 @@ function createWorldEffectRegistry(legacyEffectKeys = [], capability = null) {
             || !beliefs.canSense(recipient.definition, recipient.state, 'hearing', working.getWorld('perception')?.channels?.hearing))
             throw new BlockedAction('communication_unavailable');
         const source = beliefs.project(sender.state.observations).active.find(item =>
-            item?.id === value.observation_id && item.allowedToShare !== false
+            item?.id === value.observation_id && item.allowedToShare !== false && item.allowed_to_share !== false
             && typeof item.text === 'string' && !!item.text.trim());
         if (!source || !['witnessed', 'told', 'suspected', 'believed', 'public']
             .includes(source.sourceType))
@@ -2025,6 +2091,11 @@ function executeLinkedActions(plan, world, session, context = {}) {
                 if (row.action_id !== action.action_id) return;
                 const position = id => id === 'player' ? working.getSession('playerLocation')
                     : working.getEntity(id).state?.location;
+                const speaker = row.speaker !== 'player' && working.getEntity(row.speaker);
+                if (speaker && !beliefs.canSense(speaker.definition, speaker.state, 'speech')) {
+                    speechAudiences.set(index, []);
+                    return;
+                }
                 const place = position(row.speaker);
                 const audience = (row.listeners || []).filter(id => {
                     if (!place || position(id) !== place || id === row.speaker) return false;

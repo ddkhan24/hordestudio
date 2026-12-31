@@ -3,7 +3,10 @@ const {spawn}=require('node:child_process'),assert=require('node:assert/strict')
 const { chromium, launchOptions } = require('./browser_runtime').browserRuntime();
 const output=require('./browser_runtime').artifactDirectory('v18-bundle');
 async function decodeClip(card){
- await card.scrollIntoViewIfNeeded();
+ await card.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+ await card.locator('video').waitFor({state:'visible',timeout:10000});
+ assert.equal(await card.page().locator('.companion-clip-stage video').count(),1);
+ assert(await card.evaluate(el=>el.classList.contains('is-active')));
  return card.locator('video').evaluate(async video=>{
   const waitFor=(predicate,label)=>new Promise((resolve,reject)=>{
    const end=performance.now()+20000;
@@ -64,20 +67,26 @@ async function decodeClip(card){
   assert.deepEqual(imports[1],imports[0],'first repeated import must preserve counts');assert.deepEqual(imports[2],imports[0],'second repeated import must preserve counts');
   const life=imports[0];assert.deepEqual({...life,world:undefined},{world:undefined,posts:28,clips:5,refs:62,approvedRefs:62,roomRefs:6,rooms:6,photos:2});
   await page.evaluate(()=>{switchView('companionChat');renderCompanionThread();const c=getCompanion('aslyn_jonas_v18');companionSocialTab='clips';companionSocialPanelVisibility.set(companionSocialPanelKey(c),true);renderCompanionSocialPanel(c);});
-  await page.waitForFunction(()=>document.querySelectorAll('.companion-clip-stage video').length===5);
+  await page.waitForFunction(()=>document.querySelectorAll('.companion-clip-card.ready').length===5);
+  await page.locator('.companion-clip-card.is-active video').waitFor();
+  assert.equal(await page.locator('.companion-clip-stage video').count(),1,'Only the current movie should load');
   const cards=page.locator('.companion-clip-card.ready'),playback=[];
   for(let i=0;i<5;i++)playback.push(await decodeClip(cards.nth(i)));
   await decodeClip(cards.first());
   for(const [name,width,height] of [['desktop',1440,1000],['mobile',390,844]]){
    await page.setViewportSize({width,height});
    await page.evaluate(()=>{document.querySelector('#companion-social-content').scrollTop=0;document.activeElement?.blur();});
-   await page.waitForFunction(()=>!document.querySelector('.companion-clip-card.ready').classList.contains('is-buffering'));
+   await page.waitForFunction(()=>{
+    const first=document.querySelector('.companion-clip-card.ready');
+    return first?.querySelector('video')?.readyState>=2 && !first.classList.contains('is-buffering');
+   });
    const layout=await page.evaluate(()=>{
     const content=document.querySelector('#companion-social-content'),card=document.querySelector('.companion-clip-card.ready'),video=card.querySelector('video');
     const p=content.getBoundingClientRect(),r=card.getBoundingClientRect(),v=video.getBoundingClientRect();
-    return {leftInset:r.left-p.left,rightInset:p.right-r.right,overflow:content.scrollWidth>content.clientWidth,ratio:v.width/v.height,nativeRatio:video.videoWidth/video.videoHeight};
+    return {leftInset:r.left-p.left,rightInset:p.right-r.right,overflow:content.scrollWidth>content.clientWidth,ratio:v.width/v.height,nativeRatio:video.videoWidth/video.videoHeight,
+      fit:getComputedStyle(video).objectFit,inside:v.left>=r.left&&v.right<=r.right&&v.top>=r.top&&v.bottom<=r.bottom};
    });
-   assert(layout.leftInset>=11&&layout.rightInset>=11,name+' needs drawer inset');assert.equal(layout.overflow,false,name+' overflow');assert(Math.abs(layout.ratio-layout.nativeRatio)<.01,name+' clip cropped');
+   assert(layout.leftInset>=11&&layout.rightInset>=11,name+' needs drawer inset');assert.equal(layout.overflow,false,name+' overflow');assert(layout.inside && (layout.fit==='contain'||Math.abs(layout.ratio-layout.nativeRatio)<.01),name+' clip cropped or outside its card');
    await page.screenshot({path:path.join(output,'aslyn-clips-'+name+'.png')});
   }
   const freshLifePrivacy=await page.evaluate(()=>window.aslynFreshLifePrivacy);

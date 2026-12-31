@@ -222,6 +222,12 @@ function tickNpcVitals(world, sess, npcs, minute) {
 function runLivingWorldTick(world, sess, options = {}) {
     const modules = (0, __hordeExtractPorts_.normalizeWorldGameRules)(world).modules;
     if (!modules.livingWorld) {
+        for (const state of Object.values(sess?.entityStates || {})) {
+            if (state?.rpgLife?.rest?.sleep) {
+                delete state.asleep;
+                delete state.rpgLife.rest;
+            }
+        }
         return { advanced: false, disabled: true, turn: Math.max(1, parseInt(sess?.turnCount) || 1), events: 0, goals: 0, factions: 0, markets: 0 };
     }
     (0, __hordeExtractPorts_.normalizeLivingWorldState)(world, sess);
@@ -230,9 +236,16 @@ function runLivingWorldTick(world, sess, options = {}) {
     const rpg = globalThis.HordeRpgSimulation;
     const social = modules.relationships && globalThis.HordeNpcSocial?.enabled(world) ? globalThis.HordeNpcSocial : null;
     const population = (0, __hordeExtractPorts_.sessionNpcs)(world, sess);
-    const residents = world.actionRules?.residents && rpg
-        ? population.filter(npc => rpg.profile(world, npc.id)) : [];
-    const start = Number(sess.lastNpcSimulationMinute) || Number(options.fromMinute ?? time.currentTotalMinutes);
+    const routines = new Map();
+    if (rpg) for (const npc of population) {
+        const plan = rpg.profile(world,npc.id) || rpg.household?.(world,sess,npc);
+        if (plan) routines.set(npc.id,plan);
+    }
+    const residents = population.filter(npc => routines.has(npc.id));
+    // Zero also occurs in older saves as an uninitialized sentinel. At
+    // midnight it is a real instant only with a prior tick or explicit span.
+    const start = Number(sess.lastNpcSimulationMinute) || Number(options.fromMinute
+        ?? (sess.lastLivingWorldTick > 0 && sess.lastLivingWorldMinute === 0 ? 0 : time.currentTotalMinutes));
     // Seed every enabled system at the start of the first interval.
     // Initializing on arrival loses the whole first wait for non-residents.
     if (time.currentTotalMinutes > start) for (const npc of population) {
@@ -241,6 +254,7 @@ function runLivingWorldTick(world, sess, options = {}) {
         if (!state?.healthState) globalThis.HordeNpcHealth?.ensure?.(world,sess,npc,start);
         if (!state?.personalityState) globalThis.HordeNpcPersonality?.ensure?.(world,sess,npc,start);
     }
+    const pendingErrands = population.some(npc => sess.entityStates?.[npc.id]?.errand);
     const simulateNeeds = residents.length && time.currentTotalMinutes > start;
     // Advance needs with the actor, before each choice during a long wait.
     if (simulateNeeds) {
@@ -362,8 +376,8 @@ function runLivingWorldTick(world, sess, options = {}) {
         if (event.repeatEveryTurns > 0 || event.repeatEveryMinutes > 0) {
             if (event.repeatEveryTurns > 0) event.dueTurn = turn + event.repeatEveryTurns;
             else event.dueTurn = null;
-            if (event.repeatEveryMinutes > 0) event.dueMinute = time.currentTotalMinutes + event.repeatEveryMinutes;
-            else event.dueMinute = null;
+            event.dueMinute = globalThis.HordeWorldTime.nextOccurrence(
+                event.dueMinute, event.repeatEveryMinutes, time.currentTotalMinutes);
         } else {
             event.status = 'triggered';
         }
@@ -376,6 +390,12 @@ function runLivingWorldTick(world, sess, options = {}) {
         const advanceNpc = (npc, view) => {
         const entState = sess.entityStates?.[npc.id];
         if (!entState || !(0, __hordeExtractPorts_.isNpcActive)(entState)) return;
+        const sleep = entState.rpgLife?.rest;
+        if (sleep?.sleep) {
+            if (sleep.locationId === entState.location && simulationMinute < sleep.until && routines.has(npc.id)) return;
+            delete entState.asleep;
+            if (sleep.locationId !== entState.location || !routines.has(npc.id)) delete entState.rpgLife.rest;
+        }
         // A planned walk uses the ordinary journey slot. At the threshold
         // the linked movement reducer rechecks locks, fares and access. Until
         // then the traveller may neither interact nor witness either room.
@@ -392,6 +412,9 @@ function runLivingWorldTick(world, sess, options = {}) {
             delete entState.journey;
             arrival = trip;
         }
+        // A companion stays with the party. Accepting a separate errand
+        // suspends following until a confirmed handoff at the meeting place.
+        if (entState.followingPlayer && !arrival) return;
         if (npc.playable === true && !globalThis.HordeNpcPersonality?.config(world, npc).playable) return;
         const decisionContext = { knowsPlace: (actorId, placeId) =>
             globalThis.HordeWorldLore?.placeAwareness(view, actorId, placeId, sess).known === true };
@@ -400,7 +423,7 @@ function runLivingWorldTick(world, sess, options = {}) {
         globalThis.HordeNpcGoalActions?.evaluateObservationReactions(npc, view, sess, turn);
         globalThis.HordeNpcPersonality?.evaluate(world, sess, npc, simulationMinute,
             npcSimulationDebug(world, sess, 'motivation', simulationMinute));
-        if (!arrival) globalThis.HordeNpcGoalActions?.selectNpcGoal(npc, view, sess, simulationStep, decisionContext);
+        if (!arrival) globalThis.HordeNpcGoalActions?.selectNpcGoal(npc, view, sess, turn, decisionContext);
         if (entState.goal !== previousGoal || entState.goalSelection?.turn !== previousDecisionMinute)
             (0, __hordeExtractPorts_.worldDebugActivity)(world, sess, 'npc_goal_selected', {
                 module: 'goal', npcId: npc.id, previousGoal: previousGoal || null,
@@ -409,7 +432,7 @@ function runLivingWorldTick(world, sess, options = {}) {
             }, { turn, worldMinute: simulationMinute });
         // Scripted jobs retain priority and their completion proof. Free time
         // never advances a scripted index or certifies a different goal.
-        const resident = rpg?.profile(world, npc.id);
+        const resident = routines.get(npc.id);
         function actRoutine() {
             if ((entState.goalAutonomy ?? npc.goalAutonomy) === 'paused' || entState.followingPlayer
                 || entState.asleep || ['departed', 'unconscious', 'sleeping', 'asleep'].includes(entState.status)
@@ -427,7 +450,7 @@ function runLivingWorldTick(world, sess, options = {}) {
             }
             const path = (from, to) => (0, __hordeExtractPorts_.findWorldTravelPath)(
                 view, from, to, { npcId: npc.id, session: sess });
-            const step = rpg.advance(view, sess, npc, simulationMinute, path, modules.inventory !== false);
+            const step = rpg.advance(view, sess, npc, simulationMinute, path, modules.inventory !== false, resident);
             return executeStep(step, 0, false, true);
         }
         if (arrival?.socialVisit) {
@@ -435,7 +458,7 @@ function runLivingWorldTick(world, sess, options = {}) {
                 return executeStep(social.walking(npc.id,arrival.destinationId), 0, false, true);
             return;
         }
-        if (social && !arrival && entState.socialLife?.plan
+        if (social && !arrival && !entState.errand && entState.socialLife?.plan
             && !(npc.goalActionSteps?.length && !['completed', 'failed', 'abandoned'].includes(entState.goalStatus))
             && !options.deferNpcDepartureIds?.has(npc.id)) {
             const proposal = modules.inventory !== false && social.action(view, sess, npc, simulationMinute);
@@ -447,6 +470,9 @@ function runLivingWorldTick(world, sess, options = {}) {
                 spent.add(npc.id);
                 return;
             }
+            // Waiting for a contact is itself the routine for this minute.
+            // Otherwise the resident walks home, then retries the same edge.
+            if (social.visiting(entState, simulationMinute)) return;
         }
         if (arrival?.routineStep) return resident ? actRoutine() : undefined;
         if (!arrival && resident && (!entState.goal
@@ -481,6 +507,64 @@ function runLivingWorldTick(world, sess, options = {}) {
         }
         const goalDefinition = globalThis.HordeNpcGoalActions
             ?.goalDefinition(npc, entState.goal, entState) || {};
+        if (entState.errand && entState.goalAutonomy === 'paused') return;
+        if (entState.errand && !['completed','failed','abandoned'].includes(entState.goalStatus)) {
+            // A request never grants knowledge of remote stock or the player's
+            // new position. Replan one edge on each actual arrival.
+            if (arrival && arrival.goal !== entState.goal) return;
+            const path = (from,to) => __hordeExtractPorts_.findWorldTravelPath(view,from,to,{session:sess,npcId:npc.id});
+            const cost = route => Math.max(route.length-1,
+                __hordeExtractPorts_.getWorldPathTravelTime(view,route,sess,npc.id));
+            const override = Object.hasOwn(sess.npcScheduleOverrides || {},npc.id);
+            const schedule = !modules.schedules ? [] : override ? sess.npcScheduleOverrides[npc.id]
+                : world.hudConfig?.enableSchedules ? npc.schedule : [];
+            const promise = entState.errand;
+            const appointments = [];
+            const day = Math.floor(intervalStart/1440)+1;
+            for (const block of Array.isArray(schedule) ? schedule : []) {
+                if (!__hordeExtractPorts_.isValidScheduleTime(block?.time)
+                    || !view.locations.some(room => room.id === block.locationId)) continue;
+                const [h,m] = block.time.split(':').map(Number);
+                for (const d of [day-1,day,day+1]) {
+                    const at = (d-1)*1440 + 60*h + m;
+                    if (d>0 && __hordeExtractPorts_.isScheduleBlockForWorldDay(world,block,d))
+                        appointments.push({at,locationId:block.locationId});
+                }
+            }
+            appointments.sort((a,b)=>a.at-b.at);
+            // Duty lasts until the next same-day block. A final block has
+            // no end time, so allow another attempt after an hour.
+            const duty = appointments.find(a=>a.at===promise.dutyAt && a.locationId===promise.dutyRoom);
+            if (!arrival && duty && intervalStart < promise.deferUntil) {
+                entState.goalStatus = 'waiting';
+                entState.goalWaitStatus = 'appointment_due';
+                return;
+            }
+            const appointment = appointments.find(a=>a.at>=intervalStart
+                && !(duty && a.at===promise.deferUntil && a.locationId===duty.locationId));
+            delete promise.dutyAt;
+            delete promise.dutyRoom;
+            delete promise.deferUntil;
+            const step = rpg.errandStep(view,sess,npc,simulationMinute,{
+                path,cost,appointment:arrival ? null : appointment,
+                pinned:__hordeExtractPorts_.isNpcPinned(sess,entState) || options.deferNpcDepartureIds?.has(npc.id),
+                travelling:options.travelling && simulationMinute < time.currentTotalMinutes,
+                inventory:modules.inventory !== false
+            });
+            if (!step) {
+                entState.goalStatus = 'waiting';
+                if (entState.goalWaitStatus === 'appointment_due' && appointment) {
+                    const next = appointments.find(a=>a.at>appointment.at);
+                    promise.dutyAt = appointment.at;
+                    promise.deferUntil = next && Math.floor(next.at/1440) === Math.floor(appointment.at/1440)
+                        ? next.at : appointment.at + 60;
+                    promise.dutyRoom = appointment.locationId;
+                }
+                return;
+            }
+            entState.goalStatus = 'active';
+            return executeStep(step,0,false,false);
+        }
         const actionSteps = Array.isArray(goalDefinition.actionSteps)
             ? goalDefinition.actionSteps : [];
         const authoredActions = actionSteps.length > 0;
@@ -674,7 +758,16 @@ function runLivingWorldTick(world, sess, options = {}) {
                     simulationStep, inspection, result);
                 completion = globalThis.HordeNpcGoalActions?.goalCompletionProof(
                     npc, step, world, sess, result.event);
+                if (state.errand && step.effect.type === 'item_transfer' && step.effect.payload.to_id === npc.id) {
+                    state.errand.phase = 'returning';
+                    state.goalProgress = 50;
+                }
                 if (completion) {
+                    if (state.errand && completion.condition.type === 'deliver_to_player') {
+                        if (state.playerFavor) state.playerFavor.delivered = true;
+                        if (state.errand.rejoinParty) state.followingPlayer = true;
+                        delete state.errand;
+                    }
                     state.goalStatus = 'completed';
                     state.goalProgress = 100;
                     state.goalResolvedTurn = turn;
@@ -730,7 +823,7 @@ function runLivingWorldTick(world, sess, options = {}) {
                     // a minute-by-minute wait freezes the courier in the room
                     // for the rest of the wait. Keep explicit escort/dialogue
                     // pins and the ordinary cadence of legacy campaigns.
-                    if (!routine && !world.actionRules?.minutePlans)
+                    if (!routine && !state.errand && !world.actionRules?.minutePlans)
                         state.pinnedUntilTurn = Math.max(Number(state.pinnedUntilTurn) || 0,
                             (sess.turnCount || 1) + 2);
                     (0, __hordeExtractPorts_.queueEngineEvent)(sess, `${npc.name} arrived here from ${from} during this turn — narrate the arrival.`);
@@ -745,7 +838,9 @@ function runLivingWorldTick(world, sess, options = {}) {
                 const fact = String(step.label || '').trim();
                 const remember = (id, text, locationId) => (0, __hordeExtractPorts_.addNpcKnowledge)(world, sess, id, {
                     id: 'obs_npc_action_' + confirmed.id + '_' + id,
-                    eventId: confirmed.id, text, belief: globalThis.HordeNpcBeliefs?.physical(view, confirmed), sourceType: 'witnessed', evidenceMode: 'direct',
+                    eventId: confirmed.id, text,
+                    ...(routine && confirmed.type === 'movement' ? {kind:'routine_movement'} : {}),
+                    belief: globalThis.HordeNpcBeliefs?.physical(view, confirmed), sourceType: 'witnessed', evidenceMode: 'direct',
                     confidence: 1, sourceLocationId: locationId, allowedToShare: true,
                     turn, absoluteMinute: simulationMinute });
                 if (fact) remember(npc.id, npc.name + ' ' + fact, originLocation);
@@ -874,7 +969,9 @@ function runLivingWorldTick(world, sess, options = {}) {
                         if (!peer || !social.allowedToShare(sess,speakerId,peer.id)
                             || !social.available(world,sess,speaker) || !social.available(world,sess,peer)) continue;
                     }
-                    if (!source || (listener?.observations || []).some(item =>
+                    // Keep ordinary foot traffic available for recall and
+                    // explicit questions without broadcasting each footstep.
+                    if (!source || source.kind === 'routine_movement' || (listener?.observations || []).some(item =>
                         item.originObservationId === (source.originObservationId || source.id)
                         || item.sourceObservationId === source.id || item.id === source.id)) continue;
                     const result = globalThis.HordeNpcGoalActions.executeNpcGoalStep(speaker,
@@ -935,18 +1032,18 @@ function runLivingWorldTick(world, sess, options = {}) {
     // one short wait. Bound the extra work for overnight jumps and keep the
     // established ten-minute cadence in ordinary campaigns.
     const fineSteps = world.actionRules?.minutePlans === true;
-    const previousNpcMinute = Number(sess.lastNpcSimulationMinute)
-        || Number(options.fromMinute) || 0;
+    const previousNpcMinute = Number(sess.lastNpcSimulationMinute) || Number(options.fromMinute) || 0;
+    const hasNpcMinute = previousNpcMinute > 0 || start === 0;
     const targetNpcMinute = time.currentTotalMinutes;
     if (targetNpcMinute > previousNpcMinute) {
         const savedClock = structuredClone(sess.worldClock);
-        const fineUntil = previousNpcMinute + (residents.length ? 120 : fineSteps ? 10 : social && !sess.lastSocialMinute ? 3 : 0);
+        const fineUntil = previousNpcMinute + (residents.length || pendingErrands ? 120 : fineSteps ? 10 : social && !sess.lastSocialMinute ? 3 : 0);
         // Keep short waits minute-accurate. Large calendar edits still
         // account for the entire interval, with bounded planning work.
         const coarseStep = Math.max(10, Math.ceil((targetNpcMinute - fineUntil) / 288));
         const nextMinute = minute => Math.min(targetNpcMinute, minute + (minute < fineUntil ? 1 : coarseStep));
-        const firstMinute = previousNpcMinute > 0 || options.fromMinute === 0 ? nextMinute(previousNpcMinute) : targetNpcMinute;
-        let intervalStart = previousNpcMinute || (options.fromMinute === 0 ? 0 : Math.max(0,
+        const firstMinute = hasNpcMinute ? nextMinute(previousNpcMinute) : targetNpcMinute;
+        let intervalStart = previousNpcMinute || (hasNpcMinute ? 0 : Math.max(0,
             targetNpcMinute - Math.max(0, Number(world.hudConfig?.timeStep ?? 5))));
         try {
             for (let minute = firstMinute; minute <= targetNpcMinute; minute = nextMinute(minute)) {

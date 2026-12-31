@@ -66,6 +66,8 @@ const root = path.resolve(__dirname, '..');
                     item.action_id?.startsWith('npc_goal_keeper_')).length,
                 news: (sess.worldNews || []).map(item => item.text || item.summary) });
             normalizeLivingWorldState(world, sess);
+            // A turn deadline stays valid at 8 AM (minute 480).
+            sess.entityStates.keeper.goalDeadlineTurn = 3;
             const snapshots = [];
             for (let turn = 1; turn <= 3; turn++) {
                 sess.turnCount = turn;
@@ -75,6 +77,7 @@ const root = path.resolve(__dirname, '..');
                 runLivingWorldTick(world, sess);
                 snapshots.push(record());
             }
+            delete sess.entityStates.keeper.goalDeadlineTurn;
             sess.entityStates.keeper.goalStatus = 'active';
             sess.entityStates.keeper.goalActionIndex = 0;
             sess.entityStates.keeper.goalProgress = 0;

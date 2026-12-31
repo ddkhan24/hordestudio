@@ -133,7 +133,14 @@ const output = require('./browser_runtime').artifactDirectory('vh-social');
   assert.equal(await page.locator('[data-clip-like][aria-pressed=true]').count(),1);
   await page.evaluate(async()=>{
     const person=getCompanion('social-design-fixture'),timeline=getActiveCompanionTimeline(person.id);
+    const liked=person.videoJobs.find(job=>job.id==='b');
+    if(!liked.likedByPlayer)throw Error('Like was lost before starter sync');
+    liked.comments=[{id:'local',text:'Saved locally',createdAt:Date.now()}];
+    person.startingVideoClips=[{...liked,likedByPlayer:false,comments:[]}];
+    await vh2SyncStarterClips(person,timeline);
     await vh2Poll(person,timeline,{force:true,readOnly:true,throwOnError:true});
+    const synced=person.videoJobs.find(job=>job.id==='b');
+    if(!synced.likedByPlayer||synced.comments?.[0]?.id!=='local')throw Error('Starter sync erased engagement');
     if(!timeline.vh2.clips.find(j=>j.id==='bad')?.deletedAt||
         timeline.vh2.clips.find(j=>j.id==='b')?.caption!=='A new caption')throw Error('Clip change did not persist');
   });

@@ -119,7 +119,11 @@ Outsider | Unfamiliar with town customs | 1 | -1
 
 
 Starting Quests are objectives granted to each new timeline. Add a clear goal and define the supported progress/reward conditions. Existing timelines are not changed by editing the template's starting list. Rewards occur on completion, not when the quest is created.
-The clock has starting hour/minute, minutes per turn and a weekday/day-count configuration. Travel and other actions can affect time. Check the actual HUD after an action rather than assuming every utterance advances exactly one identical interval.
+Set the starting hour, minute and minutes per turn in **HUD, Stats & Quests → Clock**. Set **Day 1 date** for a real calendar. The date determines the weekday, including leap years. Leave it blank to choose a weekday without a date. **Show Day Count** adds the campaign day. The sandbox’s seasonal cycle uses its own season length.
+
+Travel can take several minutes. If you leave at 11:58 PM on February 28, 2024 and walk for eight minutes, the clock should read 12:06 AM on February 29. Ask someone a question and check their schedule after a trip. A locked door can keep them from reaching their next stop.
+
+Select the weather in **Now** to choose a manual override. **Auto** picks weather in three-hour blocks. Consecutive blocks can have the same weather. A weather description alone does not close an exit. An event or rule has to change the route. Adjusting the clock backwards preserves events already played. Use timeline rollback to undo a scene.
 Persistent consequences record injuries, social fallout, legal trouble, losses and discoveries when enabled. Configure maximum active records and escalation/decay defaults deliberately. A severe unresolved outcome can worsen; minor outcomes can fade according to the configured rules.
 Avoid a tracked quest with no achievable objective or an impossible dependency. For a first World, use one clue-discovery goal and test its completion in a fresh timeline.
 NPC schedules and off-screen developments share the evolving world. After a long wait or journey, inspect people, place, quests and consequences together. If something is wrong, correct the specific current state and preserve a backup; do not try to fix every system through narration alone.

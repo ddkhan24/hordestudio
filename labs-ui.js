@@ -85,7 +85,25 @@
         return needleAdapterPromise;
     }
 
+    function worldControl() {
+        const live = window.HordeTinyBrain3;
+        const button = byId('world-brain-mode');
+        if (!button || !live) return;
+        const {policy,status} = live.snapshot();
+        const label = !live.enabled('world') ? 'Off' : status === 'unavailable' ? 'Offline'
+            : ({assist:'Assist',review:'Review',shadow:'Observe'})[policy];
+        button.textContent = 'TinyBrain · ' + (button.dataset.dmOnly ? 'DM only' : label);
+        button.title = button.dataset.dmOnly ? 'This World uses the DM for typed actions. To enable local actions, turn on Resolve exact commands locally in Studio.'
+            : 'TinyBrain 3 · Local action interpreter. Change how Worlds handles typed actions.';
+        button.onclick = () => {
+            open();
+            if (host.getConfig().runtime === 'tinybrain3') byId('tb3-policy').focus();
+            else byId('labs-overlay').querySelector('input[value="tinybrain3"]')?.focus();
+        };
+    }
+
     function renderBrain() {
+        worldControl();
         const live = window.HordeTinyBrain3?.snapshot();
         if (!live || !byId('tb3-log')) return;
         byId('tb3-status').textContent = ({ off:'Off', idle:'Ready on first use', loading:'Loading…',
@@ -820,5 +838,5 @@
         });
     }
 
-    window.HordeLabsUI = Object.freeze({ mount, open, close, renderDiagnostics, renderStatus });
+    window.HordeLabsUI = Object.freeze({ mount, open, close, renderDiagnostics, renderStatus, worldControl });
 })();

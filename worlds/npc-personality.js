@@ -335,13 +335,14 @@ function evaluate(world, session, npc, minute, debug, context = {}) {
     });
     const options = root.HordeNpcGoalActions?.npcGoalOptions?.(npc, world, session,
         { ...context, knowsPlace }) || [];
+    const current = root.HordeNpcBeliefs?.project(observations).active || observations;
     for (const goal of authored) {
         const overlaps = text => sharedWords(goal, text);
         const matches = [...profile.categories.values, ...profile.categories.interests,
             ...profile.categories.preferences, ...profile.categories.traits].filter(entry =>
             overlaps(entry.value));
         const aversions = profile.categories.dislikes.filter(entry => overlaps(entry.value));
-        const observations = (state.observations || []).slice(-40)
+        const observations = current.slice(-40)
             .filter(knownObservation)
             .filter(entry => overlaps(entry.text)).slice(-3);
         const knownNews = (session.worldNews || []).slice(-40)

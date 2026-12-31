@@ -327,17 +327,7 @@ function setupWorldPlayLogic() {
                 __hordeExtractPorts.runLivingWorldTick(world,sess,{ clockOnly:true, fromMinute:before });
                 __hordeExtractPorts.syncNPCSchedules(world,sess);
             } else if (target < before) {
-                // A clock correction does not undo history or make a second
-                // copy of rewards. Keep the remaining duration of active plans.
-                sess.lastNpcSimulationMinute = sess.lastLivingWorldMinute = target;
-                if (Number.isFinite(sess.lastSocialMinute)) sess.lastSocialMinute = target;
-                for (const state of Object.values(sess.entityStates || {})) {
-                    for (const data of [state?.needState,state?.healthState,state?.personalityState])
-                        if (data) data.lastMinute = target;
-                    const life = state?.socialLife;
-                    for (const [data,field] of [[state?.rpgLife?.rest,'until'],[life?.visit,'until'],[life?.plan,'due'],[life,'holdUntil']])
-                        if (Number.isFinite(data?.[field])) data[field] = Math.max(0,data[field] + target - before);
-                }
+                globalThis.HordeWorldTime.rebaseSimulation(sess,before,target);
             }
             return true;
         });
@@ -1188,19 +1178,19 @@ function renderWorldPlayState() {
             smallClock.textContent = timeStr;
             smallClock.dateTime = String(hours24).padStart(2, '0') + ':' + String(mins).padStart(2, '0');
         }
-        if (world.hudConfig?.showDays) {
-            timeStr = `${(0, __hordeExtractPorts.getWorldWeekday)(world, days)} • Day ${days} • ` + timeStr;
-        }
-        clockDisplay.textContent = timeStr;
-        
-        // Dynamic Period
-        let period = 'Daylight';
-        if (hours24 >= 20 || hours24 < 6) period = 'Nightfall';
-        else if (hours24 >= 18) period = 'Sunset';
-        else if (hours24 < 10) period = 'Morning';
-        
+        const date = globalThis.HordeWorldTime.calendar(world.hudConfig.startDate, days);
+        const heading = [date?.date, (date || world.hudConfig?.showDays) && (0, __hordeExtractPorts.getWorldWeekday)(world, days),
+            world.hudConfig?.showDays && 'Day ' + days].filter(Boolean);
+        clockDisplay.textContent = [...heading, timeStr].join(' • ');
+        const period = globalThis.HordeWorldTime.period(hours24);
         periodDisplay.textContent = period;
-        periodDisplay.style.color = (period === 'Nightfall') ? '#8B5CF6' : (period === 'Sunset' ? '#F4A261' : 'var(--accent)');
+        periodDisplay.style.color = ['Deep Night','Evening'].includes(period) ? '#A78BFA'
+            : ['Dawn','Sunset'].includes(period) ? '#F4A261' : 'var(--accent)';
+        if (smallClock) {
+            if (date) smallClock.dateTime = date.date + 'T' + smallClock.dateTime;
+            smallClock.title = clockDisplay.textContent + ' • ' + period;
+            smallClock.setAttribute('aria-label', smallClock.title);
+        }
     }
 
     // Weather display (click to override, Auto to resume the procedural sky)

@@ -228,6 +228,12 @@ function storyReason(result, text) {
     const speech = /["“”„«»]|(?:^|\s)['‘][^'’\n]+['’](?=\s|[.,!?]|$)/u.test(s);
     const directions = new Set((s.toLowerCase().match(motion) || []).map(direction));
     if (!speech && /\b(?:or|either|instead|unless|if)\b/i.test(s) && directions.size > 1) return '';
+    if (/\b(?:tomorrow|next (?:week|month|year)|in my dreams|when the clock strikes)\b/iu.test(s)) return 'unperformed';
+    // A lock change needs a key and a room-specific state transition.
+    // Hand the entire trip to the World interpreter for a single decision.
+    if (/\b(?:unlock|relock|lock)\b/i.test(s) && /\b(?:and|then)\b/i.test(s)
+        && /\b(?:climb|enter|go|walk|head|step|move|leave|return)\b/i.test(s)
+        && !/\b(?:or|either|if|unless|instead)\b/i.test(s)) return 'door_sequence';
     if (speech || /\b(?:say|ask|tell|whisper|mutter|murmur|reply|call out|shout|joke|laugh|confess|explain|answer|blurt|hiss|remark)\b/iu.test(s)) return 'dialogue';
     if (/\b(?:in theory|in my (?:head|mind|imagination|memory)|only if|as soon as|nowhere near|through the motions|stop myself|except I (?:actually )?don['’]?t|don['’]?t go (?:inside|in|through)|stop (?:just )?(?:short of|before)|walk (?:straight |right )?(?:past|by))\b|\?\s*no\b/iu.test(s)) return 'unperformed';
     // A classifier without an actionable prediction does not own the

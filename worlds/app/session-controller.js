@@ -91,9 +91,9 @@ async function createNewWorldSession() {
             };
         }
     });
+    newSess.lastScheduleMinute = (0, __hordeExtractPorts__.getWorldTimeData)(world, newSess).currentTotalMinutes;
     (0, __hordeExtractPorts__.tickNpcVitals)(world, newSess,
-        (0, __hordeExtractPorts__.sessionNpcs)(world, newSess),
-        (0, __hordeExtractPorts__.getWorldTimeData)(world, newSess).currentTotalMinutes);
+        (0, __hordeExtractPorts__.sessionNpcs)(world, newSess), newSess.lastScheduleMinute);
     (0, __hordeExtractPorts__.seedAuthoredItemStates)(world, newSess);
 
     // Init stats from config
@@ -698,6 +698,12 @@ function openNpcDossier(npcId, { director = false } = {}) {
         const goal = content.querySelector('#dossier-goal').value.trim();
         const why = content.querySelector('#dossier-goal-why').value.trim();
         const goalChanged = goal !== es.goal;
+        if (goalChanged && es.errand) {
+            delete es.errand;
+            delete es.playerFavor;
+            delete es.goalCompletion;
+            delete es.goalWaitStatus;
+        }
         es.goal = goal.slice(0, 200);
         if (goal) {
             if (why) es.goalMotivation = why.slice(0, 200);
@@ -1090,11 +1096,12 @@ async function correctWorldState(world, sess, correction) {
         const oldTime = (0, __hordeExtractPorts__.getWorldTimeData)(world, sess).currentTotalMinutes;
         if (correction.actor === 'player') sess.playerLocation = correction.location;
         else {
+            delete sess.entityStates[correction.actor].journey;
             sess.entityStates[correction.actor].location = correction.location;
             sess.entityStates[correction.actor].pinnedUntilTurn = (sess.turnCount || 1) + 1;
         }
-        sess.worldClock = { absoluteMinutes: correction.minute, turnCount: sess.turnCount || 1,
-            bonusTimeMinutes: sess.bonusTimeMinutes || 0 };
+        globalThis.HordeWorldTime.setAbsoluteMinutes(world,sess,correction.minute);
+        globalThis.HordeWorldTime.rebaseSimulation(sess,oldTime,correction.minute);
         sess.worldStateVersion = (sess.worldStateVersion || 0) + 1;
         sess.stateCorrections = [...(sess.stateCorrections || []), {
             id: `correction_${Date.now()}`, actor: correction.actor, from, to: correction.location,

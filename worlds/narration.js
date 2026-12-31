@@ -240,16 +240,28 @@ function dialogueLine(reply, person, input, language) {
             && !/\b(?:ask|try|head|past|perhaps|probably|but|check|near|under|above|down|at the|in the|across|upstairs|downstairs)\b/iu.test(sentence));
         return safe || 'I couldn’t tell you. I haven’t seen it.';
     }
+    if (role.recollection?.heardOnly && role.recollection.tentative) {
+        const { signal, value } = role.recollection;
+        const identifies = /\b(?:i (?:saw|watched|recognized|recognised|know who)|it was (?:him|her)|(?:he|she|they) (?:rang|pulled|struck)|definitely|for sure)\b/iu;
+        const uncertain = /\b(?:guess|might|could be|perhaps|likely|maybe|think|i['’]d say|i['’]d call|my reading|reckon|sounds? like|couldn['’]t see|didn['’]t see)\b/iu;
+        const answer = takes.find(take => uncertain.test(take) && !identifies.test(take)
+            && !/\b(?:[Ii]t was |[Pp]robably |[Mm]aybe |[Ii] think (?:it was )?)[A-Z][\p{L}'’-]+|\b[A-Z][\p{L}'’-]+ (?:rang|struck|pulled|sounded)\b/u.test(take));
+        return answer || signal + ' My guess? ' + value + '.';
+    }
     if (role.recollection?.basis === 'the player told me' && input.includes('?')) {
         const { value } = role.recollection;
         const fact = value.replace(/^(?:in|on|at|by|near|behind|inside|under|with) (?:the )?/iu, '');
+        const normalized = s => ' ' + s.toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim() + ' ';
         const answer = takes.map(take => take.split(/\s+[—–]\s+|;\s+/u)[0]
-            .replace(/([^.!?])$/u, '$1.')).find(take => take.toLowerCase().includes(fact.toLowerCase())
+            .replace(/([^.!?])$/u, '$1.')).find(take => normalized(take).includes(normalized(fact))
+            && !/\b(?:not|never|isn['’]t|wasn['’]t|instead|actually|but it['’]s)\b/iu.test(take)
+            && (!role.recollection.tentative || /\b(?:maybe|think|might|guess|if|suppose|unsure|heard)\b/iu.test(take))
             && /\b(?:you (?:told|said|mentioned|put|just|gave|were)|your (?:word|say|story|version)|from you|on you|according to you)\b/iu.test(take)
-            && !/\b(?:past the|upstairs|downstairs|across from|next to|i (?:saw|watched|read|checked|found|took)|i['’]ve seen|my own eyes)\b/iu.test(take));
+            && !/\b(?:past the|upstairs|downstairs|across from|next to|i (?:saw|watched|read|checked|found|took|went|was there|put|moved|know for sure)|i['’]ve (?:seen|checked|found)|my own eyes)\b/iu.test(take));
+        if (!answer && role.recollection.tentative) return 'You said it might be ' + value + '. I can’t be sure.';
         return answer || (role.recollection.corrected
-            ? 'You said ' + value + ' this time. I’m taking your word for it.'
-            : 'You told me ' + value + '. I haven’t seen it myself.');
+            ? 'You said it was ' + value + ' this time. I’m taking your word for it.'
+            : 'You told me it was ' + value + '. I haven’t seen it myself.');
     }
     if (role.socialMemory?.observedOnly) {
         const { subject, memoryLine } = role.socialMemory;
@@ -606,6 +618,7 @@ function roomRequest(model, language, input, world, session, view, facts, action
         evidence.objects = [];
         evidence.scene = '';
     }
+    if (facts.clock) evidence.clock = facts.clock;
     const craft = door
         ? 'One sentence from this side of the door about the handle or latch, consistent with its final state. The player stays here. Leave everything on the far side undescribed.'
         : evidence.handling

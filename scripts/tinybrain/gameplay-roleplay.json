@@ -30,5 +30,13 @@
     ["I enter whichever room is nearest.","hold"],
     ["I go north or stay here.","hold"],
     ["I leave for the other one.","hold"],
-    ["I head back.","hold"]
+    ["I head back.","hold"],
+    ["I head to the Loft tomorrow.","none"],
+    ["I move into the Loft next year.","none"],
+    ["I head to the Loft when the clock strikes twelve.","none"],
+    ["I turn the light off in the Orchid Room.","none"],
+    ["I take off the windbreaker in my dreams.","none"],
+    ["I walk toward the West Pier but stop short of the door.","none"],
+    ["I walk to the forbidden bathhouse then take off the windbreaker","hold"],
+    ["I go into the East Wing, ditch the windbreaker.","hold"]
 ]

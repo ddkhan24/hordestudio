@@ -33,6 +33,8 @@ const root = path.resolve(__dirname, '..');
             clearInterval(companionAgencyTimer);
             clearInterval(companionAlwaysOnTimer);
             const world = {
+                // Exercise hosted requests, including inputs a local action can handle.
+                actionRules: { unified: false },
                 id: 'world_prompt_npc_fixture', name: 'Prompt NPC Fixture', model: 'fixture/model',
                 contextSize: 8192, maxTokens: 2048, dmPrompt: 'Long world bible. '.repeat(1800),
                 intro: '', startLocationId: 'lobby',

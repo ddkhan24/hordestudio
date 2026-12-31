@@ -320,6 +320,17 @@ function placeAwareness(world, npcId, placeId, session = null, kind = 'location'
             ? session.npcScheduleOverrides[npcId] : npc.schedule).map(block => block.locationId || block.location)]
         .filter(Boolean);
     if (familiar.some(ref => ref === placeId || ref === place.name)) return { known: true, source: 'routine' };
+    // A resident knows the rooms inside their own mapped home, including
+    // corridors. Explicit awareness above still wins. Locks, travel time
+    // and entry permissions are checked independently on every move.
+    if (npc.homeLocation && (npc.needProfile?.enabled ?? world.settings?.npcNeedsEnabled)
+        && !place.data.hidden && !place.data.secret && place.data.visible !== false) {
+        const home = get(world,'location',npc.homeLocation)?.data;
+        const parent = place.data.parentLocationId;
+        if (home && parent && (parent === home.id || home.parentLocationId === parent
+            && /^(?:bedroom|bedchamber)$/i.test(home.roomType || home.name)))
+            return { known: true, source: 'routine' };
+    }
     // Imported maps without awareness rules still use their existing route
     // and door permissions to decide where NPCs can go.
     const index = indexes.get(world);

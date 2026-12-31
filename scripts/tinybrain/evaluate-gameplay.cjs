@@ -11,7 +11,7 @@ if ([dev, fresh, roleplay].filter(Boolean).length > 1) throw new Error('Choose o
 const rows = require(roleplay ? './gameplay-roleplay.json' : dev ? './gameplay-dev.json' : fresh ? './gameplay-fresh.json' : './gameplay-test.json');
 // Cross-check abstentions as well as precision. A model that asks about
 // every line can avoid choosing wrong while making a game unplayable.
-const limits = roleplay ? { total:32, single:0, compound:0, falsePauses:0 }
+const limits = roleplay ? { total:40, single:0, compound:0, falsePauses:0 }
     : dev ? { total:60, single:9, compound:17, falsePauses:0 }
     : fresh ? { total:60, single:12, compound:16, falsePauses:0 }
     : { total:140, single:26, compound:30, falsePauses:0 };

@@ -9969,6 +9969,11 @@ label[data-help] > span:first-child::after,
     #world-room-objects .tool-btn { min-height: 38px; }
 }
 
+#world-brain-mode { margin-left: auto; }
+@media (max-width: 760px) {
+    #world-room-quick-actions .tool-btn { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    #world-room-quick-actions #world-brain-mode { flex: 1.35; }
+}
 #world-brain-review[hidden] { display: none; }
 #world-brain-review { flex-wrap: wrap; margin-bottom: 6px; }
 #world-brain-review button:first-child { color: var(--accent); white-space: normal; overflow-wrap: anywhere; }

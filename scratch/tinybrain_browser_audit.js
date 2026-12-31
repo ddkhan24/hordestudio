@@ -69,7 +69,15 @@ server.serve_forever()
         };
         let loads = 0;
         page.on('request', req => { if (req.url().includes('tinybrain/model.bin')) loads++; });
-        assert.equal(await page.evaluate(() => HordeTinyBrain3.snapshot().status), 'off');
+        assert.equal(await page.evaluate(() => HordeTinyBrain3.snapshot().status), 'idle');
+        assert.equal(await page.evaluate(() => HordeTinyBrain3.snapshot().policy), 'assist');
+        assert.equal(await page.evaluate(() => HordeTinyBrain3.enabled('chat')), false);
+        await page.locator('#world-brain-mode').click();
+        assert.equal(await page.locator('#tb3-policy').inputValue(),'assist');
+        await page.locator('#labs-enabled').uncheck({force:true});
+        await page.locator('#labs-save-btn').click();
+        await page.waitForFunction(() => HordeTinyBrain3.snapshot().status === 'off');
+        assert.match(await page.locator('#world-brain-mode').innerText(), /off/i);
         await enabled('review');
         assert.equal(loads, 0);
         await page.evaluate(() => {

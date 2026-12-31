@@ -546,7 +546,8 @@ function worldResolvedIntentPeople(world, beforeSession, afterSession, input, ex
             const beliefs = globalThis.HordeNpcBeliefs;
             const observations = (beliefs?.project(npcState.observations).active || npcState.observations || []).map(item =>
                 typeof item === 'string' ? { text: item } : item)
-                .filter(item => item && (!excludedMessageId || item.msgId !== excludedMessageId));
+                .filter(item => item && item.allowedToShare !== false && item.allowed_to_share !== false
+                    && (!excludedMessageId || item.msgId !== excludedMessageId));
             const conversation = HordeWorldNarration.conversation(
                 beforeSession.history || afterSession.history, npc.id, excludedMessageId);
             const knowledgeQuery = [input, npcState.goal,
@@ -565,7 +566,8 @@ function worldResolvedIntentPeople(world, beforeSession, afterSession, input, ex
             return { id: npc.id, name: perceived?.name || npc.name,
                 ...(unknown ? { noLocationEvidence: true } : {}),
                 canHear: beliefs?.canSense(npc, npcState, 'hearing', world.perception?.channels?.hearing),
-                recollection: beliefs?.recall(npcState.observations, input) || undefined,
+                recollection: /[?？]|\b(?:ask|where|how do you know|tell me|remind me)\b/iu.test(input)
+                    ? beliefs?.recall(npcState.observations, input, conversation) || undefined : undefined,
                 ...(socialMemory ? { socialMemory } : {}),
                 ...(sees && displayed ? { displayedByPlayer: { name: displayed.name, detail: displayed.detail } } : {}),
                 ...(memory ? { objectMemory: memory } : {}),

@@ -320,6 +320,22 @@ function normalizeProposal(proposal, context = {}) {
             && proposal.steps.slice(0,originalIndex).some(prior => prior?.kind === 'observation'
                 && prior.target_id === step.target_ids[0] && /\b(?:read|reread|re-read|study|inspect|examine)\b/iu.test(prior.source_quote)))
             step = {kind:'observation', target_id:step.target_ids[0], source_quote:step.source_quote};
+        // A model can address a private reading question to the nearest
+        // character. Require a single document, a first-person question and
+        // no speech/address cues anywhere in this observation-only turn.
+        if (step.kind === 'question' && Array.isArray(step.target_ids) && step.target_ids.length === 1 && !step.recipient_id
+            && (!step.actor_id || step.actor_id === 'player') && !step.depends_on?.length
+            && /^(?:am i (?:missing|reading|seeing|understanding|imagining)|did i (?:miss|read|see)|do i (?:read|see)|what am i (?:missing|reading|looking at))\b/iu.test(source)
+            && !/["“”„«»]|(?:^|\s)['‘].+['’]|\b(?:you|your|ask\w*|said|tell\w*|call\w*|speak\w*|turn to|aloud|out loud|mutter\w*|whisper\w*|(?:i|and|then|to) say|say to)\b/iu.test(context.input)
+            && !/,\s*\p{Lu}[\p{L}'’-]*[,.!?]\s*$/u.test(source)
+            && (context.references || []).some(person => person?.id === step.target_ids[0] && person.type === 'npc')
+            && proposal.steps.every(other => other === step || ['context','observation'].includes(other?.kind))) {
+            const reading = proposal.steps.slice(0,originalIndex).filter(other => other?.kind === 'observation');
+            const book = reading.find(other => /\b(?:read|reread|re-read|study|compare)\b/iu.test(other.source_quote))?.target_id;
+            if (book && reading.every(other => other.target_id === book)
+                && (context.references || []).some(item => item?.id === book && item.type === 'item'))
+                step = { kind:'observation', target_id:book, source_quote:step.source_quote };
+        }
         // A short, actorless follow-up in an ongoing one-to-one dialogue is
         // addressed speech. The saved receipt supplies only the addressee ID;
         // no previous message text is sent to a model for this decision.

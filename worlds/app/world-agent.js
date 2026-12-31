@@ -64,7 +64,7 @@ function buildWorldAgentDigest(world, sess) {
 
     const recentPersonal = (0, __hordeExtractPorts__.sessionNpcs)(world, sess).flatMap(npc => {
         const actor = sess.entityStates?.[npc.id];
-        return (actor?.observations || []).filter(item => item?.id && item.eventId
+        return (globalThis.HordeNpcBeliefs?.project(actor?.observations).active || actor?.observations || []).filter(item => item?.id && item.eventId
             && item.sourceType === 'witnessed'
             && (sess.turnCount || 0) - (item.turn || 0) <= 8)
             .slice(-3).map(item => ({ npc_id: npc.id, observation_id: item.id,
@@ -88,7 +88,7 @@ function buildWorldAgentDigest(world, sess) {
         }) || [];
         const memories = globalThis.HordeNpcGoalActions?.relevantNpcMemories(
             actor, sess.worldNews || [], npc.id, choices, 3) ||
-            { observations: (actor.observations || []).slice(-3), knownNews: [] };
+            { observations: (globalThis.HordeNpcBeliefs?.project(actor.observations).active || actor.observations || []).slice(-3), knownNews: [] };
         const objectEvidence = (0, __hordeExtractPorts__.worldAgentLocalObjectEvidenceAllowed)()
             ? globalThis.HordeNpcGoalActions?.npcObjectEvidence(npc, view, sess) || []
             : [];
@@ -604,14 +604,17 @@ function advanceNpcJourney(world, sess, npc, absoluteMinute) {
     const path = Array.isArray(journey.path) && journey.path.length ? journey.path : [journey.originId, journey.destinationId];
     let index = Math.max(0, Math.min(path.length - 1, Number(journey.progressIndex) || 0));
     let reachedAt = Number.isFinite(Number(journey.segmentStartMinute))
-        ? Number(journey.segmentStartMinute) : Number(journey.departureMinute) || absoluteMinute;
+        ? Number(journey.segmentStartMinute)
+        : Number.isFinite(journey.departureMinute) ? journey.departureMinute : absoluteMinute;
     while (index < path.length - 1) {
         const fromId = path[index], toId = path[index + 1];
         const minutes = Array.isArray(journey.legTravelMinutes)
             ? Math.max(0, Number(journey.legTravelMinutes[index]) || 0)
             : (0, __hordeExtractPorts__.getWorldTravelLeg)(view, fromId, toId, sess, npc.id)?.travelTime || 0;
         if (absoluteMinute < reachedAt + minutes) break;
-        if (!(0, __hordeExtractPorts__.worldNpcJourneyEdge)(view, sess, npc.id, fromId, toId, journey.explore === true && index === 0)) {
+        const leg = (0, __hordeExtractPorts__.worldActorTravelLeg)(view, sess, npc.id, fromId, toId,
+            { explore: journey.explore === true && index === 0 });
+        if (!leg || leg.fare) {
             actor.location = (0, __hordeExtractPorts__.getLocationRef)(view, fromId)?.id || (0, __hordeExtractPorts__.getLocationRef)(view, journey.originId)?.id || null;
             actor.currentActivity = `Travel interrupted: route to ${toId} is closed or unknown.`;
             actor.currentActivitySource = 'journey';
@@ -707,88 +710,76 @@ function syncNPCSchedules(world, sess, options = {}) {
     const social = modules.livingWorld && modules.relationships && globalThis.HordeNpcSocial?.enabled(world);
     (0, __hordeExtractPorts__.normalizeLivingWorldState)(world, sess);
     const time = (0, __hordeExtractPorts__.getWorldTimeData)(world, sess);
-    const currentTimeStr = `${time.hours24.toString().padStart(2, '0')}:${time.mins.toString().padStart(2, '0')}`;
+    const now = time.currentTotalMinutes;
+    const from = Number.isSafeInteger(sess.lastScheduleMinute) ? sess.lastScheduleMinute
+        : Number.isSafeInteger(options.fromMinute) ? options.fromMinute : now;
+    const arrived = (npc, minute) => {
+        if ((0, __hordeExtractPorts__.advanceNpcJourney)(world, sess, npc, minute)) moveCount++;
+    };
     let moveCount = 0;
     let activeCount = 0;
 
     world.entities.forEach(ent => {
         if (ent.type !== 'npc' || !(0, __hordeExtractPorts__.isVisibleToSession)(ent, sess)) return;
-        if ((0, __hordeExtractPorts__.advanceNpcJourney)(world, sess, ent, time.currentTotalMinutes)) moveCount++;
-
-        // Travel is shared by background actions and schedules. Turning off
-        // appointments must not strand an already travelling actor.
-        if (!schedulesEnabled) return;
-        const hasTimelineOverride = Object.prototype.hasOwnProperty.call(sess.npcScheduleOverrides || {}, ent.id);
-        if (!world.hudConfig?.enableSchedules && !hasTimelineOverride) return;
-        const schedule = hasTimelineOverride
-            ? sess.npcScheduleOverrides[ent.id]
-            : ent.schedule;
-        if (ent.type !== 'npc' || !schedule || schedule.length === 0) return;
-        if (!(0, __hordeExtractPorts__.isVisibleToSession)(ent, sess)) return;               // other timeline's NPC
-        if (!(0, __hordeExtractPorts__.isNpcActive)(sess.entityStates[ent.id])) return;      // the dead keep no appointments
-
-        // Authored/imported world templates never pass through session
-        // normalization, so an out-of-range time reaches the clock comparison
-        // raw. Drop malformed blocks rather than let one become the fallback.
-        const usable = schedule.filter(block => (0, __hordeExtractPorts__.isValidScheduleTime)(block?.time));
-        if (usable.length === 0) return;
-
-        // Weekly routines are first-class. A block without `days` remains a
-        // daily block for backwards compatibility; weekday/weekend and named
-        // days let school, work, worship and leisure stop happening every day.
-        const today = usable.filter(block => (0, __hordeExtractPorts__.isScheduleBlockForWorldDay)(world, block, time.days));
-        const yesterday = usable.filter(block => (0, __hordeExtractPorts__.isScheduleBlockForWorldDay)(world, block, Math.max(1, time.days - 1)));
-        const sorted = [...today].sort((a, b) => a.time.localeCompare(b.time));
-        let activeBlock = null;
-
-        for (const block of sorted) {
-            if (block.time <= currentTimeStr) {
-                activeBlock = block;
+        const override = Object.hasOwn(sess.npcScheduleOverrides || {}, ent.id);
+        const schedule = override ? sess.npcScheduleOverrides[ent.id] : ent.schedule;
+        const actor = sess.entityStates[ent.id];
+        // Finishing a journey is independent of schedule and autonomy settings.
+        // Never double-dispatch residents that have their own physical planner.
+        if (!schedulesEnabled || !world.hudConfig?.enableSchedules && !override
+            || !Array.isArray(schedule) || !schedule.length || !(0, __hordeExtractPorts__.isNpcActive)(actor)
+            || modules.livingWorld && globalThis.HordeRpgSimulation?.profile(world, ent.id)
+            || actor?.asleep || actor?.unconscious || ['departed','unconscious','sleeping','asleep'].includes(actor?.status)
+            || actor?.errand && actor.goalWaitStatus !== 'appointment_due'
+            || actor?.followingPlayer || (0, __hordeExtractPorts__.isNpcPinned)(sess, actor)
+            || social && actor && globalThis.HordeNpcSocial.visiting(actor, now)) {
+            arrived(ent,now);
+            return;
+        }
+        // Keep the last two civil days for large clock edits. A new shift
+        // starts at its appointed minute, even inside a single long wait.
+        const blocks = [];
+        for (const block of schedule) {
+            if (!(0, __hordeExtractPorts__.isValidScheduleTime)(block?.time)) continue;
+            const [hour,minute] = String(block.time).split(':').map(Number);
+            const recurring = block.days ?? block.day;
+            for (const day of [time.days-1,time.days]) {
+                if (day===0 && recurring && (!Array.isArray(recurring) || recurring.length)) continue;
+                const at = (day-1)*1440 + hour*60 + minute;
+                if (at<=now && (0, __hordeExtractPorts__.isScheduleBlockForWorldDay)(world, block, Math.max(1,day)))
+                    blocks.push({at,block});
+            }
+        }
+        blocks.sort((a,b)=>a.at-b.at);
+        const state = sess.entityStates[ent.id] ||= { location: ent.startLocation || world.startLocationId };
+        const dispatch = (block,minute,final) => {
+            if (state.errand && (minute < state.errand.dutyAt || minute >= state.errand.deferUntil)) return;
+            if (state.journey || state.followingPlayer || (0, __hordeExtractPorts__.isNpcPinned)(sess, state)) return;
+            const loc = (0, __hordeExtractPorts__.getLocationRef)((0, __hordeExtractPorts__.worldForSession)(world, sess), block.locationId);
+            if (!loc) return;
+            if (final) activeCount++;
+            if (state.location !== loc.id) {
+                if (options.deferNpcDepartureIds?.has(ent.id) && state.location === sess.playerLocation) return;
+                if ((0, __hordeExtractPorts__.startNpcJourney)(world, sess, ent, loc, block.activity,
+                    minute, {source:'schedule'})) moveCount++;
             } else {
-                break;
+                delete state.scheduleBlockedReason;
+                if (['receipt','goal'].includes(state.currentActivitySource)
+                    && (state.currentActivityUntilTurn || 0) >= (sess.turnCount || 1)) return;
+                state.currentActivity = block.activity || '';
+                state.currentActivitySource = 'schedule';
+                delete state.currentActivityUntilTurn;
             }
+        };
+        for (const [index,{at,block}] of blocks.entries()) {
+            if (at<=from || at>=now || blocks[index+1]?.at===at) continue;
+            arrived(ent,at);
+            dispatch(block,at,false);
         }
-
-        if (!activeBlock) {
-            const prior = [...yesterday].sort((a, b) => a.time.localeCompare(b.time));
-            activeBlock = prior[prior.length - 1] || sorted[sorted.length - 1] || null;
-        }
-
-        if (activeBlock) {
-            if (!sess.entityStates[ent.id]) sess.entityStates[ent.id] = { location: ent.startLocation || world.startLocationId };
-            const entState = sess.entityStates[ent.id];
-
-            // ARBITRATION: the narrative outranks the timetable. If the DM moved
-            // this NPC recently, the schedule may not teleport them away.
-            if (social && globalThis.HordeNpcSocial.visiting(entState, time.currentTotalMinutes)) return;
-            if (globalThis.HordeRpgSimulation?.profile(world, ent.id)
-                && (0, __hordeExtractPorts__.normalizeWorldGameRules)(world).modules.livingWorld) return;
-            if (entState.followingPlayer === true || (0, __hordeExtractPorts__.isNpcPinned)(sess, entState)) return;
-
-            const loc = (0, __hordeExtractPorts__.getLocationRef)((0, __hordeExtractPorts__.worldForSession)(world, sess), activeBlock.locationId);
-            if (loc) activeCount++;
-            if (entState.journey) return;
-            if (loc && entState.location !== loc.id) {
-                // The player addresses this person in the current turn before
-                // a newly due appointment can start their departure, including
-                // someone whose existing journey just ended here.
-                // An existing journey and all later turns still advance.
-                if (options.deferNpcDepartureIds?.has(ent.id)
-                    && entState.location === sess.playerLocation) return;
-                if ((0, __hordeExtractPorts__.startNpcJourney)(world, sess, ent, loc, activeBlock.activity,
-                    time.currentTotalMinutes, { source: 'schedule' })) moveCount++;
-            } else if (loc) {
-                delete entState.scheduleBlockedReason;
-                if (entState.currentActivitySource === 'receipt'
-                    && (entState.currentActivityUntilTurn || 0) >= (sess.turnCount || 1)) return;
-                if (entState.currentActivitySource === 'goal'
-                    && (entState.currentActivityUntilTurn || 0) >= (sess.turnCount || 1)) return;
-                entState.currentActivity = activeBlock.activity || '';
-                entState.currentActivitySource = 'schedule';
-                delete entState.currentActivityUntilTurn;
-            }
-        }
+        arrived(ent,now);
+        if (blocks.length) dispatch(blocks.at(-1).block,now,true);
     });
+    sess.lastScheduleMinute = now;
     Object.assign(sess.livingWorldActivity, {
         turn: Math.max(sess.livingWorldActivity.turn || 0, Math.max(1, parseInt(sess.turnCount) || 1)),
         scheduleMoves: moveCount,

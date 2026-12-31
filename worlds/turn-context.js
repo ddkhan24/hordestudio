@@ -114,6 +114,12 @@ function circulatesAsWorldFact(event) {
         && !['told', 'suspected', 'believed'].includes(event.source_type)
         && !!String(event.evidence || '').trim();
 }
+function heardObservation(event, speech) {
+    if (event.type !== 'observation' || event.source_type !== 'told') return true;
+    return (speech || []).some(row => row.speaker === event.source_npc_id
+        && row.action_id === event.action_id && row.statement === (event.observation || event.evidence)
+        && row.listeners?.includes(event.actor_id));
+}
 function sceneMemory(draft, receiptId, location, turn) {
     if (Array.isArray(draft?.action_results) && Array.isArray(draft?.confirmed_effects)) {
         const outcomes = new Map(draft.action_results.map(item => [item.action_id, item.outcome]));
@@ -124,6 +130,8 @@ function sceneMemory(draft, receiptId, location, turn) {
                 || event.type === 'dialogue' && draft.confirmed_effects.some(effect =>
                     effect.action_id === event.action_id && effect.type === 'knowledge_share')
                 || outcomes.get(event.action_id) !== 'succeeded') return;
+            // A proposed listener might have left or been unable to hear.
+            if (!heardObservation(event, draft.speech_attributions)) return;
             const text = String(event.type === 'observation'
                 ? event.observation || event.evidence || '' : event.evidence || '').trim();
             if (!text) return;
@@ -487,7 +495,7 @@ function dialogueParagraphs(data, people, input, language) {
     });
 }
 
-root.HordeWorldTurnContext = { history, sceneMemory, eventAudience, circulatesAsWorldFact,
+root.HordeWorldTurnContext = { history, sceneMemory, heardObservation, eventAudience, circulatesAsWorldFact,
     coversObservation, conversationTarget, dialogueRequest, dialogueParagraphs,
     recall, loreForPrompt,
     historySources, sourceLinkedRecall, requestClauses, contextBudget, actionAffordances };

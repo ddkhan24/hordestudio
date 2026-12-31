@@ -25,7 +25,7 @@ function setupHordeLabs() {
             window.HordeLabs.configure((0, __hordeExtractPorts___.state).globalSettings.labs, { onDiagnostic: (0, __hordeExtractPorts___.recordLabsDiagnostic) });
             await (0, __hordeExtractPorts___.saveState)();
             (0, __hordeExtractPorts___.showToast)((0, __hordeExtractPorts___.state).globalSettings.labs.enabled
-                ? 'Horde Labs saved. Start in Shadow to calibrate your local model.'
+                ? next.runtime === 'tinybrain3' ? 'TinyBrain 3 settings saved.' : 'Horde Labs saved. Start in Shadow to calibrate your local model.'
                 : 'Horde Labs is off. Normal engine behavior is unchanged.', 'success');
         },
         toast: (0, __hordeExtractPorts___.showToast),

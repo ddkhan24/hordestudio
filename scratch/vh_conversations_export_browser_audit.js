@@ -81,7 +81,16 @@ const { chromium, launchOptions } = require('./browser_runtime').browserRuntime(
    companionSocialTab='clips';companionSocialPanelVisibility.set(companionSocialPanelKey(c),true);renderCompanionSocialPanel(c);
   });
   await page.waitForFunction(()=>getActiveCompanionTimeline('shared-life-fixture').vh2.clips?.some(j=>j.id==='missed-starter'));
-  await page.waitForFunction(()=>document.querySelectorAll('.companion-clip-card.ready video').length===3&&[...document.querySelectorAll('.companion-clip-card.ready video')].every(v=>v.videoWidth===64));
+  await page.waitForFunction(()=>document.querySelectorAll('.companion-clip-card.ready').length===3);
+  for(let i=0;i<3;i++){
+   const card=page.locator('.companion-clip-card.ready').nth(i);
+   await card.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+   await page.waitForFunction(index=>{
+    const card=document.querySelectorAll('.companion-clip-card.ready')[index];
+    return card?.classList.contains('is-active')&&card.querySelector('video')?.videoWidth===64;
+   },i);
+   assert.equal(await page.locator('.companion-clip-card.ready video').count(),1);
+  }
   await page.screenshot({path:require('node:path').join(require('node:os').tmpdir(), 'vh-chat-actions-starter-clips.png')});
   await page.evaluate(async()=>{const c=getCompanion('shared-life-fixture');await vh2Poll(c,getActiveCompanionTimeline(c.id),{force:true,throwOnError:true});});
   assert.equal(await page.locator('.companion-clip-card.ready').count(),3);

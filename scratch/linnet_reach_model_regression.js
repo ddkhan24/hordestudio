@@ -171,6 +171,19 @@ for (const blank of ['', '   ']) {
     assert(intent.validate(invalid,{input:open, references}).errors.length);
 }
 const held = [{ id: 'lr_flood_ledger', owner_id: 'player' }];
+// A live interpreter assigned a silent reading question to a bystander.
+const readAlone = "I read the Flood Ledger entries side by side. I can’t even say what the problem is.";
+const privateQuery = 'Am I missing something or do those times not match?';
+const readWith = (suffix, question=privateQuery) => intent.normalizeProposal({ protocol:'resolved_intent_v1', steps:[
+    {kind:'observation',target_id:held[0].id,source_quote:readAlone},
+    {kind:'question',target_ids:['lr_ivo'],source_quote:question,utterance:question,social_purpose:'conversation'}
+]}, {input:readAlone+' '+suffix,references:[{id:held[0].id,type:'item'},{id:'lr_ivo',type:'npc'}]}).steps;
+const silently = readWith(privateQuery);
+assert.equal(silently[1].kind,'observation');
+assert.match(read(readAlone+' '+privateQuery,held,silently),/Closed before warning/i);
+assert.equal(readWith('I ask him, “'+privateQuery+'”')[1].kind,'question');
+assert.equal(readWith('I ask him '+privateQuery)[1].kind,'question');
+assert.equal(readWith('What do you think?', 'What do you think?')[1].kind,'question');
 assert.match(read('I compare the signed Flood Ledger entries.', held), /signed times do not match/);
 assert.doesNotMatch(read('I compare the signed Flood Ledger entries.', []), /signed times do not match/);
 assert.doesNotMatch(read('I read the Witness Slip.'), /certified/i);

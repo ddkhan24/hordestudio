@@ -933,8 +933,22 @@ async function vh2SyncStarterClips(companion,timeline=getActiveCompanionTimeline
    if(!await companionVideoJobSource(clip))throw Error('Starter clip media is missing. Upload it again in Edit human → Social presence → Starter clips.');
    if(!existing)await vhUiCommand(timeline,'import_starter_clip',{clipId:clip.id,caption:clip.caption||'',ageDays:Number(clip.seedAgeDays)||0});
    const stored=normalizeCompanionVideoJob({...clip,...(timeline.vh2.clips||[]).find(j=>j.id===clip.id),assetId:clip.assetId,outputUrl:clip.outputUrl,bundledSrc:clip.bundledSrc,status:'ready'});
-   for(const t of state.companionTimelines?.[companion.id]?.sessions||[]){if(t.vh2?.worldId!==world)continue;const jobs=t.runtime.videoJobs||=[];const old=jobs.find(j=>j.id===clip.id);if(old)Object.assign(old,stored);else jobs.push(safeJsonClone(stored));}
-   if(getActiveCompanionTimeline(companion.id)===timeline)companion.videoJobs=timeline.runtime.videoJobs;
+   // Import the media once. Engagement belongs to each local session.
+   const active=getActiveCompanionTimeline(companion.id);
+   for(const t of state.companionTimelines?.[companion.id]?.sessions||[]){
+    if(t.vh2?.worldId!==world)continue;
+    const jobs=(t.runtime||={}).videoJobs||=[];
+    const old=jobs.find(j=>j.id===clip.id);
+    const prior=(t===active&&companion.videoJobs?.find(j=>j.id===clip.id))||old;
+    const copy=safeJsonClone(stored);
+    if(prior){
+     copy.likedByPlayer=prior.likedByPlayer;
+     copy.likeCount=prior.likeCount;
+     copy.comments=safeJsonClone(prior.comments||[]);
+    }
+    if(old)Object.assign(old,copy);else jobs.push(copy);
+    if(t===active)companion.videoJobs=jobs;
+   }
   }
   await saveVirtualHumansState();
  })();vh2StarterClipSyncLocks.set(world,task);
@@ -1028,7 +1042,17 @@ function vh2RenderSocial(companion,content,button,author=false){
     const signature=JSON.stringify([timeline.id,author,companionSocialTab,companion.name,companion.profilePhoto,posts,photos,link.agencyPaused,link.socialSettings,link.postBefore,link.photoBefore,companion.startingSocialPosts?.length]);
     if(content._vhFeedSignature===signature&&content.querySelector('.vh-feed-profile, [data-social-post]'))return;
     if(content.contains(document.activeElement)&&document.activeElement.matches('.vh-feed-comments input')){
-        document.activeElement.addEventListener('blur',()=>setTimeout(()=>{if(content.isConnected&&state.activeCompanionId===companion.id&&getActiveCompanionTimeline(companion.id)===timeline)renderCompanionSocialPanel(companion);},0),{once:true});
+        const input=document.activeElement;
+        if(!input._vhDeferredRefresh){
+            input._vhDeferredRefresh=true;
+            input.addEventListener('blur',()=>{
+                delete input._vhDeferredRefresh;
+                setTimeout(()=>{
+                    if(content.isConnected&&state.activeCompanionId===companion.id&&getActiveCompanionTimeline(companion.id)===timeline)
+                        renderCompanionSocialPanel(companion);
+                },0);
+            },{once:true});
+        }
         return;
     }
     content._vhFeedSignature=signature;

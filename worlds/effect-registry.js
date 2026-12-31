@@ -25,7 +25,10 @@ const technicalEffects = new Map(Object.entries({
         following: { type: 'boolean', description: 'True after an explicit NPC agreement to accompany the player; false when that NPC leaves.' } },
     ['actor_id', 'following'])),
     npc_goal_set: list(shape({ actor_id: field('Exact accepting NPC ID.'),
-        goal: field('Concrete accepted NPC objective.', 200) }, ['actor_id', 'goal'])),
+        goal: field('Concrete accepted NPC objective.', 200),
+        fetch_item_id: field('Only for a request to bring the player one named physical item. Pair with pickup_location_id.'),
+        pickup_location_id: field('Exact mapped pickup place named by the requester. Return to the room where they asked.')
+    }, ['actor_id', 'goal'])),
     interactable_transition: list(shape({ target_id: field('Exact object or door ID.'),
         to_state: field('Authored target state.', 80),
         actor_id: field('Exact acting player or NPC ID; defaults to player.') },
@@ -130,7 +133,7 @@ technicalEffects.get('knowledge_share').npcAction = {
             && session.entityStates[item.id].canHear !== false
             && beliefs.canSense(item, session.entityStates[item.id], 'hearing', world.perception?.channels?.hearing));
         const observations = beliefs.project(source?.observations).active.filter(item => item?.id
-            && item.allowedToShare !== false && item.text
+            && item.allowedToShare !== false && item.allowed_to_share !== false && item.text
             && ['witnessed', 'told', 'suspected', 'believed', 'public']
                 .includes(item.sourceType)).slice(-8);
         return recipients.slice(0, 8).flatMap(recipient => observations

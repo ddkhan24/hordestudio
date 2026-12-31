@@ -918,6 +918,15 @@ function render(ports, sourceWorld, sourceSession, world, session) {
         };
         quick.append(actions);
     }
+    if (root.HordeLabsUI?.worldControl) {
+        const mode = document.createElement('button');
+        mode.type = 'button';
+        mode.id = 'world-brain-mode';
+        if (!allowsLocalReading(world)) mode.dataset.dmOnly = 'true';
+        mode.className = 'tool-btn';
+        quick.append(mode);
+        root.HordeLabsUI.worldControl();
+    }
 }
 
 let reading = null;
@@ -959,7 +968,8 @@ async function interpret(ports,world,session,input,text,brain) {
     finally { input.removeEventListener('input', cancel); }
     if (generation !== brain.snapshot().generation && brain.snapshot().status !== 'unavailable') return stale;
     if (!current()) { result?.mark('stale'); return stale; }
-    if (result && !brain.current(result)) return stale;
+    if (!result) return next;
+    if (!brain.current(result)) return stale;
     if (binding.storyReason(result,command)) {
         result?.mark('abstained');
         return next;
@@ -1025,6 +1035,11 @@ async function interpret(ports,world,session,input,text,brain) {
         : action?.description;
     return showReview(proposed,clarification);
 }
+// Older action-capable Worlds predate the checkbox. Respect an explicit
+// opt-out and preserve freeform play in purely narrative Worlds.
+function allowsLocalReading(world) {
+    return world.actionRules?.unified ?? (world.gameRules?.profileId !== 'pure_narrative');
+}
 function submit(ports) {
     const world = ports.state.worlds.find(entry => entry.id === ports.state.activeWorldId);
     const session = ports.getCurrentWorldSession();
@@ -1034,7 +1049,7 @@ function submit(ports) {
     const text = input?.value;
     if (!text?.trim()) return false;
     const brain = root.HordeTinyBrain3;
-    const active = brain?.enabled('world') && root.HordeWorldActionBinding && !activeBout(session);
+    const active = allowsLocalReading(world) && brain?.enabled('world') && root.HordeWorldActionBinding && !activeBout(session);
     if (!active && !world.actionRules?.unified && !activeBout(session)) return false;
     if (reading?.session === session && reading.text === text) return Promise.resolve({ ok:false, reason:'busy' });
     clearReview();

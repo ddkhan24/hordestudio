@@ -152,7 +152,10 @@ function matchSpan(startIndex, openChar, closeChar, label, searchFrom = startInd
             lastSignificant = '`';
             continue;
         }
-        if (char === '/' && /[(,=:[!&|?{};\n+\-*%^~<>]/.test(lastSignificant || '\n')) {
+        // A regex literal may directly follow return. Treating its quotes as
+        // strings can swallow the closing brace and duplicate later declarations.
+        if (char === '/' && (/[(,=:[!&|?{};\n+\-*%^~<>]/.test(lastSignificant || '\n')
+            || lastSignificant === 'n' && /\breturn\s*$/.test(app.slice(Math.max(open, i - 64), i)))) {
             let inClass = false;
             for (i++; i < app.length; i++) {
                 if (app[i] === '\\') { i++; continue; }

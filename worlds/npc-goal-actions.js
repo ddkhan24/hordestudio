@@ -17,7 +17,7 @@ const GOAL_FIELDS = ['goal', 'goalStatus', 'goalProgress', 'goalDifficulty',
     'goalActionProposal', 'goalActionProgress', 'goalBlockedReason',
     'goalWaitStatus',
     'goalCompletion', 'goalCompletionProof', 'goalDeadlineTurn',
-    'goalResolvedTurn', 'goalLastAction'];
+    'goalResolvedTurn', 'goalLastAction', 'errand'];
 const copy = value => value === undefined ? undefined : structuredClone(value);
 const clamp = value => Math.max(0, Math.min(100, Number(value) || 0));
 const objectKey = value => String(value || '').normalize('NFKC').toLocaleLowerCase()
@@ -302,7 +302,7 @@ function selectNpcGoal(npc, world, session, turn, context = {}) {
             return target?.name?.length >= 3 && goal.toLocaleLowerCase()
                 .includes(target.name.toLocaleLowerCase());
         });
-        const executable = !!next || named || !!saved.goalActionProposal;
+        const executable = !!next || named || !!saved.errand || !!saved.goalActionProposal;
         const rules = priorityRuleScore(definition.priorityRules, npc,
             { ...state, ...saved }, world, session);
         const blocked = status === 'blocked' && (!saved.goalActionProgress?.effect ||
@@ -780,6 +780,11 @@ function goalCompletionProof(npc, step, world, session, event) {
             && condition.all.every(matches);
         if (Array.isArray(condition.any)) return condition.any.length > 0
             && condition.any.some(matches);
+        if (condition.type === 'deliver_to_player')
+            return event.type === 'inventory' && event.action === 'give' && event.from_id === npc.id
+                && event.item_id === condition.itemId && event.to_id === 'player'
+                && session.playerLocation === condition.room && state.location === condition.room
+                && npcGoalStepSatisfied(npc,step,world,session);
         if (condition.type === 'actor_location')
             return state.location === condition.locationId;
         if (condition.type === 'inventory_contains')

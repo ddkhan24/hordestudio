@@ -254,7 +254,13 @@ function visit(w,s,npc,minute,path) {
     if (state.location === data.visit.place) return null;
     const presentFriend = w.entities.some(n => n.id !== npc.id && n.id !== plan.other && n.type === 'npc'
         && s.entityStates[n.id]?.location === state.location && available(w,s,n) && trust(s,npc.id,n.id) > 15);
-    if (presentFriend) return null;
+    // A chance encounter can pause a visit, but a busy friend must not
+    // trap the traveller in this room until the whole plan expires.
+    if (presentFriend && !data.visit.pausedAt) {
+        data.visit.pausedAt = state.location;
+        data.visit.resume = minute + 5;
+    }
+    if (presentFriend && state.location === data.visit.pausedAt && minute < data.visit.resume) return null;
     const next = path(state.location,data.visit.place)?.[1];
     if (!next) {
         stopVisit(state,minute,'route_closed');
@@ -282,7 +288,8 @@ function reached(state,minute) {
 }
 function visiting(state,minute) {
     const data = state.socialLife;
-    return data?.visit?.until >= minute || data?.holdUntil >= minute && data?.plan?.type === 'await_help';
+    return strain(state) < 80 && (data?.visit?.until >= minute && data.plan?.type === 'seek_ally'
+        && minute <= data.plan.due || data?.holdUntil >= minute && data?.plan?.type === 'await_help');
 }
 
 

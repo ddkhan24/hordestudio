@@ -1,6 +1,16 @@
 /* Existing implementation relocated; live application ports. */
 (function (__hordeExtractRoot_____) {
 function create(__hordeExtractPorts_____) {
+// Project the actual simulation clock without advancing the live snapshot.
+function worldSceneClock(world, session) {
+    const ports = __hordeExtractPorts_____;
+    const copy = { ...session };
+    const clock = ports.getWorldTimeData(world, copy);
+    return { day:clock.days, weekday:ports.getWorldWeekday(world, clock.days),
+        date:globalThis.HordeWorldTime.calendar(world.hudConfig?.startDate, clock.days)?.date,
+        localTime:String(clock.hours24).padStart(2,'0') + ':' + String(clock.mins).padStart(2,'0'),
+        period:globalThis.HordeWorldTime.period(clock.hours24), weather:ports.getWorldWeather(world, copy).label };
+}
 // A room action has already succeeded. This request cannot submit tools,
 // edit history, advance the clock, or trigger another turn on failure.
 async function narrateRoomAction(world, session, action, result, signal, lastDescription) {
@@ -36,6 +46,7 @@ async function narrateRoomAction(world, session, action, result, signal, lastDes
                     ? HordeWorldSceneControls.placement(entity, facts.room, session) : '' };
         }
     }
+    facts.clock = worldSceneClock(world, session);
     if (lastDescription) facts.previous.push(lastDescription);
     const { request, focus } = HordeWorldNarration.roomRequest(model, ports.worldOutputLanguageInstruction(world),
         action.kind === 'look' ? 'Look around.' : text.slice(0, 450), view, session, scene, facts, action.kind);
@@ -1611,6 +1622,7 @@ async function executeWorldTurn(commandOrReroll = null) {
                 && !witnessedMovement.length ? sceneFacts.previous : [],
             currentLocation: arrival.locationId,
             currentLocationName: arrival.locationName,
+            clock: worldSceneClock(canonicalWorld, afterSession),
             currentOutfit: String(afterSession.outfit || '').slice(0,240),
             removedClothing: globalThis.HordeWorldActionBinding?.setAside(afterSession) || [],
             playerActivity: String(afterSession.playerActivity || '').slice(0, 180),
@@ -1746,9 +1758,16 @@ async function executeWorldTurn(commandOrReroll = null) {
             truncated: false, flushed: false
         };
         const savedKernel = isPlainObject(world.kernel) ? { ...world.kernel } : {};
+        // A legacy outfit shortcut used to run before travel was authorized.
+        // Resolve a mixed request on the transactional path, including rerolls.
+        const pendingText = isReroll ? sess.history?.findLast(row => row.role === 'user')?.text
+            : !command && document.getElementById('world-user-input')?.value;
+        const mixedTravel = !!pendingText && !structuredExit
+            && /\b(?:go|head|step|walk|enter|travel|climb|run|cross|return|downstairs|upstairs|once inside|when i get|after i arrive)\b/iu.test(pendingText)
+            && /\b(?:chang(?:e|ed|ing)|dress|put on|take off|slip|wear|undress|remove|outfit|clothes)\b/iu.test(pendingText);
         linkedWorldTurn = world.kernel?.enabled !== false
             && world.kernel?.sceneDrafts !== false
-            && world.kernel?.sceneDraftProtocol === 'scene_draft_v3'
+            && (world.kernel?.sceneDraftProtocol === 'scene_draft_v3' || mixedTravel && savedKernel.resolveFirst !== false)
             && !['init', 'look', 'continue'].includes(command);
         if (linkedWorldTurn) {
             const missingModules = ['HordeWorkingState', 'HordeEffectRegistry',
@@ -1758,7 +1777,12 @@ async function executeWorldTurn(commandOrReroll = null) {
             if (missingModules.length) throw Object.assign(new Error(
                 `Required World modules were not loaded: ${missingModules.join(', ')}. Restart the local HordeStudio server and reload this page before retrying.`),
                 { code: 'WORLD_MODULES_MISSING' });
+            // Normalize legacy or partial rule profiles once before the
+            // transactional copy. Otherwise filling defaults in the copy
+            // looks like an unauthorized rule edit at commit time.
+            (0, __hordeExtractPorts_____.normalizeWorldGameRules)(world);
             world = (0, __hordeExtractPorts_____.safeJsonClone)(world);
+            if (mixedTravel) world.kernel = { ...savedKernel, sceneDraftProtocol:'scene_draft_v3' };
             sess = (0, __hordeExtractPorts_____.safeJsonClone)(sess);
         }
         __hordeExtractPorts_____.worldTurnPersistenceFence = {
@@ -2150,7 +2174,7 @@ async function executeWorldTurn(commandOrReroll = null) {
                 if (doorResult?.committed) committedDoor = doorResult;
                 arrivalContext += (0, __hordeExtractPorts_____.worldDoorOpeningContext)(doorResult);
             }
-            const outfitResult = linkedWorldTurn ? null : (0, __hordeExtractPorts_____.applyPlayerOutfitIntent)(sess, userInput)
+            const outfitResult = linkedWorldTurn || mixedTravel ? null : (0, __hordeExtractPorts_____.applyPlayerOutfitIntent)(sess, userInput)
                 || (labsWorldFrame?.candidate?.intent === 'outfit'
                     && labsWorldFrame.candidate.phase === 'completed'
                     && Number(labsWorldFrame.candidate.confidence) >= 0.72
@@ -2189,7 +2213,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             if (doorResult?.committed) committedDoor = doorResult;
             arrivalContext += (0, __hordeExtractPorts_____.worldDoorOpeningContext)(doorResult);
         }
-        if (!linkedWorldTurn) (0, __hordeExtractPorts_____.applyPlayerOutfitIntent)(sess, userInput)
+        if (!linkedWorldTurn && !mixedTravel) (0, __hordeExtractPorts_____.applyPlayerOutfitIntent)(sess, userInput)
             || (labsWorldFrame?.candidate?.intent === 'outfit'
                 && labsWorldFrame.candidate.phase === 'completed'
                 && Number(labsWorldFrame.candidate.confidence) >= 0.72
@@ -2436,7 +2460,7 @@ async function executeWorldTurn(commandOrReroll = null) {
             boundaryStr = `\nKNOWLEDGE BOUNDARY — ${npc.name} missed ${unwitnessedCount} recent scene(s)${wasAsleep ? ' and was asleep during part of the story' : ''}. Do not transfer unseen events or unknown place names into this NPC's knowledge. They learn only by a visit or a verified telling.`;
         }
 
-        const selectedObservations = (0, __hordeExtractPorts_____.selectWorldNpcKnowledge)((globalThis.HordeNpcBeliefs?.project(obs).active || obs).filter(o =>
+        const selectedObservations = (0, __hordeExtractPorts_____.selectWorldNpcKnowledge)(obs.filter(o =>
             o.allowedToShare !== false && o.allowed_to_share !== false
             && String(o.text || '').trim() !== String(submittedInput || userInput).trim()),
         [userInput, entState.goal, goalStep].filter(Boolean).join(' '));
@@ -2649,18 +2673,10 @@ Characters in this world are NOT omniscient. They only know what they have perso
     const exactTimeStr = `${hours12}:${mins.toString().padStart(2, '0')} ${ampm}`;
     const weekdayName = (0, __hordeExtractPorts_____.getWorldWeekday)(world, days);
 
-    // Ambient weather: deterministic per world+day (stable within a day,
-    // shifts across days) — flavor only, the DM decides how much it matters.
     const weather = (0, __hordeExtractPorts_____.getWorldWeather)(world, sess).label;
+    const dated = globalThis.HordeWorldTime.calendar(world.hudConfig?.startDate, days);
+    const period = globalThis.HordeWorldTime.period(hours24);
 
-    let period = 'Midday';
-    if (hours24 >= 22 || hours24 < 5) period = 'Deep Night';
-    else if (hours24 >= 5 && hours24 < 7) period = 'Dawn / Early Morning';
-    else if (hours24 >= 7 && hours24 < 12) period = 'Morning';
-    else if (hours24 >= 12 && hours24 < 14) period = 'Noon / Midday';
-    else if (hours24 >= 14 && hours24 < 17) period = 'Afternoon';
-    else if (hours24 >= 17 && hours24 < 19) period = 'Late Afternoon / Sunset';
-    else if (hours24 >= 19 && hours24 < 22) period = 'Evening / Nightfall';
 
     // New Session Setup: the player's stated preferences for this timeline.
     let storyPrefsPrompt = '';
@@ -2741,7 +2757,7 @@ CURRENT WORLD STATE:
 Location: ${locName} (id: "${sess.playerLocation}")
 Canonical Scene Frame (authoritative): ${JSON.stringify(canonicalSceneFrame)}
 Recent Committed/Tracked Events: ${recentCanonicalEvents.length ? JSON.stringify(recentCanonicalEvents) : 'None yet'}
-Time: ${exactTimeStr} (${period}, ${weekdayName}, Day ${days})
+Time: ${exactTimeStr} (${period}, ${weekdayName}, Day ${days})${dated ? ' · ' + dated.date : ''}
 Weather: ${weather} — weave it into descriptions where natural; it may subtly affect NPC moods and outdoor scenes.
 Description: ${promptLocationDescription}${locHidden}
 Exits: ${locExits}
@@ -3810,7 +3826,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
         if (serverBoundTurns) draftInstruction += '\nREGISTERED FOLLOW CONDITION: following_player is also a registered state_conditions fact. Use subject_id set to the NPC, operator:"equals", value:"true" to gate a move on that NPC already agreeing. For an ongoing escort, npc_follow is the typed effect; include the NPC\'s exact spoken agreement as speech.quote and a completed escort join event in the same action. A player invitation alone is never consent.';
         if (serverBoundTurns) draftInstruction += '\nIN-TURN NPC DECISION: When a later player step depends on an NPC reply, put that NPC reaction after the initiating player action by setting reactions[].after_action_index to its zero-based player action index. The engine executes that reaction before later player actions. Consent in prose alone does not set following_player. If the NPC voluntarily agrees to follow, the reaction must carry a supported npc_follow effect, a matching completed escort event, and the NPC\'s explicit consenting speech; only then may a later move require following_player:true. If the NPC refuses or no such effect is confirmed, the later move must not include the NPC. A door opening needs its own interactable_transition effect and matching completed environment event before travel. Reactions without after_action_index occur after all player actions.';
         if (serverBoundTurns) draftInstruction += '\nCOMPOUND EFFECT SHAPE: A resolved door-opening plus travel step needs an effects OBJECT, not effects:[]: {"interactable_transition":[{"target_id":"<actual door ID>","to_state":"open"}],"actor_move":[{"actor_id":"player","to_location_id":"<actual destination ID>"}]}. Replace placeholders with existing IDs. Put the matching completed environment and movement events in that action response. A companion needs a matching movement event and either a verified follower relation or explicit companion_ids after that NPC consented. If you cannot supply these validated effects, describe the attempt without claiming the opening or arrival.';
-        if (serverBoundTurns) draftInstruction += '\nNPC TASK ACCEPTANCE: An NPC request is player speech, not a completed task. If a present NPC actually accepts a concrete objective, put their quoted acceptance in a reaction after that speech action, add npc_goal_set with that NPC actor_id and concise goal, and add a completed quest event with the NPC as actor_id and action:"accept". The engine requires the NPC\'s own quoted agreement and stores the goal for later World ticks. A refusal has no npc_goal_set or completed quest event. Subsequent pickup, door and travel steps still need their own typed Effects and Events.';
+        if (serverBoundTurns) draftInstruction += '\nNPC TASK ACCEPTANCE: An NPC request is player speech, not a completed task. If a present NPC actually accepts a concrete objective, put their quoted acceptance in a reaction after that speech action, add npc_goal_set with that NPC actor_id and concise goal, and add a completed quest event with the NPC as actor_id and action:"accept". The engine requires the NPC\'s own quoted agreement and stores the goal for later World ticks. A refusal has no npc_goal_set or completed quest event. For a request to bring the player an item from a named place, include fetch_item_id and pickup_location_id on npc_goal_set if both exact IDs are known. Include player in the listeners of the explicit acceptance. Name the item and place in the goal. A follower leaves the party for this errand and rejoins on delivery. The NPC may decline or delay for an appointment. Agree on returning to this room. Never narrate pickup, travel or handoff ahead of their committed events.';
         if (serverBoundTurns) draftInstruction = draftInstruction.replace(
             'If a registered check is required, propose one pending_check action with its checks effect and stop before its outcome.',
             'If an optional dice check is explicitly needed, propose one pending_check action with its checks effect and stop before its outcome. World-authored universal checks are evaluated automatically and require no checks effect.');
@@ -5020,6 +5036,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                         field.value = [...(field.value || []), ...confirmedEvents
                             .filter(event => event.status === 'completed'
                                 && event.type !== 'resource_cost'
+                                && HordeWorldTurnContext.heardObservation(event, committedSpeech)
                                 && linked.outcomes.get(event.action_id) === 'succeeded')
                             .map(event => ({ ...event, committed: true,
                                 turn: Number(prepared.session.turnCount) || 1,
@@ -5093,6 +5110,7 @@ ${directorNotesRequired ? 'Keep the required Plot Momentum block inside the fina
                         confirmedEvents.forEach((event, index) => {
                             if (event.status !== 'completed'
                                 || event.type === 'resource_cost'
+                                || !HordeWorldTurnContext.heardObservation(event, committedSpeech)
                                 || linked.outcomes.get(event.action_id) !== 'succeeded') return;
                             // A confirmed report is already delivered by its
                             // registered reducer to one named recipient.

@@ -67,14 +67,19 @@ function canSeeHere(world, session, npc, locationId = session.playerLocation) {
             && entry?.senses?.sight !== false && entry?.senses?.sight?.enabled !== false)
         && finite(state.senses?.sight?.threshold ?? npc.senses?.sight?.threshold, finite(config?.threshold, 0)) <= 2;
 }
-function localWitnesses(world, session, event) {
-    if (event.status !== 'completed' || !event.location_id || matchingRule(world, event)) return [];
+function inSession(npc, session) {
+    return npc.id !== session.playerEntityId && (!npc.sessionOrigin || npc.sessionOrigin === session.id)
+        && !(session.originId && npc.playerOriginIds?.includes(session.originId));
+}
+function actorVisible(world, session, event) {
     const actor = event.actor_id === 'player' ? session.playerState
-        : world.entities.find(entity => entity.id === event.actor_id);
-    if (![actor, actor?.properties, session.entityStates?.[event.actor_id]].every(visible)) return [];
-    return world.entities.filter(npc => npc.id !== event.actor_id
-        && npc.id !== session.playerEntityId && (!npc.sessionOrigin || npc.sessionOrigin === session.id)
-        && !(session.originId && npc.playerOriginIds?.includes(session.originId))
+        : (world.entities || []).find(entity => entity.id === event.actor_id);
+    return [actor, actor?.properties, session.entityStates?.[event.actor_id]].every(visible);
+}
+function localWitnesses(world, session, event) {
+    if (event.status !== 'completed' || !event.location_id || matchingRule(world, event)
+        || !actorVisible(world, session, event)) return [];
+    return world.entities.filter(npc => npc.id !== event.actor_id && inSession(npc, session)
         && canSeeHere(world, session, npc, event.location_id)).map(npc => npc.id);
 }
 // Derive only the public, physical part of a confirmed action. Never use
@@ -134,7 +139,8 @@ function perceiveConfirmedEvent(world, session, event, options = {}) {
         const strength = Math.max(0, Math.min(32, finite(stimulus.strength, 0)));
         if (!strength) continue;
         const reached = reach(world, session, origin, channel, strength, config);
-        for (const npc of (world.entities || []).filter(item => item.type === 'npc')) {
+        const actorHidden = stimulus.identifiesActor === true && !actorVisible(world, session, event);
+        for (const npc of (world.entities || []).filter(item => item.type === 'npc' && inSession(item, session))) {
             const state = session.entityStates?.[npc.id];
             const place = state?.location;
             if (!place || !reached.has(place) || state.status === 'dead' || state.status === 'gone') continue;
@@ -143,12 +149,9 @@ function perceiveConfirmedEvent(world, session, event, options = {}) {
             const threshold = Math.max(0, finite(state.senses?.[channel]?.threshold
                 ?? npc.senses?.[channel]?.threshold, finite(config.threshold, 0)));
             if (reached.get(place) < threshold) continue;
-            if (channel === 'sight' && (state.visible === false || npc.visible === false)) continue;
+            if (channel === 'sight' && ![npc, npc.properties, state].every(visible)) continue;
             // Remote observers never inherit the local description implicitly.
             // An author must supply what that channel reveals at a distance.
-            const actorHidden = stimulus.identifiesActor === true
-                && (session.entityStates?.[event.actor_id]?.visible === false
-                    || (world.entities || []).find(item => item.id === event.actor_id)?.visible === false);
             const text = String(actorHidden ? stimulus.hiddenText || ''
                 : place === origin ? stimulus.text : stimulus.remoteText || '').trim().slice(0, 500);
             if (!text) continue;

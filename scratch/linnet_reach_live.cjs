@@ -263,7 +263,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             else {
                 await page.locator('#world-user-input').fill(input);
                 await page.locator('#world-send-btn').click();
-                if (job.tinyBrain) await page.waitForFunction(()=>!HordeTinyBrain3.snapshot().pending
+                await page.waitForFunction(()=>!HordeTinyBrain3.snapshot().pending
                     && !document.querySelector('#world-user-input[aria-busy="true"]'));
                 if ((job.acceptSuggestions || confirmSteps.includes(run.turns.length)) && await page.locator('#world-brain-review').isVisible()) {
                     const suggested = page.locator('#world-brain-review > button:first-child');
@@ -349,6 +349,10 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
             if (job.freePlay && current.issues?.length) fail('Physical ledger inconsistency.');
             if (job.freePlay && (!current.locationName || current.place !== current.locationName || current.mobilePlace !== current.locationName))
                 fail('Desktop or mobile location disagrees with saved scene.');
+            if (current.calls.some(c=>c.blocked)) {
+                fail('Test runner guard stopped this request. Check the call limit, spend and request shape.');
+                break;
+            }
             if (job.tinyBrain === 'assist' && job.trace && input !== '@reload' && !job.acceptSuggestions
                 && (!job.freePlay || current.brain?.outcome === 'applied')) {
                 // One optional description follows a successful plan. A
@@ -369,7 +373,7 @@ async function visit(browser, {model, steps, name, expect = {}, dialogue = {}, w
                 fail(current.error.slice(0, 200) || 'Invalid interpretation or frozen turn.');
                 break;
             }
-            if (current.calls.some(c=>c.blocked||[401,402,403].includes(c.status))
+            if (current.calls.some(c=>[401,402,403].includes(c.status))
                 || current.calls.length && !current.calls.some(c=>c.status===200) && !current.added) {
                 fail('Provider unavailable or live test limit reached.');
                 break;

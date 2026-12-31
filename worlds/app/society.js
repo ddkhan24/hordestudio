@@ -397,7 +397,7 @@ function addNpcKnowledge(world, sess, npcRef, raw, defaults = {}) {
     if (!entry) return null;
     if (!Array.isArray(entState.observations)) entState.observations = [];
     if (entry.sourceType === 'told' && !entry.belief) {
-        const fact = globalThis.HordeNpcBeliefs?.assertion(entry.text);
+        const fact = globalThis.HordeNpcBeliefs?.deliveredClaim(entry, entState.observations);
         if (fact) entry.belief = fact;
     }
     const duplicate = entState.observations.find(item => item.id === entry.id
@@ -1647,12 +1647,14 @@ function spreadWorldKnowledge(world, npcIndex, sess, turn) {
                 if (knows.has(listenerId) || item.knownBy.length >= 40) continue;
                 if ((0, __hordeExtractPorts.stableWorldRoll)(`${sess.id}|gossip|${item.id}|${listenerId}|${locationId}|${turn}`) < 0.4) {
                     const speakerId = npcIds.find(id => knows.has(id)
+                        && (!beliefs || beliefs.canSense(world?.entities?.find(n => n.id === id),
+                            sess.entityStates?.[id], 'speech'))
                         && (!social || eligible.has(id) && eligible.has(listenerId)
                             && social.allowedToShare(sess,id,listenerId)));
                     if (!speakerId) continue;
                     const sources = sess.entityStates?.[speakerId]?.observations || [];
                     const prior = sources.find(o => o.eventId && (o.eventId === item.eventId || o.eventId === item.id));
-                    if (prior && (prior.allowedToShare === false || prior.contradicted
+                    if (prior && (prior.allowedToShare === false || prior.allowed_to_share === false || prior.contradicted
                         || beliefs && !beliefs.project(sources).active.includes(prior))) continue;
                     item.knownBy.push(listenerId);
                     knows.add(listenerId);

@@ -12,8 +12,9 @@
     const diagnosticOnce = new Set();
 
     const DEFAULT_CONFIG = Object.freeze({
-        enabled: false,
-        runtime: 'needle',
+        enabled: true,
+        runtime: 'tinybrain3',
+        tinyBrain3: Object.freeze({ policy:'assist', world:true }),
         baseUrl: 'http://127.0.0.1:11434/v1',
         apiKey: '',
         model: '',
@@ -69,7 +70,9 @@
     }
 
     function normalizeConfig(raw) {
-        const source = plainObject(raw) ? raw : {};
+        // Only a new configuration opts into the bundled World interpreter.
+        // Keep existing runtimes, disabled installs and observation settings.
+        const source = plainObject(raw) && Object.keys(raw).length ? raw : DEFAULT_CONFIG;
         const policies = plainObject(source.policies) ? source.policies : {};
         const policy = value => ['off', 'shadow', 'assist', 'audit'].includes(value) ? value : 'off';
         return {

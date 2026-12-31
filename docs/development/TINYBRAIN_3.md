@@ -29,7 +29,7 @@ The selected six-layer MiniLM was trained on 89,615 synthetic examples, includin
 | Development, 60 lines | 9 / 9 | 17 / 17 | 14 / 14 | 0 / 20 | 0 |
 | Regression, 140 lines | 26 / 26 | 30 / 30 | 38 / 38 | 0 / 46 | 0 |
 | Additional challenge, 60 lines | 12 / 12 | 16 / 16 | 20 / 20 | 0 / 12 | 0 |
-| Roleplay, 32 lines | — | — | 8 / 8 | 0 / 24 | 0 |
+| Roleplay, 40 lines | — | — | 10 / 10 | 0 / 30 | 0 |
 
 These are the exported model and World binding rules running in [synthetic reference rooms](../../scripts/tinybrain/evaluate-gameplay.cjs). The evaluator checks action order and target identity. It simulates only the room and inventory changes needed to test binding. Browser tests exercise actual commits, schedules, storage and rollback. All evaluation lines were excluded from training by normalized exact text. Template families can overlap. The additional 60 lines were written after checkpoint selection. The first pass held 19 of 20 ambiguous inputs. A guard for competing directions fixed “I hit the stairs going up, or down if someone calls.” All three sets now serve as regressions. They do not estimate an error rate for unseen players.
 
@@ -89,6 +89,10 @@ node scripts/tinybrain/evaluate-gameplay.cjs "$work"/candidate-*.bin
 ```
 
 Compare the quantized candidates before replacing the runtime file. Hardware and library changes can alter weights. Update the model, worker digest and cache keys together. Keep the license and attribution in the package. Verify the actual archive in a fresh profile before distributing a candidate.
+
+### World defaults and fallback
+
+The World control reflects the Labs policy and the World's action settings. An explicit `actionRules.unified: false` keeps typed actions on the DM path. Legacy pure narrative Worlds also default to DM handling. New Labs configurations use the packaged worker in Assist mode only for Worlds. A missing prediction, unavailable worker or overlong draft falls through with the original text. Tests for a particular DM transport can opt out in the fixture. Tests of normal play should wait for both the composer busy flag and the World turn to clear.
 
 ## Reproduce the playtests
 

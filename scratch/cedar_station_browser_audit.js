@@ -114,8 +114,9 @@ server.serve_forever()
             await wait.click();
             await page.waitForFunction(version => getCurrentWorldSession().worldStateVersion > version && !worldMutationInProgress, previous);
             if (!index) {
-                const journey = await page.evaluate(() => getCurrentWorldSession().entityStates.cs_samira.journey);
-                assert.equal(journey?.destinationId, 'cs_landing');
+                const actor = await page.evaluate(() => getCurrentWorldSession().entityStates.cs_samira);
+                assert.equal(actor.location, 'cs_landing', '17:10 departure plus two minutes must finish before 17:14');
+                assert(!actor.journey);
             }
         }
         const afterShift = await page.evaluate(() => {

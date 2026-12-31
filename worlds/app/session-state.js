@@ -113,9 +113,9 @@ function resetWorldTimeline(world, sess) {
         const location = world.locations.find(item => item.id === npc.startLocation || item.name === npc.startLocation);
         sess.entityStates[npc.id] = { location: location?.id || defaultStartId, observations: [] };
     });
+    sess.lastScheduleMinute = (0, __hordeExtractPorts.getWorldTimeData)(world, sess).currentTotalMinutes;
     (0, __hordeExtractPorts.tickNpcVitals)(world, sess,
-        (0, __hordeExtractPorts.sessionNpcs)(world, sess),
-        (0, __hordeExtractPorts.getWorldTimeData)(world, sess).currentTotalMinutes);
+        (0, __hordeExtractPorts.sessionNpcs)(world, sess), sess.lastScheduleMinute);
     (0, __hordeExtractPorts.seedAuthoredItemStates)(world, sess);
     (world.hudConfig?.stats || []).forEach(stat => { sess.playerStats[stat.id] = stat.value; });
     (0, __hordeExtractPorts.normalizePlayerRulesState)(world, sess);
@@ -640,14 +640,18 @@ function processStructuredActions(args) {
                 secrets: [],
                 sessionOrigin: sess.id
             };
-            // Link exits both ways to an anchor (stated connection, else current location)
+            // A missing legacy anchor means here. An explicit bad anchor
+            // must not create a shortcut to the player's current room.
             const visibleLocations = (0, __hordeExtractPorts.sessionLocations)(world, sess);
-            const anchor = (li.connects_to && (0, __hordeExtractPorts.findFuzzyLocation)(li.connects_to, visibleLocations))
-                || visibleLocations.find(l => l.id === sess.playerLocation);
+            const key = String(li.connects_to || '').trim().toLowerCase();
+            const matches = key ? visibleLocations.filter(place => place.id.toLowerCase() === key
+                || place.name?.trim().toLowerCase() === key) : visibleLocations.filter(place => place.id === sess.playerLocation);
+            if (matches.length !== 1) return;
+            const anchor = matches[0];
             const mapParent = li.parent_location_id && (0, __hordeExtractPorts.findFuzzyLocation)(li.parent_location_id, visibleLocations);
             if (mapParent) newLoc.parentLocationId = mapParent.id;
             if (anchor) {
-                newLoc.exits.push(`to ${anchor.name}`);
+                newLoc.exits.push({ targetLocationId:anchor.id });
                 (0, __hordeExtractPorts.addSessionDynamicExit)(sess, anchor.id, newLoc.name);
             }
             world.locations.push(newLoc);

@@ -74,6 +74,15 @@ function recordWorldTurnCommit(world, sess, validation, actionResult, source = '
         world_state_version: sess.worldStateVersion,
         committed: false
     }));
+    // Keep the witness list used by later recall consistent with delivery.
+    // Engine room actions have already resolved their audience at action time.
+    if (source !== 'engine_room_action' && globalThis.HordeWorldPerception) {
+        for (const event of committedEvents) {
+            if (!Array.isArray(event.witnessed_by) || ['observation', 'dialogue'].includes(event.type)) continue;
+            const local = globalThis.HordeWorldPerception.localWitnesses(world, sess, event);
+            event.witnessed_by = event.witnessed_by.filter(id => id === 'player' || id === event.actor_id || local.includes(id));
+        }
+    }
     sess.turnEvents.push(...committedEvents, ...informationalEvents);
     sess.turnEvents = sess.turnEvents.slice(-1200);
     if (!Array.isArray(sess.playerKnownEvents)) sess.playerKnownEvents = [];
@@ -90,8 +99,7 @@ function recordWorldTurnCommit(world, sess, validation, actionResult, source = '
             }
             const entState = sess.entityStates?.[witnessId];
             if (!entState || event.type === 'dialogue') return;
-            if (source !== 'engine_room_action' && witnessId !== event.actor_id
-                && !globalThis.HordeWorldPerception?.localWitnesses(world, sess, event).includes(witnessId)) return;
+            if (source !== 'engine_room_action' && witnessId !== event.actor_id && !globalThis.HordeWorldPerception) return;
             (0, __hordeExtractPorts___.addNpcKnowledge)(world, sess, witnessId, {
                 id: `obs_${event.id}`,
                 eventId: event.id,

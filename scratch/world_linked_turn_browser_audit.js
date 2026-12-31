@@ -43,7 +43,8 @@ const root = path.resolve(__dirname, '..');
             state.apiKey = 'offline';
             state.globalSettings.apiProvider = 'local';
             state.globalSettings.localBaseUrl = 'http://127.0.0.1:1234/v1';
-            const world = { id: 'linked_fixture', name: 'Wardrobe', model: 'fixture/model',
+            // This fixture exercises the DM transport even for exact commands.
+            const world = { actionRules: { unified: false }, id: 'linked_fixture', name: 'Wardrobe', model: 'fixture/model',
                 contextSize: 32768, maxTokens: 2048, dmPrompt: 'A coat lies on a chair.', intro: '',
                 startLocationId: 'room', locations: [{ id: 'room', name: 'Room',
                     description: 'A desk and a chair.', exits: [] }],
@@ -109,6 +110,14 @@ const root = path.resolve(__dirname, '..');
                         request: step.source_quote, kind: step.kind, status: 'resolved', effects: [],
                         response: [{ text: seed.prose, speech: [{ speaker: 'tenant', listeners: ['player'], quote }] }]
                     })), reactions: [] };
+                    if (seed.steps[0].social_purpose==='action_request') {
+                        draft.actions[0].response=[{text:'Alex sets down a book.'}];
+                        draft.reactions.push({after_action_index:0,text:seed.prose,
+                            speech:[{speaker:'tenant',listeners:['player'],quote}],
+                            events:[{type:'quest',actor_id:'tenant',action:'accept',status:'completed'}],
+                            effects:{npc_goal_set:[{actor_id:'tenant',goal:'Bring the Blue Mug from the Kitchen back to the Room.',
+                                fetch_item_id:'mug',pickup_location_id:'kitchen'}]}});
+                    }
                     const payload = { content: JSON.stringify(draft) };
                     return outgoing.stream ? new Response(
                         `data: ${JSON.stringify({ choices: [{ delta: payload, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
@@ -199,7 +208,49 @@ const root = path.resolve(__dirname, '..');
         assert.deepEqual(quoted.outcomes, ['succeeded']);
         assert.equal(quoted.input, '');
         assert.equal(quoted.after.outfit, 'green coat');
+        await page.evaluate(()=>{
+            const w=state.worlds.find(w=>w.id==='linked_fixture'),s=getCurrentWorldSession();
+            w.actionRules={unified:true,minutes:1};
+            w.gameRules={profileId:'adventure',modules:{inventory:true,livingWorld:true}};
+            w.locations[0].exits=[{targetLocationId:'kitchen',travelTime:2,physicalDoor:false}];
+            w.locations.push({id:'kitchen',name:'Kitchen',exits:[{targetLocationId:'room',travelTime:2,physicalDoor:false}]});
+            w.entities.push({id:'mug',name:'Blue Mug',type:'item',locationId:'kitchen'});
+            s.entityStates.mug={location:'kitchen'};
+            s.entityStates.tenant.location='room';
+            s.knownNpcNames={tenant:'Alex'};
+            renderWorldPlayState();
+        });
+        const request='"Alex, could you bring me the Blue Mug from the Kitchen?"';
+        const job=await run(request,[{source_quote:request,kind:'question',utterance:request.slice(1,-1),
+            target_ids:['tenant'],social_purpose:'action_request'}],'Alex says, “I will bring it here.”');
+        assert.equal(job.after.receiptCount,job.before.receiptCount+1,JSON.stringify([job.text,logs.slice(-2)]));
+        assert.equal(job.input,'');
+        assert.deepEqual(job.outcomes,['succeeded','succeeded']);
+        const status=await page.evaluate(async ()=>{
+            const s=getCurrentWorldSession();
+            const saved=(await HordeDB.get('worldInstance:linked_fixture')).sessions.find(row=>row.id===s.id);
+            return [s.entityStates.tenant.playerFavor?.itemName,saved.entityStates.tenant.playerFavor?.itemName];
+        });
+        assert.deepEqual(status,['Blue Mug','Blue Mug']);
+        await page.reload();
+        await page.waitForFunction(id => state.worldInstances?.linked_fixture?.sessions
+            ?.some(session => session.id === id && session.entityStates.tenant.playerFavor), setup);
+        const delivered = await page.evaluate(async () => {
+            state.activeWorldId = 'linked_fixture';
+            const s = getCurrentWorldSession();
+            switchView('worldPlay');
+            renderWorldPlayState();
+            for (let n = 0; n < 4 && !s.entityStates.tenant.playerFavor.delivered; n++) {
+                document.getElementById('world-user-input').value = 'wait 5 minutes';
+                await executeWorldTurn();
+            }
+            const saved = (await HordeDB.get('worldInstance:linked_fixture')).sessions.find(row => row.id === s.id);
+            const actor = saved.entityStates.tenant;
+            return { delivered: actor.playerFavor.delivered, item: saved.inventory.some(i => i.id === 'mug'),
+                status: actor.goalStatus, reason: actor.goalWaitStatus, active: actor.location };
+        });
+        assert(delivered.delivered && delivered.item && delivered.status === 'completed', JSON.stringify(delivered));
         assert.deepEqual(errors, []);
-        console.log('PASS linked V3 intent and narration, save rollback, file mirror, reload, compound actions and quoted speech.');
+        console.log('PASS linked V3 intent and narration, save rollback, file mirror, reload, compound actions, quoted speech and a persisted NPC errand.');
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

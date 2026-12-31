@@ -4,9 +4,11 @@
 
 TinyBrain 3 reads short English actions on your device. Worlds checks each step against the exits, objects and clothing you can actually use. Your selected narrator can describe the result after the game saves it.
 
-1. Open **Labs** in the sidebar and select **TinyBrain 3 · Preview**. Check **Enable Labs** and **Worlds**. Select **Assist with clear actions**, then **Save Labs setup**. The first submitted line loads the bundled model.
+1. On a fresh setup, **TinyBrain · Assist** appears beside **Wait 5 min**. Select it to change modes or turn it off. If you already use another Labs runtime, select **TinyBrain 3 · Preview**, check **Enable Labs** and **Worlds**, choose **Assist with clear actions**, and save. The local model loads on first use.
 2. For a practice run, open **Cedar Station** on a new timeline. In **Session Setup**, turn on optional room action narration if you want the DM to add prose. Leave it off to play with engine descriptions alone.
 3. In **Character**, open **Outfit** and save “white shirt, jeans and boots”. Start on the **Rain Platform**. Try the lines below in order. Check the room name, clock, outfit and inventory after each line.
+
+In a World that explicitly disables local commands, the shortcut reads **DM only**. An author can switch on **Resolve exact commands locally** in World Studio. If the local model is unavailable, the original draft continues to the DM. A trip that needs both a lock change and movement also goes through the World interpreter as one request.
 
 ### A walk through Cedar Station
 
@@ -26,7 +28,7 @@ If a step fails, Worlds explains which step stopped the sequence and keeps your 
 
 ## Choose a mode
 
-**Observe only** is the default. It compares predictions in the background. **Review each suggestion** lets you approve a proposed action or choose **Try 2 steps** or **Try 3 steps**. Editing the draft cancels a pending suggestion. **Assist with clear actions** runs short, high-confidence first-person actions automatically. Exact commands and room buttons continue to work in all three modes. A changed room or timeline invalidates an old suggestion.
+**Observe only** compares predictions in the background. **Review each suggestion** lets you approve a proposed action or choose **Try 2 steps** or **Try 3 steps**. Editing the draft cancels a pending suggestion. **Assist with clear actions** runs short, high-confidence first-person actions automatically. Exact commands and room buttons continue to work in all three modes. A changed room or timeline invalidates an old suggestion.
 
 The model can get a sentence wrong. It sometimes asks you to clarify ordinary prose, especially a change of mind. Dialogue, long or unsupported input, and unavailable local inference can still reach the regular storyteller. Use the room buttons when a particular outcome matters. Optional narration cannot reverse a saved action.
 

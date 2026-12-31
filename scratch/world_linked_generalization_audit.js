@@ -61,4 +61,41 @@ assert.equal(accepted.working.getSession('playerLocation'), 'amber_alcove');
 assert.equal(accepted.working.getEntity('npc_tavi').state.location, 'amber_alcove');
 assert.equal(accepted.working.getSession('npcRelationships')['npc_tavi|player'].score, 35);
 assert.equal(dynamicSession.playerLocation, 'quay');
+const saved = JSON.parse(JSON.stringify(accepted.working.prepare()));
+assert.deepEqual(saved.world.locations.find(row=>row.id==='quay').exits,[], 'Shared map must not gain a private exit');
+assert.equal(saved.session.dynamicExits.quay[0].targetLocationId, 'amber_alcove');
+assert.equal(saved.world.entities.find(n=>n.id==='npc_tavi').sessionOrigin, dynamicSession.id);
+assert.equal(saved.world.locations.find(n=>n.id==='amber_alcove').sessionOrigin, dynamicSession.id);
+const attempt=(effect,entry,session=saved.session)=>executeLinkedActions({
+    actions:[{action_id:'attempt',status:'resolved',action_effects:{[effect]:[entry]}}],
+    events:[],narrative:[]},saved.world,session);
+const sibling={...dynamicSession,id:'other'};
+for (const [type,value,session] of [
+    ['entity_introduce',{id:'player',name:'Impostor',location_id:'quay',persona:'traveler'}],
+    ['entity_introduce',{id:'second',name:' TAVI ',location_id:'quay',persona:'surveyor'}],
+    ['entity_introduce',{id:'third',name:'Linn',location_id:'amber_alcove',persona:'surveyor'},sibling],
+    ['entity_introduce',{id:'fourth',name:'  ',location_id:'quay',persona:'surveyor'}],
+    ['location_introduce',{id:'another',name:' amber   alcove ',connects_to:'quay'}],
+    ['location_introduce',{id:'cellar',name:'Cellar',connects_to:'unknown_building'}],
+    ['location_introduce',{id:'cellar',name:'Cellar',connects_to:'amber_alcove'},sibling],
+    ['location_introduce',{id:'quay',name:'Remapped',connects_to:'quay'}],
+    ['actor_move',{actor_id:'player',to_location_id:'amber_alcove'},sibling]
+]) {
+    const result=attempt(type,value,session);
+    assert(!result.ok || result.outcomes.get('attempt')!=='succeeded',JSON.stringify(value));
+}
+const building=executeLinkedActions({actions:[
+    {action_id:'find',status:'resolved',action_effects:{location_introduce:[
+        {id:'old_mill',name:'Old Mill',connects_to:'quay'}]}},
+    {action_id:'descend',status:'resolved',action_effects:{location_introduce:[
+        {id:'cellar',name:'Mill Basement',connects_to:'old_mill'}]}},
+    {action_id:'meet',status:'resolved',action_effects:{entity_introduce:[
+        {id:'warden',name:'Eda',location_id:'cellar',persona:'Night warden'}]}}
+],events:[],narrative:[]},dynamicWorld,dynamicSession);
+assert(building.ok,JSON.stringify(building.errors));
+const recovered=JSON.parse(JSON.stringify(building.working.prepare()));
+assert.equal(recovered.session.dynamicExits.old_mill[0].targetLocationId,'cellar');
+assert.equal(recovered.session.entityStates.warden.location,'cellar');
+assert.equal(recovered.session.playerLocation,'quay');
+assert.deepEqual(dynamicWorld.locations[0].exits,[]);
 console.log('PASS unseen verbs, worlds, interactables, and same-turn dynamic references');

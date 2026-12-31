@@ -210,6 +210,11 @@ async function check(browser, width, height) {
             await get('#world-studio-section').selectOption('w-hud');
             await choose('#tab-w-hud .hs-jump', 'Clock');
             assert.equal(await p.evaluate(() => document.activeElement.id), 'w-hud-start-time');
+            await get('#w-hud-start-date').fill('2006-07-02');
+            assert.equal(await get('#w-hud-start-weekday').inputValue(),'Sunday');
+            assert(await get('#w-hud-start-weekday').isDisabled());
+            await get('#w-hud-start-date').fill('');
+            assert(await get('#w-hud-start-weekday').isEnabled());
             await get('#world-studio-section').selectOption('w-overview');
             assert.equal(await get('#world-studio-view .studio-content-wrap').evaluate(node => node.scrollTop), 0);
         }

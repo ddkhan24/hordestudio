@@ -199,8 +199,103 @@ function objectMemory(world, session, npc, input, index) {
         relation: event.container_id ? 'in' : event.relation || 'on' };
 }
 
-// A profile describes what matters to one resident. It contains no action list.
-// Decide anew at every stop using local evidence, current custody and unmet needs.
+// A player can identify the pickup room without knowing whether the
+// object is still there. Do not consult remote ownership to plan a trip.
+function acceptedErrand(working, context, value, goal) {
+    const words = text => ' ' + String(text || '').normalize('NFKC').toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu,' ').trim() + ' ';
+    const input = words(context.playerInput);
+    const objective = words(goal);
+    if (!context.playerInput || !/\b(?:fetch|bring|retrieve|get me|pick up|collect|deliver)\b/u.test(input)
+        || /\b(?:not|never|don t|if|instead|unless|or|without|before|after)\b/u.test(input)
+        || !/\b(?:bring|deliver|return|fetch|retrieve|get)\b/u.test(objective)) return null;
+    const match = (rows, id) => {
+        const named = rows.filter(row => row?.name && present(row,context.sessionId)
+            && words(row.name).trim() && input.includes(words(row.name)) && objective.includes(words(row.name)));
+        if (named.length !== 1 || id && named[0].id !== id) return null;
+        return named[0];
+    };
+    const item = match(working.entityIds().map(id => working.getEntity(id).definition)
+        .filter(e => e?.type === 'item'), value.fetch_item_id);
+    const room = match(working.locationIds().map(id => working.getLocation(id).definition), value.pickup_location_id);
+    const hidden = e => !e || e.hidden || e.secret || e.visible === false || e.properties?.hidden || e.properties?.secret;
+    if (hidden(item) || hidden(room) || item.questItem || item.properties?.access || item.properties?.questItem
+        || working.getWorld('gameRules')?.modules?.inventory === false) return null;
+    return { itemId:item.id, itemName:item.name, pickup:room.id, home:working.getSession('playerLocation'),
+        start:working.getSession('worldClock')?.absoluteMinutes ?? 0, phase:'outbound' };
+}
+
+// Decide one operation at a time. A lost item, a closed door or a missing
+// recipient never turns into an implicit remote transfer or a new target.
+function errandStep(world, session, npc, minute, ports) {
+    const state = session.entityStates[npc.id], job = state.errand, here = state.location;
+    const stop = reason => {
+        state.goalBlockedReason = reason;
+        state.goalWaitStatus = reason;
+        return null;
+    };
+    if (!here || !job || state.followingPlayer || state.asleep || state.unconscious
+        || ['sleeping','asleep','departed','unconscious'].includes(state.status)
+        || session.playerEntityId === npc.id || session.playerId === npc.id
+        || session.encounter?.status === 'active' && session.encounter.npcId === npc.id
+        || ports.pinned || !ports.inventory) return stop('errand_paused');
+    const item = world.entities.find(e => e.type === 'item' && e.id === job.itemId && present(e,session.id));
+    if (!item || item.questItem || item.properties?.access || item.properties?.questItem) return stop('errand_item_unavailable');
+    const held = (state.inventory || []).some(e => (typeof e === 'string' ? e : e?.id) === job.itemId);
+    const path = ports.path;
+    const destination = held ? job.home : job.pickup;
+    const route = path(here,destination);
+    if (!route) return stop('errand_no_route');
+    if (job.phase === 'returning' && !held) return stop('errand_item_lost');
+    if (ports.appointment) {
+        const back = held ? [job.home] : path(job.pickup,job.home);
+        const onward = path(job.home,ports.appointment.locationId);
+        if (!back || !onward || minute + ports.cost(route) + ports.cost(back) + ports.cost(onward)
+            + (held ? 0 : 1) > ports.appointment.at) return stop('appointment_due');
+    }
+    const step = (type,payload,label) => ({ label,effect:{type,payload:{actor_id:npc.id,...payload}} });
+    if (route.length > 1) {
+        const to = world.locations.find(room => room.id===route[1]);
+        if (!to) return stop('errand_no_route');
+        return step('actor_move',{to_location_id:to.id},'walked to '+to.name+'.');
+    }
+    if (held) {
+        if (session.playerLocation !== job.home || ports.travelling) return stop('waiting_for_player');
+        return step('item_transfer',{item_id:item.id,from_id:npc.id,to_id:'player'},'handed you the '+item.name+'.');
+    }
+    const stock = ledger(world,session).items.get(job.itemId);
+    if (item.hidden || item.secret || item.visible === false || item.properties?.hidden || item.properties?.secret
+        || stock?.ownerId || stock?.containerId || !stock?.reachable || stock.locationId !== here || stock.quantity !== 1
+        || root.HordeWorldPerception && !root.HordeWorldPerception.canSeeHere(world,session,npc,here))
+        return stop('errand_item_unavailable');
+    return step('item_transfer',{item_id:item.id,from_id:here,to_id:npc.id},'picked up the '+item.name+'.');
+}
+
+// Infer only the rooms of this NPC's own mapped home. An ambiguous
+// bedroom or a kitchen across town must not become a private destination.
+function household(world,session,npc) {
+    if (!npc.homeLocation || !(npc.needProfile?.enabled ?? world.settings?.npcNeedsEnabled)
+        || Object.hasOwn(world.actionRules?.residents || {},npc.id)
+        || (session.npcScheduleOverrides?.[npc.id] ?? npc.schedule)?.length
+        || npc.id===session.playerEntityId || npc.id===session.playerId) return null;
+    const rooms = (world.locations || []).filter(r => present(r,session.id) && !r.hidden && !r.secret);
+    const home = rooms.find(r=>r.id===npc.homeLocation);
+    if (!home) return null;
+    const belongs = room => room===home || room.parentLocationId===home.id
+        || home.parentLocationId && room.parentLocationId===home.parentLocationId
+            && /^(?:bedroom|bedchamber)$/i.test(home.roomType || home.name);
+    const unique = pattern => {
+        const found=rooms.filter(r=>belongs(r) && (pattern.test(r.roomType) || pattern.test(r.name)));
+        return found.length===1 ? found[0].id : '';
+    };
+    const bedroom=unique(/^(bedroom|bedchamber|sleeping quarters)$/i);
+    const kitchen=unique(/^(kitchen|dining room)$/i);
+    if (!bedroom && !kitchen) return null;
+    return { homeId:home.id, household:true, kitchen, useSupplies:true,
+        breaks:bedroom?[{need:'rest',threshold:70,minutes:240,locationId:bedroom,activity:'sleeping',sleep:true}]:[] };
+}
+
+// Resident profiles describe priorities. Each stop requires a new decision.
 function profile(world, id) {
     const residents = world.actionRules?.residents;
     return residents && Object.hasOwn(residents, id) && residents[id]?.enabled !== false
@@ -250,9 +345,9 @@ const activeAt = (row, minute) => {
     return start == null && end == null || start != null && end != null
         && (start < end ? now >= start && now < end : now >= start || now < end);
 };
-function choose(world, session, npc, minute, path, inventoryEnabled = true) {
+function choose(world, session, npc, minute, path, inventoryEnabled = true, routine = null) {
     const state = session.entityStates[npc.id], here = state.location;
-    const plan = profile(world, npc.id);
+    const plan = routine || profile(world, npc.id);
     if (!plan || !here) return null;
     const needsEnabled = npc.needProfile?.enabled ?? world.settings?.npcNeedsEnabled;
     const choices = [], add = (score, kind, locationId, row, item) =>
@@ -266,6 +361,10 @@ function choose(world, session, npc, minute, path, inventoryEnabled = true) {
             || !state.needState || npc.needProfile?.needs?.[row.need]?.enabled === false) continue;
         add(pressure >= 90 ? 120 : 20 + pressure, 'break', row.locationId, row);
     }
+    if (inventoryEnabled && plan.kitchen && state.needs?.sustenance >= 65
+        && npc.needProfile?.needs?.sustenance?.enabled !== false
+        && (state.rpgLife?.tryKitchenAt ?? 0) <= minute)
+        add(state.needs.sustenance, 'meal', plan.kitchen, {activity:'looking for food'});
     if (plan.homeId) add(1, 'home', plan.homeId, { activity: 'at home' });
     const canSee = !root.HordeWorldPerception || root.HordeWorldPerception.canSeeHere(world, session, npc, here);
     if (inventoryEnabled && (plan.returns?.length || plan.useSupplies)) {
@@ -329,7 +428,7 @@ function choose(world, session, npc, minute, path, inventoryEnabled = true) {
     return { kind: 'idle', blocked, row: {} };
 }
 
-function advance(world, session, npc, minute, path, inventoryEnabled) {
+function advance(world, session, npc, minute, path, inventoryEnabled, routine = null) {
     const state = session.entityStates[npc.id];
     const life = state.rpgLife ||= {};
     if (life.minute === minute) return null;
@@ -343,20 +442,25 @@ function advance(world, session, npc, minute, path, inventoryEnabled) {
             { committed: true, id: 'rpg_break_' + npc.id + '_' + until, source: 'rpg_break' });
     }
     delete life.rest;
-    const choice = choose(world, session, npc, minute, path, inventoryEnabled);
+    const choice = choose(world, session, npc, minute, path, inventoryEnabled, routine);
     if (!choice) return null;
     const { kind, row, locationId, step, blocked, itemId } = choice;
     life.kind = kind;
     life.destination = locationId || '';
     life.itemId = itemId || '';
     life.blocked = blocked ? 'no_route' : '';
+    // No visible edible stock. Keep hunger and avoid repeatedly
+    // walking between two empty rooms every minute.
+    if (kind === 'meal' && !step) life.tryKitchenAt = minute + 60;
     if (kind === 'break' && !step) life.rest = { need: row.need, locationId,
+        ...(row.sleep ? {sleep:true} : {}),
         until: minute + Math.min(240, Math.max(1, Math.trunc(Number(row.minutes)) || 10)) };
+    if (life.rest?.sleep) state.asleep = true;
     state.currentActivity = step ? '' : String(row.activity || '').slice(0, 180);
     state.currentActivitySource = 'rpg';
     return step;
 }
-const api = Object.freeze({ reachable, ledger, notebook, objectMemory, displayedItem, addressee, shownQuestion, heldReading, profile, validate, choose, advance });
+const api = Object.freeze({ household, acceptedErrand, errandStep, reachable, ledger, notebook, objectMemory, displayedItem, addressee, shownQuestion, heldReading, profile, validate, choose, advance });
 root.HordeRpgSimulation = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(globalThis);

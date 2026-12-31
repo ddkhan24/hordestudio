@@ -32,6 +32,8 @@ const host = 'world-hosted-deadline.test';
             clearInterval(companionAlwaysOnTimer);
             await Promise.all([saveStateInFlight, worldSaveInFlight].filter(Boolean));
             const world = {
+                // Exercise hosted requests, including inputs a local action can handle.
+                actionRules: { unified: false },
                 id: 'hosted_deadline_fixture', name: 'Hosted Deadline Fixture',
                 model: 'fixture/model', contextSize: 32768, maxTokens: 1024,
                 dmPrompt: 'A quiet hall.', intro: '', startLocationId: 'hall',

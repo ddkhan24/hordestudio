@@ -153,7 +153,8 @@ const root = path.resolve(__dirname, '..');
             };
             const play = async name => {
                 phase = name;
-                const world = {
+                // This fixture exercises the DM transport even for exact commands.
+            const world = { actionRules: { unified: false },
                     id: `resolve_first_${name}`, name: 'Resolve First Fixture',
                     model: 'fixture/model', contextSize: 32768, maxTokens: 1024,
                     dmPrompt: 'A pressure lever stands in the cellar.', intro: '',

@@ -481,7 +481,17 @@ function setupWorldStudioLogic() {
     };
     document.getElementById('w-hud-time-step').oninput = (e) => {
         if (!ports.state.editingWorld.hudConfig) ports.state.editingWorld.hudConfig = {};
-        ports.state.editingWorld.hudConfig.timeStep = isNaN(parseInt(e.target.value)) ? 5 : parseInt(e.target.value);
+        ports.state.editingWorld.hudConfig.timeStep = Math.max(0, isNaN(parseInt(e.target.value)) ? 5 : parseInt(e.target.value));
+    };
+    document.getElementById('w-hud-start-date').oninput = e => {
+        const config = ports.state.editingWorld.hudConfig ||= {};
+        const dated = globalThis.HordeWorldTime.calendar(e.target.value);
+        const weekday = document.getElementById('w-hud-start-weekday');
+        weekday.disabled = !!dated;
+        if (dated) {
+            config.startDate = dated.date;
+            config.startWeekday = weekday.value = dated.weekday;
+        } else delete config.startDate;
     };
     document.getElementById('w-hud-start-weekday').onchange = (e) => {
         if (!ports.state.editingWorld.hudConfig) ports.state.editingWorld.hudConfig = {};
@@ -734,7 +744,11 @@ function openWorldStudio(worldId = null) {
     document.getElementById('w-hud-start-time').value = w.hudConfig.startTimeHours !== undefined ? w.hudConfig.startTimeHours : 8;
     document.getElementById('w-hud-start-minute').value = w.hudConfig.startTimeMinutes !== undefined ? w.hudConfig.startTimeMinutes : 0;
     document.getElementById('w-hud-time-step').value = w.hudConfig.timeStep !== undefined ? w.hudConfig.timeStep : 5;
-    document.getElementById('w-hud-start-weekday').value = ports.WORLD_WEEKDAYS.includes(w.hudConfig.startWeekday) ? w.hudConfig.startWeekday : 'Monday';
+    const calendarStart = globalThis.HordeWorldTime.calendar(w.hudConfig.startDate);
+    document.getElementById('w-hud-start-date').value = calendarStart?.date || '';
+    document.getElementById('w-hud-start-weekday').disabled = !!calendarStart;
+    document.getElementById('w-hud-start-weekday').value = calendarStart?.weekday
+        || (ports.WORLD_WEEKDAYS.includes(w.hudConfig.startWeekday) ? w.hudConfig.startWeekday : 'Monday');
     document.getElementById('w-hud-show-days').checked = w.hudConfig.showDays || false;
     document.getElementById('w-hud-enable-schedules').checked = !!w.hudConfig.enableSchedules;
     document.getElementById('w-direct-actions').checked = w.actionRules?.unified === true;
@@ -827,7 +841,11 @@ async function saveWorld({ playtest = false } = {}) {
     w.hudConfig.startTimeHours = Number.isFinite(startHour) ? Math.max(0, Math.min(23, startHour)) : 8;
     const startMinute = parseInt(document.getElementById('w-hud-start-minute').value, 10);
     w.hudConfig.startTimeMinutes = Number.isFinite(startMinute) ? Math.max(0, Math.min(59, startMinute)) : 0;
-    w.hudConfig.timeStep = isNaN(parseInt(document.getElementById('w-hud-time-step').value)) ? 5 : parseInt(document.getElementById('w-hud-time-step').value);
+    const step = document.getElementById('w-hud-time-step').valueAsNumber;
+    w.hudConfig.timeStep = Number.isFinite(step) ? Math.max(0, Math.trunc(step)) : 5;
+    const authoredDate = globalThis.HordeWorldTime.calendar(document.getElementById('w-hud-start-date').value);
+    if (authoredDate) w.hudConfig.startDate = authoredDate.date;
+    else delete w.hudConfig.startDate;
     w.hudConfig.startWeekday = ports.WORLD_WEEKDAYS.includes(document.getElementById('w-hud-start-weekday').value)
         ? document.getElementById('w-hud-start-weekday').value : 'Monday';
     w.hudConfig.showDays = document.getElementById('w-hud-show-days').checked;
