@@ -278,6 +278,8 @@ server.serve_forever()
                 [snapshot.location, snapshot.press, snapshot.quest, snapshot.finished]);
             assert.deepEqual(reloaded.held, snapshot.held);
             await click('Inspect Dispatch Press', snapshot.press);
+            await page.evaluate(() => renderWorldPlayState());
+            await see(snapshot.press);
             assert.equal(await room.getByRole('button', { name: 'Post a public hearing' }).count(), 0);
             assert.equal(await room.getByRole('button', { name: 'File a protected review' }).count(), 0);
         }

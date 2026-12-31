@@ -156,7 +156,7 @@ function renderWorldCheckPreview() {
             .find(row => row.target.id === opening.to_location_id && here.id === opening.from_location_id);
         if (visible && dice.visibility !== 'hidden') {
             const hint = document.createElement('div');
-            hint.textContent = 'On success, this opens the mapped exit to ' + visible.target.name + '.';
+            hint.textContent = 'On success, this opens the mapped exit to ' + visible.target.name + (pending ? '.' : '. On failure, it stays locked.');
             preview.append(hint);
         }
     } else if (!pending && (0, __hordeExtractPorts___.worldCheckLooksLikeExitUnlock)(document.getElementById('world-check-label')?.value)) {

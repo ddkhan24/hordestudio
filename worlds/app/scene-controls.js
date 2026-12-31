@@ -824,7 +824,10 @@ async function executeSequence(ports,world,session,plan) {
 }
 
 
+// Retain a read-only inspection across a repaint of the same timeline and turn.
+let inspectionView = null;
 async function execute(ports, world, session, action) {
+    inspectionView = null;
     const feedback = document.getElementById('world-room-action-feedback');
     const report = text => {
         if (ports.getCurrentWorldSession() === session && feedback) {
@@ -856,6 +859,8 @@ async function execute(ports, world, session, action) {
         const text = inspectHere(view,o,session,action);
         if (!text) return fail('You cannot see that here.');
         report(text);
+        inspectionView = { session, worldId:world.id, place:session.playerLocation,
+            epoch:session._worldEpoch, turn:session.turnCount, last:session.history?.at(-1), text };
         void describeRoomResult(ports, world, session, action, text);
         return { ok: true, text };
     }
@@ -896,7 +901,15 @@ function render(ports, sourceWorld, sourceSession, world, session, routeControls
     }
     list.replaceChildren();
     quick.replaceChildren();
-    document.getElementById('world-room-action-feedback').textContent = '';
+    const notice = document.getElementById('world-room-action-feedback');
+    const stamp = inspectionView;
+    if (!stamp || stamp.session !== sourceSession || stamp.worldId !== sourceWorld.id
+        || stamp.place !== sourceSession.playerLocation || stamp.turn !== sourceSession.turnCount
+        || stamp.epoch !== sourceSession._worldEpoch || stamp.last !== sourceSession.history?.at(-1)
+        || !notice.textContent.startsWith(stamp.text)) {
+        inspectionView = null;
+        notice.textContent = '';
+    }
     const canAct = !session.pendingCheck && !session.pendingChecks?.length
         && ports.normalizePlayerRulesState(world, session).status === 'active';
     const fighting = activeBout(session);

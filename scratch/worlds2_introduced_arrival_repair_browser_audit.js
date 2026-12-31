@@ -116,6 +116,7 @@ const host = 'world-introduced-arrival.test';
                 leaderState: sess.entityStates.lead_rider || null,
                 scene: buildWorldSceneFrame(world, sess),
                 visibleCast: document.getElementById('world-present-list').innerText,
+                visibleCount: document.querySelectorAll('#world-present-list .world-present-npc').length,
                 lastMessage: [...sess.history].reverse().find(message => message.role === 'dm')?.text || '',
                 rejected: sess.lastTurnAudit?.rejected || [],
                 savedLeader: savedWorld?.entities?.find(entity => entity.id === 'lead_rider') || null,
@@ -131,7 +132,7 @@ const host = 'world-introduced-arrival.test';
         assert(beforeReload.scene.present_character_ids.includes('lead_rider'));
         // A speaker label in the model's script is not an introduction heard by the player.
         assert.doesNotMatch(beforeReload.visibleCast, /Lead Rider|professionally detached/);
-        assert.equal(beforeReload.visibleCast.trim().split(/\n+/).length, 2);
+        assert.equal(beforeReload.visibleCount, 2);
         assert.match(beforeReload.lastMessage, /Lead Rider:/);
         assert.deepEqual(beforeReload.rejected, []);
         assert.equal(beforeReload.savedLeader?.name, 'Lead Rider');
@@ -150,12 +151,14 @@ const host = 'world-introduced-arrival.test';
             return { playerLocation: sess.playerLocation, leader: world.entities.find(entity => entity.id === 'lead_rider') || null,
                 leaderState: sess.entityStates.lead_rider || null,
                 visibleCast: document.getElementById('world-present-list').innerText,
+                visibleCount: document.querySelectorAll('#world-present-list .world-present-npc').length,
                 scene: buildWorldSceneFrame(world, sess) };
         });
         assert.equal(afterReload.playerLocation, 'square');
         assert.equal(afterReload.leader?.name, 'Lead Rider');
         assert.equal(afterReload.leaderState?.location, 'square');
         assert(afterReload.scene.present_character_ids.includes('lead_rider'));
+        assert.equal(afterReload.visibleCount, 2);
         assert.equal(afterReload.visibleCast, beforeReload.visibleCast);
         assert.deepEqual(errors, []);
         console.log('PASS: repaired named arrival stays in scene and storage across reload; player remains in the square');
