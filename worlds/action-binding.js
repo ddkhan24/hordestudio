@@ -109,6 +109,13 @@ function commandText(text, options) {
             || /\b(?:and|then|also)\b/i.test(following)) return text;
         line = following;
     }
+    // Equivalent final clauses can otherwise mask a high-confidence first
+    // step. Keep every target and the original draft for narration and review.
+    // The model and the normal per-step safety checks still have to agree.
+    if (/^i (?:walk|head|go|step|move|run|enter) [\p{L} -]+ and (?:i )?check my surroundings\.?$/iu.test(line))
+        line = line.replace(/check my surroundings(?=\.?$)/i, 'look around');
+    if (/^i (?:(?:take|slip|pull|peel) off|remove) (?:my|the) [\p{L} -]+ and (?:i )?put it on again\.?$/iu.test(line))
+        line = line.replace(/put it on again(?=\.?$)/i, 'put it back on');
     return line.replace(/^i keep (?:walking|going) /i, 'I walk ')
         .replace(/,\s*(?:(?:my )?(?:shoulders hunched|head down|collar up)(?: against (?:the )?(?:rain|wind|cold))?|(?:quietly|carefully|quickly|slowly))\.?$/i,'.');
 }

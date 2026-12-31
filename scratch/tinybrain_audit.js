@@ -42,6 +42,16 @@ for (const text of ['I go north or south.', 'I head there.', 'I walk east into M
     assert(!binding.storyReason(prediction,text), text);
     assert(binding.needsChoice(prediction,text), text);
 }
+for (const [draft, normalized] of [
+    ['I walk into the orchid room and check my surroundings.', 'I walk into the orchid room and look around.'],
+    ['I slip off my windbreaker and put it on again.', 'I slip off my windbreaker and put it back on.']
+]) {
+    const command = binding.commandText(draft, streets);
+    assert.equal(command, normalized);
+    assert(binding.plan(model.classify('world',command), command)?.automatic);
+    for (const guarded of ['“'+draft+'”', 'If it rains, '+draft, draft+' I hesitate.', draft.replace(' and ', ' or ')])
+        assert.equal(binding.commandText(guarded, streets), guarded);
+}
 const assist = text => {
     const command = binding.commandText(text,streets);
     const result = model.classify('world',command);

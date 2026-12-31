@@ -3741,7 +3741,10 @@
                             </div>
                             
                             <div class="form-section" style="border-top:1px solid var(--border); padding-top:16px;">
-                                <h3>🔊 Voice &amp; TTS Agent Settings</h3>
+                                <h3>Call voice</h3>
+                                <p class="form-hint">Use this human’s speech engine or choose a separate ElevenLabs voice for calls on this device.</p>
+                                <button type="button" class="btn btn-ghost" id="cs-call-voice">Set up call voice</button>
+                                <h3>Speech engine &amp; voice notes</h3>
                                 <div class="form-row">
                                     <div class="form-col">
                                         <label class="form-label">Speech Engine</label>
@@ -3840,6 +3843,7 @@
                 </div>
                 <div class="companion-chat-actions">
                     <button id="companion-call-btn" class="companion-header-btn" title="Call" aria-label="Call">☎</button>
+                    <button id="companion-call-voice-btn" type="button" class="companion-header-btn">Call voice</button>
                     <details id="companion-immersion-menu" class="companion-immersion-menu">
                         <summary class="companion-header-btn" title="Chat immersion" aria-label="Chat immersion controls">◐</summary>
                         <div class="companion-immersion-popover">
@@ -3958,16 +3962,89 @@
         </div>
 
         <!-- ────────── LIVE CALL OVERLAY ────────── -->
-        <div id="companion-call-overlay" class="companion-call-overlay hidden">
+        <dialog id="cv-dialog" aria-labelledby="cv-title">
+            <header><h2 id="cv-title">Call voice</h2><button type="button" id="cv-close" class="btn btn-ghost" aria-label="Close call voice">Close</button></header>
+            <div class="cv-body">
+                <label for="cv-mode">Voice for <strong id="cv-person"></strong></label>
+                <select class="form-select" id="cv-mode">
+                    <option value="default">Use this human’s speech settings</option>
+                    <option value="elevenlabs">ElevenLabs</option>
+                </select>
+                <p id="cv-muted" hidden>Speech is off in Settings. Select a TTS system to hear calls.</p>
+                <section id="cv-cloud" hidden>
+                    <p>ElevenLabs receives spoken replies and any recordings you submit for transcription. Speech, Voice Design previews and transcription can use credits.</p>
+                    <details id="cv-account">
+                        <summary>ElevenLabs key · <span id="cv-source"></span></summary>
+                        <label for="cv-key">API key for this device</label>
+                        <input class="form-input" id="cv-key" type="password" autocomplete="off" maxlength="512" placeholder="Paste your ElevenLabs API key">
+                        <div class="cv-row">
+                            <button type="button" class="btn btn-ghost" id="cv-save-key">Save key on device</button>
+                            <button type="button" class="btn btn-ghost" id="cv-forget">Remove saved key</button>
+                        </div>
+                        <p>Stored by the local bridge for all humans. You can also set ELEVENLABS_API_KEY before launching.</p>
+                    </details>
+                    <label for="cv-model">Call model</label>
+                    <select class="form-select" id="cv-model">
+                        <option value="eleven_flash_v2_5">Flash v2.5 · fast replies</option>
+                        <option value="eleven_multilingual_v2">Multilingual v2 · natural speech</option>
+                        <option value="eleven_v3">Eleven v3 · expressive speech</option>
+                    </select>
+                    <label for="cv-voices">Voice library</label>
+                    <div class="cv-row">
+                        <select class="form-select" id="cv-voices"></select>
+                        <button type="button" id="cv-load" class="btn btn-ghost">Load voices</button>
+                    </div>
+                    <label for="cv-id" id="cv-id-label">Voice ID</label>
+                    <input class="form-input" id="cv-id" maxlength="128" autocomplete="off" placeholder="Paste a voice ID">
+                    <details id="cv-designer">
+                        <summary>Design a new voice</summary>
+                        <label for="cv-description">Describe the voice · 20–1,000 characters</label>
+                        <textarea class="form-input" id="cv-description" rows="3" maxlength="1000" placeholder="Warm, low adult voice with a light Dublin accent. Speaks quickly, then pauses before a joke."></textarea>
+                        <label for="cv-script">Optional sample · 100–1,000 characters</label>
+                        <textarea class="form-input" id="cv-script" rows="2" maxlength="1000" placeholder="Leave blank for an automatic script."></textarea>
+                        <button type="button" class="btn btn-ghost" id="cv-design">Generate previews</button>
+                        <section id="cv-choices" hidden>
+                            <div id="cv-previews"></div>
+                            <label for="cv-name">New voice name</label>
+                            <input class="form-input" id="cv-name" maxlength="80" placeholder="Name in your ElevenLabs library">
+                            <p>Creating the selected voice uses a slot in your ElevenLabs library. It stays there if you change your call settings.</p>
+                            <button type="button" class="btn btn-primary" id="cv-create">Create voice in ElevenLabs</button>
+                        </section>
+                    </details>
+                    <label for="cv-sample">Try the call voice</label>
+                    <input class="form-input" id="cv-sample" maxlength="500" value="Hey, it’s me. Can you hear me all right?">
+                    <div class="cv-row">
+                        <button type="button" class="btn btn-ghost" id="cv-test">Test voice</button>
+                        <audio controls hidden id="cv-player" aria-label="Call voice sample"></audio>
+                    </div>
+                </section>
+            </div>
+            <footer>
+                <p id="cv-status" role="status"></p>
+                <button type="button" id="cv-apply" class="btn btn-primary">Save call voice</button>
+            </footer>
+        </dialog>
+
+        <div id="companion-call-overlay" class="companion-call-overlay hidden" role="dialog" aria-label="Voice call" aria-modal="true">
             <div class="companion-call-kicker"><span></span> Live voice call</div>
             <div class="companion-call-avatar" id="call-avatar"></div>
             <div class="companion-call-name" id="call-name">—</div>
             <div class="companion-call-status" id="call-status">Calling…</div>
-            <div class="companion-call-truth">Only turns that actually happen on this call appear below.</div>
-            <div class="companion-call-transcript" id="call-transcript"></div>
+            <div class="companion-call-truth" id="call-audio-status" role="status"></div>
+            <div id="call-audio-controls" hidden>
+                <audio id="call-audio" aria-label="Spoken reply" controls hidden></audio>
+                <button class="btn btn-ghost" id="call-skip" type="button">Skip audio</button>
+            </div>
+            <div class="companion-call-transcript" id="call-transcript" role="log" aria-label="Call transcript"></div>
             <div id="call-live-controls" class="companion-call-live-controls">
-                <input type="text" id="call-user-input" class="form-input" placeholder="Type what you say aloud…">
-                <button id="call-user-send-btn" class="btn btn-primary" type="button">Speak</button>
+                <button type="button" class="btn btn-ghost" id="call-mic" hidden>Record</button>
+                <input type="text" id="call-user-input" class="form-input" aria-label="What you say on the call" placeholder="Type your reply…" maxlength="8000">
+                <button id="call-user-send-btn" class="btn btn-primary" type="button">Send</button>
+            </div>
+            <div id="call-recording" hidden>
+                <span id="call-recording-note" role="status"></span>
+                <button type="button" class="btn btn-ghost" id="call-discard">Discard</button>
+                <button type="button" class="btn btn-primary" id="call-transcribe" hidden>Transcribe</button>
             </div>
             <button id="companion-call-hangup-btn" class="companion-call-hangup" type="button" aria-label="End call">☎</button>
             <span class="companion-call-end-label">End call</span>
@@ -5702,6 +5779,7 @@
     <script src="virtual_humans/frontend/companion-studio.js"></script>
     <script src="virtual_humans/frontend/companion-model-settings.js"></script>
     <script src="virtual_humans/frontend/companion-audio.js"></script>
+    <script src="virtual_humans/frontend/call-voice.js"></script>
     <script src="virtual_humans/frontend/companion-calls.js"></script>
     <script src="virtual_humans/frontend/companion-library.js"></script>
     <script src="virtual_humans/frontend/companion-builder.js"></script>

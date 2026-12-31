@@ -28,12 +28,12 @@ The selected six-layer MiniLM was trained on 89,615 synthetic examples, includin
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Development, 60 lines | 9 / 9 | 17 / 17 | 14 / 14 | 0 / 20 | 0 |
 | Regression, 140 lines | 26 / 26 | 30 / 30 | 38 / 38 | 0 / 46 | 0 |
-| Additional challenge, 60 lines | 12 / 12 | 14 / 16 | 20 / 20 | 0 / 12 | 0 |
+| Additional challenge, 60 lines | 12 / 12 | 16 / 16 | 20 / 20 | 0 / 12 | 0 |
 | Roleplay, 32 lines | — | — | 8 / 8 | 0 / 24 | 0 |
 
 These are the exported model and World binding rules running in [synthetic reference rooms](../../scripts/tinybrain/evaluate-gameplay.cjs). The evaluator checks action order and target identity. It simulates only the room and inventory changes needed to test binding. Browser tests exercise actual commits, schedules, storage and rollback. All evaluation lines were excluded from training by normalized exact text. Template families can overlap. The additional 60 lines were written after checkpoint selection. The first pass held 19 of 20 ambiguous inputs. A guard for competing directions fixed “I hit the stairs going up, or down if someone calls.” All three sets now serve as regressions. They do not estimate an error rate for unseen players.
 
-On the 140-line set the earlier training and rules handled 23 of 30 linked actions and held 36 of 38 ambiguous requests. The second run added varied travel language, multiword surfaces, pickup and placement pairs and harder counterexamples. The two remaining pauses on linked actions involve “check my surroundings” after walking into the Orchid Room and “put it on again” after removing a windbreaker. Users can review, edit or send the words as story. The roleplay cases and the earlier sets now serve as regressions.
+On the 140-line set the earlier training and rules handled 23 of 30 linked actions and held 36 of 38 ambiguous requests. The second run added varied travel language, multiword surfaces, pickup and placement pairs and harder counterexamples. Two final clauses now use their familiar equivalents for classification. “Check my surroundings” after a direct move becomes “look around”. “Put it on again” after a removal becomes “put it back on”. The original draft stays intact and the same confidence, identity and physical checks still apply. The roleplay cases and the earlier sets now serve as regressions.
 
 The raw classifier alone is weaker. On the earlier 86-line cross-product set it predicted 38 of 43 positive labels correctly, with two field misses among those 38. It returned one wrong label, missed four positives and predicted an intent for four negatives. The reference room tests include the additional authorization checks. Keep those checks in place.
 

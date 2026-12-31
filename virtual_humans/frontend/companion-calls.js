@@ -1,8 +1,8 @@
 /* Existing implementation relocated; live application ports. */
 (function (__hordeExtractRoot_______________) {
-function create(__hordeExtractPorts_______________) {
+function create(ports) {
 function companionCallPlan(companion, nowMs = Date.now(), rawExperience = null) {
-    const experience = (0, __hordeExtractPorts_______________.normalizeCompanionChatExperience)(rawExperience);
+    const experience = ports.normalizeCompanionChatExperience(rawExperience);
     const dynamics = advanceCompanionHumanDynamics(companion, nowMs);
     const emotions = advanceCompanionEmotionState(companion, nowMs);
     const life = experience.realTimeLife
@@ -35,10 +35,10 @@ function companionCallPlan(companion, nowMs = Date.now(), rawExperience = null) 
 
 async function requestCompanionCallTurn(companion, chatMessages, callTranscript, nowMs = Date.now(), answering = false) {
     if(!VHWorldEngine.connected(companion)) throw new Error('Connect before calling.');
-    const textProvider = (0, __hordeExtractPorts_______________.companionTextProviderId)(companion);
-    const prompt = (0, __hordeExtractPorts_______________.buildCompanionSystemPrompt)(companion, chatMessages, nowMs, {
+    const textProvider = ports.companionTextProviderId(companion);
+    const prompt = ports.buildCompanionSystemPrompt(companion, chatMessages, nowMs, {
         channel: 'call',
-        experience: (0, __hordeExtractPorts_______________.companionChatExperience)(companion.id)
+        experience: ports.companionChatExperience(companion.id)
     }) +
         `\n\nCALL STATE:
 This is an active, synchronous phone call. You hear the caller in real time and they hear your generated voice. The transcript below contains only turns that actually happened. Never invent, summarize or perform the caller's lines. Reply with 1–3 short spoken sentences and no narration.${answering ? ' You have just chosen to answer; say the first thing you naturally say when picking up.' : ''}`;
@@ -49,26 +49,26 @@ This is an active, synchronous phone call. You hear the caller in real time and 
     if (answering && !callMessages.length) {
         callMessages.push({ role: 'user', content: '[The phone is ringing. You answer the live call now.]' });
     }
-    const response = await fetch((0, __hordeExtractPorts_______________.providerApiBase)(textProvider) + '/chat/completions', {
+    const response = await fetch(ports.providerApiBase(textProvider) + '/chat/completions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(0, __hordeExtractPorts_______________.providerAuthHeaders)(textProvider), ...(0, __hordeExtractPorts_______________.providerAttributionHeaders)(textProvider) },
-        body: JSON.stringify((0, __hordeExtractPorts_______________.applyCompanionGenerationConfig)({
-            model: companion.model || (0, __hordeExtractPorts_______________.state).globalSettings.defaultModel,
-            messages: (0, __hordeExtractPorts_______________.sanitizeMessagesForProvider)(
+        headers: { 'Content-Type': 'application/json', ...ports.providerAuthHeaders(textProvider), ...ports.providerAttributionHeaders(textProvider) },
+        body: JSON.stringify(ports.applyCompanionGenerationConfig({
+            model: companion.model || ports.state.globalSettings.defaultModel,
+            messages: ports.sanitizeMessagesForProvider(
                 [{ role: 'system', content: prompt }, ...callMessages], textProvider),
-            tools: [(0, __hordeExtractPorts_______________.COMPANION_TURN_COMMIT_TOOL), (0, __hordeExtractPorts_______________.COMPANION_STATE_TOOL)],
+            tools: [ports.COMPANION_TURN_COMMIT_TOOL, ports.COMPANION_STATE_TOOL],
             tool_choice: 'auto'
         }, companion, { maxTokens: companion.reasoning ? Math.max(600, companion.maxTokens) : Math.min(600, companion.maxTokens) }))
     });
     if (!response.ok) throw new Error(`Call failed (${response.status})`);
     const choice = (await response.json())?.choices?.[0] || {};
-    const embeddedTools = (0, __hordeExtractPorts_______________.extractCompanionEmbeddedToolCalls)(choice.message?.content);
-    const actions = (0, __hordeExtractPorts_______________.extractCompanionToolCalls)([
+    const embeddedTools = ports.extractCompanionEmbeddedToolCalls(choice.message?.content);
+    const actions = ports.extractCompanionToolCalls([
         ...(Array.isArray(choice.message?.tool_calls) ? choice.message.tool_calls : []),
         ...embeddedTools.toolCalls
     ]);
     if (actions.state) applyCompanionMoodUpdate(companion, actions.state, nowMs);
-    const line = (0, __hordeExtractPorts_______________.sanitizeCompanionTextReply)(embeddedTools.visibleText, companion.name).slice(0, 600);
+    const line = ports.sanitizeCompanionTextReply(embeddedTools.visibleText, companion.name).slice(0, 600);
     if (!line) throw new Error('The call model returned no spoken reply.');
     return line;
 }
@@ -77,7 +77,7 @@ function appendCompanionCallLine(speaker, line, companion) {
     const transcript = document.getElementById('call-transcript');
     const row = document.createElement('div');
     row.className = speaker === 'companion' ? 'call-line-companion' : 'call-line-player';
-    row.innerHTML = `<span>${speaker === 'companion' ? (0, __hordeExtractPorts_______________.escapeHTML)(companion.name || 'Them') : 'You'}</span><p>${(0, __hordeExtractPorts_______________.escapeHTML)(line)}</p>`;
+    row.innerHTML = `<span>${speaker === 'companion' ? ports.escapeHTML(companion.name || 'Them') : 'You'}</span><p>${ports.escapeHTML(line)}</p>`;
     transcript.appendChild(row);
     transcript.scrollTop = transcript.scrollHeight;
 }
@@ -87,164 +87,194 @@ function setCompanionCallControls(enabled) {
     const button = document.getElementById('call-user-send-btn');
     if (input) input.disabled = !enabled;
     if (button) button.disabled = !enabled;
-    if (enabled) input?.focus();
+    document.getElementById("call-mic").disabled = !enabled;
+    if (enabled && !window.matchMedia?.('(pointer: coarse)').matches) input?.focus();
 }
 
-function updateCompanionCallStatus(label = 'Connected') {
-    if (!(0, __hordeExtractPorts_______________.activeCompanionCall)?.startedAt) return;
-    const elapsed = Math.max(0, Math.floor((Date.now() - (0, __hordeExtractPorts_______________.activeCompanionCall).startedAt) / 1000));
+function updateCompanionCallStatus(label) {
+    if (!ports.activeCompanionCall?.startedAt) return;
+    if (label) ports.activeCompanionCall.status = label;
+    label = ports.activeCompanionCall.status || "Connected";
+    const elapsed = Math.max(0, Math.floor((Date.now() - ports.activeCompanionCall.startedAt) / 1000));
     const minutes = Math.floor(elapsed / 60);
     const seconds = String(elapsed % 60).padStart(2, '0');
     document.getElementById('call-status').textContent = `${label} · ${minutes}:${seconds}`;
 }
 
 function setupCompanionCall() {
-    document.getElementById('companion-call-btn').onclick = (0, __hordeExtractPorts_______________.startCompanionCall);
-    document.getElementById('companion-call-hangup-btn').onclick = (0, __hordeExtractPorts_______________.endCompanionCall);
+    ports.callVoice.setup();
+    window.addEventListener('pagehide', () => {
+        if (ports.activeCompanionCall) endCompanionCall();
+    });
+    document.getElementById('companion-call-btn').onclick = ports.startCompanionCall;
+    document.getElementById('companion-call-hangup-btn').onclick = ports.endCompanionCall;
     
     const liveSendBtn = document.getElementById('call-user-send-btn');
     const liveInput = document.getElementById('call-user-input');
     if (liveSendBtn && liveInput) {
         const sendLiveTurn = () => {
             const lineText = liveInput.value.trim();
-            if (!lineText || !(0, __hordeExtractPorts_______________.activeCompanionCall) || (0, __hordeExtractPorts_______________.activeCompanionCall).inFlight) return;
-            liveInput.value = '';
-            const companion = (0, __hordeExtractPorts_______________.getCompanion)((0, __hordeExtractPorts_______________.activeCompanionCall).companionId);
+            if (liveInput.disabled || !lineText || !ports.activeCompanionCall || ports.activeCompanionCall.inFlight) return;
+            const companion = ports.getCompanion(ports.activeCompanionCall.companionId);
             if (!companion) return;
-            (0, __hordeExtractPorts_______________.activeCompanionCall).transcript.push({ speaker: 'player', line: lineText, timestamp: Date.now() });
-            (0, __hordeExtractPorts_______________.appendCompanionCallLine)('player', lineText, companion);
-            (0, __hordeExtractPorts_______________.fetchCompanionLiveCallReply)(companion);
+            if (ports.state.activeCompanionId !== companion.id ||
+                ports.getActiveCompanionTimeline(companion.id)?.id !== ports.activeCompanionCall.sessionId) {
+                updateCompanionCallStatus('Conversation changed. End this call before sending.');
+                return;
+            }
+            liveInput.value = '';
+            ports.activeCompanionCall.transcript.push({ speaker: 'player', line: lineText, timestamp: Date.now() });
+            ports.appendCompanionCallLine('player', lineText, companion);
+            ports.fetchCompanionLiveCallReply(companion);
         };
         liveSendBtn.onclick = sendLiveTurn;
         liveInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') { e.preventDefault(); sendLiveTurn(); }
+            if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendLiveTurn(); }
         });
+    }
+}
+
+function playCallReply(companion, call, text) {
+    const status = document.getElementById('call-audio-status');
+    function ready() {
+        if (ports.activeCompanionCall !== call) return;
+        call.inFlight = false;
+        updateCompanionCallStatus('Connected');
+        setCompanionCallControls(true);
+    }
+    updateCompanionCallStatus(companion.name + ' is speaking');
+    if (ports.state.globalSettings.ttsProvider === 'none') {
+        status.textContent = 'Audio is off in Settings. You can keep typing.';
+        return ready();
+    }
+    if (call.voice) return ports.callVoice.speak(call, call.voice, text, ready);
+    try {
+        ports._activeCallUtterance = ports.speakCompanionLine(companion, text, ready, call);
+    } catch {
+        status.textContent = 'Audio unavailable. You can keep typing.';
+        ready();
     }
 }
 
 async function fetchCompanionLiveCallReply(companion) {
-    if (!(0, __hordeExtractPorts_______________.activeCompanionCall) || (0, __hordeExtractPorts_______________.activeCompanionCall).companionId !== companion.id) return;
-    const statusEl = document.getElementById('call-status');
-    (0, __hordeExtractPorts_______________.activeCompanionCall).inFlight = true;
-    (0, __hordeExtractPorts_______________.setCompanionCallControls)(false);
-    if (statusEl) statusEl.textContent = `${companion.name} is thinking…`;
+    const call = ports.activeCompanionCall;
+    if (!call || call.companionId !== companion.id || call.inFlight) return;
+    call.inFlight = true;
+    setCompanionCallControls(false);
+    updateCompanionCallStatus(companion.name + ' is thinking…');
     try {
-        const chatMessages = (0, __hordeExtractPorts_______________.getCompanionThread)(companion.id);
-        const call=(0, __hordeExtractPorts_______________.activeCompanionCall);
-        const replyText = vh2Linked(companion) ? await vh2CallExchange(companion,call,call.transcript.at(-1).line) : await (0, __hordeExtractPorts_______________.requestCompanionCallTurn)(
-            companion, chatMessages, call.transcript, Date.now(), false);
-        if((0, __hordeExtractPorts_______________.activeCompanionCall)!==call)return;
-        if (!(0, __hordeExtractPorts_______________.activeCompanionCall)) return;
-        (0, __hordeExtractPorts_______________.activeCompanionCall).transcript.push({ speaker: 'companion', line: replyText, timestamp: Date.now() });
-        (0, __hordeExtractPorts_______________.appendCompanionCallLine)('companion', replyText, companion);
-        (0, __hordeExtractPorts_______________.updateCompanionCallStatus)(`${companion.name} is speaking`);
-        __hordeExtractPorts_______________._activeCallUtterance = (0, __hordeExtractPorts_______________.speakCompanionLine)(companion, replyText, () => {
-            if (!(0, __hordeExtractPorts_______________.activeCompanionCall)) return;
-            (0, __hordeExtractPorts_______________.activeCompanionCall).inFlight = false;
-            (0, __hordeExtractPorts_______________.updateCompanionCallStatus)();
-            (0, __hordeExtractPorts_______________.setCompanionCallControls)(true);
-        });
-        await (0, __hordeExtractPorts_______________.saveState)();
+        const reply = call.timeline
+            ? await vh2CallExchange(companion, call, call.transcript.at(-1).line)
+            : await requestCompanionCallTurn(companion, ports.getCompanionThread(companion.id), call.transcript);
+        if (ports.activeCompanionCall !== call) return;
+        call.transcript.push({ speaker: 'companion', line: reply, timestamp: Date.now() });
+        appendCompanionCallLine('companion', reply, companion);
+        playCallReply(companion, call, reply);
+        if (!call.timeline) await ports.saveState();
     } catch (err) {
-        if ((0, __hordeExtractPorts_______________.activeCompanionCall)) {
-            (0, __hordeExtractPorts_______________.activeCompanionCall).inFlight = false;
-            (0, __hordeExtractPorts_______________.updateCompanionCallStatus)(err.message||'Connection hiccup');
-            (0, __hordeExtractPorts_______________.setCompanionCallControls)(true);
-        }
-        console.error('Live call turn error:', err);
+        if (ports.activeCompanionCall !== call) return;
+        call.inFlight = false;
+        updateCompanionCallStatus(err.message || 'Connection interrupted');
+        setCompanionCallControls(true);
     }
 }
 
 async function startCompanionCall() {
-    const companion = (0, __hordeExtractPorts_______________.getCompanion)((0, __hordeExtractPorts_______________.state).activeCompanionId);
-    if (!companion) return;
-    if(!VHWorldEngine.connected(companion))return (0, __hordeExtractPorts_______________.showToast)('Connect before calling.','info');
-    if (!(0, __hordeExtractPorts_______________.providerHasCredentials)((0, __hordeExtractPorts_______________.companionTextProviderId)(companion))) {
-        return (0, __hordeExtractPorts_______________.showToast)(`${(0, __hordeExtractPorts_______________.providerDisplayName)((0, __hordeExtractPorts_______________.companionTextProviderId)(companion))} API key missing (Settings).`, 'error');
+    const companion = ports.getCompanion(ports.state.activeCompanionId);
+    if (!companion || ports.activeCompanionCall) return;
+    if (!VHWorldEngine.connected(companion)) return ports.showToast('Connect before calling.', 'info');
+    const provider = ports.companionTextProviderId(companion);
+    if (!ports.providerHasCredentials(provider)) {
+        return ports.showToast(ports.providerDisplayName(provider) + ' API key missing (Settings).', 'error');
     }
-
-    const overlay = document.getElementById('companion-call-overlay');
+    const call = ports.activeCompanionCall = {
+        companionId: companion.id,
+        sessionId: ports.getActiveCompanionTimeline(companion.id)?.id,
+        timeline: vh2Linked(companion) ? ports.getActiveCompanionTimeline(companion.id) : null,
+        voice: ports.callVoice.selected(companion.id),
+        transcript: [], startedAt: 0, inFlight: true
+    };
+    ports.callVoice.prepareMic(call, setCompanionCallControls);
     const avatar = document.getElementById('call-avatar');
-    avatar.setAttribute('style', (0, __hordeExtractPorts_______________.companionAvatarStyle)(companion));
-    avatar.textContent = companion.profilePhoto ? '' : (0, __hordeExtractPorts_______________.companionInitials)(companion.name);
+    avatar.setAttribute('style', ports.companionAvatarStyle(companion));
+    avatar.textContent = companion.profilePhoto ? '' : ports.companionInitials(companion.name);
     document.getElementById('call-name').textContent = companion.name;
     document.getElementById('call-status').textContent = 'Ringing…';
-    document.getElementById('call-transcript').innerHTML = '';
+    document.getElementById('call-audio-status').textContent = '';
+    document.getElementById('call-transcript').replaceChildren();
     document.getElementById('call-user-input').value = '';
-    overlay.classList.remove('hidden');
-    (0, __hordeExtractPorts_______________.setCompanionCallControls)(false);
-    __hordeExtractPorts_______________.activeCompanionCall = {
-        companionId: companion.id,
-        transcript: [],
-        startedAt: 0,
-        inFlight: true,
-        runtimeBeforeCall: (0, __hordeExtractPorts_______________.captureCompanionRuntime)(companion)
-    };
-
+    document.getElementById('companion-call-overlay').classList.remove('hidden');
+    setCompanionCallControls(false);
     try {
-        const plan = vh2Linked(companion) ? {picksUp:true} : (0, __hordeExtractPorts_______________.companionCallPlan)(companion, Date.now(), (0, __hordeExtractPorts_______________.companionChatExperience)(companion.id));
-        if (!plan.picksUp) {
-            (0, __hordeExtractPorts_______________.activeCompanionCall).inFlight = false;
-            document.getElementById('call-status').textContent = plan.reason;
-            return;
+        if (!call.timeline) {
+            const plan = companionCallPlan(companion, Date.now(), ports.companionChatExperience(companion.id));
+            if (!plan.picksUp) {
+                document.getElementById('call-status').textContent = plan.reason;
+                return;
+            }
         }
-        const messages = (0, __hordeExtractPorts_______________.getCompanionThread)(companion.id);
-        const call=(0, __hordeExtractPorts_______________.activeCompanionCall);
-        const greeting = vh2Linked(companion) ? await vh2CallExchange(companion,call) : await (0, __hordeExtractPorts_______________.requestCompanionCallTurn)(companion, messages, [], Date.now(), true);
-        if((0, __hordeExtractPorts_______________.activeCompanionCall)!==call)return;
-        if (!(0, __hordeExtractPorts_______________.activeCompanionCall)) return;
-        (0, __hordeExtractPorts_______________.activeCompanionCall).startedAt = Date.now();
-        (0, __hordeExtractPorts_______________.activeCompanionCall).transcript.push({ speaker: 'companion', line: greeting, timestamp: Date.now() });
-        (0, __hordeExtractPorts_______________.activeCompanionCall).inFlight = false;
-        (0, __hordeExtractPorts_______________.appendCompanionCallLine)('companion', greeting, companion);
-        (0, __hordeExtractPorts_______________.updateCompanionCallStatus)(`${companion.name} answered`);
-        clearInterval((0, __hordeExtractPorts_______________.companionCallTimer));
-        __hordeExtractPorts_______________.companionCallTimer = setInterval(() => (0, __hordeExtractPorts_______________.updateCompanionCallStatus)(), 1000);
-        __hordeExtractPorts_______________._activeCallUtterance = (0, __hordeExtractPorts_______________.speakCompanionLine)(companion, greeting, () => {
-            if ((0, __hordeExtractPorts_______________.activeCompanionCall)) (0, __hordeExtractPorts_______________.setCompanionCallControls)(true);
-        });
-        await (0, __hordeExtractPorts_______________.saveState)();
+        const greeting = call.timeline ? await vh2CallExchange(companion, call)
+            : await requestCompanionCallTurn(companion, ports.getCompanionThread(companion.id), [], Date.now(), true);
+        if (ports.activeCompanionCall !== call) return;
+        call.startedAt = Date.now();
+        call.transcript.push({ speaker: 'companion', line: greeting, timestamp: call.startedAt });
+        appendCompanionCallLine('companion', greeting, companion);
+        clearInterval(ports.companionCallTimer);
+        ports.companionCallTimer = setInterval(() => updateCompanionCallStatus(), 1000);
+        playCallReply(companion, call, greeting);
+        if (!call.timeline) await ports.saveState();
     } catch (error) {
-        if ((0, __hordeExtractPorts_______________.activeCompanionCall)) (0, __hordeExtractPorts_______________.activeCompanionCall).inFlight = false;
-        document.getElementById('call-status').textContent = 'Call failed: ' + error.message;
+        if (ports.activeCompanionCall !== call) return;
+        document.getElementById('call-status').textContent = 'Call failed. ' + error.message;
     }
 }
 
 function endCompanionCall() {
-    const completedCall = (0, __hordeExtractPorts_______________.activeCompanionCall);
-    const companion = completedCall && (0, __hordeExtractPorts_______________.getCompanion)(completedCall.companionId);
-    speechSynthesis.cancel();
-    if ((0, __hordeExtractPorts_______________.companionActiveAudio)) {
-        (0, __hordeExtractPorts_______________.companionActiveAudio).pause();
-        __hordeExtractPorts_______________.companionActiveAudio = null;
+    const completedCall = ports.activeCompanionCall;
+    if (!completedCall) return;
+    const companion = ports.getCompanion(completedCall.companionId);
+    ports.activeCompanionCall = null;
+    completedCall.ended = true;
+    completedCall.stopMic?.();
+    completedCall.stopSpeech?.();
+    globalThis.speechSynthesis?.cancel();
+    if (ports.companionActiveAudio) {
+        const audio = ports.companionActiveAudio;
+        audio.pause();
+        if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+        ports.companionActiveAudio = null;
     }
-    clearInterval((0, __hordeExtractPorts_______________.companionCallTimer));
-    __hordeExtractPorts_______________.companionCallTimer = null;
-    __hordeExtractPorts_______________.activeCompanionCall = null;
-    __hordeExtractPorts_______________._activeCallUtterance = null;
+    clearInterval(ports.companionCallTimer);
+    ports.companionCallTimer = null;
+    ports._activeCallUtterance = null;
     document.getElementById('companion-call-overlay').classList.add('hidden');
-    if(companion&&completedCall.serviceCallId){
-        vhUiCommand((0, __hordeExtractPorts_______________.getActiveCompanionTimeline)(companion.id),'end_call',{callId:completedCall.serviceCallId}).catch(error=>(0, __hordeExtractPorts_______________.showToast)('Hang-up receipt unconfirmed: '+error.message,'error'));
-        return; // The service already owns every delivered turn.
+    if (completedCall.timeline) {
+        if (completedCall.serviceCallId) {
+            vhUiCommand(completedCall.timeline, 'end_call', {callId: completedCall.serviceCallId})
+                .catch(error => ports.showToast('Hang-up unconfirmed. ' + error.message, 'error'));
+        }
+        return;
     }
     if (companion && completedCall.transcript.length) {
-        const messages = (0, __hordeExtractPorts_______________.getCompanionThread)(companion.id);
+        if (ports.getActiveCompanionTimeline(companion.id)?.id !== completedCall.sessionId)
+            return ports.showToast('The original conversation changed. This call was not added to the new chat.', 'info');
+        const messages = ports.getCompanionThread(companion.id);
         const startedAt = completedCall.startedAt || completedCall.transcript[0]?.timestamp || Date.now();
-        messages.push((0, __hordeExtractPorts_______________.normalizeCompanionMessage)({
+        messages.push(ports.normalizeCompanionMessage({
             role: 'system', type: 'system', text: 'Phone call',
             timestamp: startedAt, channel: 'call'
         }));
         completedCall.transcript.forEach((turn, index) => {
-            messages.push((0, __hordeExtractPorts_______________.normalizeCompanionMessage)({
+            messages.push(ports.normalizeCompanionMessage({
                 role: turn.speaker === 'companion' ? 'companion' : 'user',
                 type: 'text', channel: 'call', text: turn.line,
                 timestamp: turn.timestamp || startedAt + (index + 1) * 1000
             }));
         });
-        (0, __hordeExtractPorts_______________.consolidateCompanionMemory)(companion, messages);
+        ports.consolidateCompanionMemory(companion, messages);
         companion.usage.callsCompleted += 1;
-        (0, __hordeExtractPorts_______________.saveState)().then(() => {
-            if ((0, __hordeExtractPorts_______________.state).activeCompanionId === companion.id) (0, __hordeExtractPorts_______________.renderCompanionThread)();
+        ports.saveState().then(() => {
+            if (ports.state.activeCompanionId === companion.id) ports.renderCompanionThread();
         }).catch(error => console.error('Could not save call transcript:', error));
     }
 }

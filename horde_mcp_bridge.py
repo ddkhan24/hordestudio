@@ -331,6 +331,7 @@ STATIC_FILES = {
     "/virtual_humans/frontend/companion-studio.js": ("virtual_humans/frontend/companion-studio.js", "text/javascript"),
     "/virtual_humans/frontend/companion-model-settings.js": ("virtual_humans/frontend/companion-model-settings.js", "text/javascript"),
     "/virtual_humans/frontend/companion-audio.js": ("virtual_humans/frontend/companion-audio.js", "text/javascript"),
+    "/virtual_humans/frontend/call-voice.js": ("virtual_humans/frontend/call-voice.js", "text/javascript"),
     "/virtual_humans/frontend/companion-calls.js": ("virtual_humans/frontend/companion-calls.js", "text/javascript"),
     "/virtual_humans/frontend/companion-library.js": ("virtual_humans/frontend/companion-library.js", "text/javascript"),
     "/virtual_humans/frontend/companion-builder.js": ("virtual_humans/frontend/companion-builder.js", "text/javascript"),
@@ -4983,6 +4984,24 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     return self.respond(200, {"deleted": LIVING_WORLD_STORE.delete(
                         data.get("worldId"), data.get("timelineId"))})
                 return self.respond(404, {"error": "Unknown Living World endpoint."})
+            if parsed_path == "/api/tts/elevenlabs":
+                from virtual_humans.backend import elevenlabs
+                host = urllib.parse.urlsplit("//" + self.headers.get("Host", "")).hostname
+                if not self.kokoro_local_allowed() or host not in {"127.0.0.1", "localhost", "::1"}:
+                    return self.respond(403, {"error": "Open Horde Studio on localhost to use ElevenLabs."})
+                if self.headers.get_content_type() != "application/json":
+                    return self.respond(415, {"error": "Expected a JSON request."})
+                if int(self.headers.get("Content-Length", "0") or 0) > 3 * 1024 * 1024:
+                    return self.respond(413, {"error": "Voice request is too large."})
+                try:
+                    result = elevenlabs.handle(sys.modules[__name__], self.read_json())
+                except elevenlabs.VoiceError as error:
+                    return self.respond(error.status, {"error": str(error)})
+                except Exception:
+                    return self.respond(500, {"error": "Could not process this voice request. Check the local bridge."})
+                if isinstance(result, bytes):
+                    return self.respond_bytes(200, result, "audio/mpeg")
+                return self.respond(200, result)
             if parsed_path == "/api/tts/select":
                 if not self.kokoro_local_allowed():
                     return self.respond(403, {"error": "TTS management is local-only."})

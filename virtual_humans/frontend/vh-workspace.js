@@ -281,7 +281,7 @@ function vhRenderSystemStatus(companion){
   else {b.textContent='Check reply worker';b.onclick=()=>vhOpenLifeStatus(companion);}
   nav.append(b);
  }
- for(const id of ['companion-call-btn','companion-reroll-btn','companion-fork-timeline-btn']){const button=document.getElementById(id);if(button&&link){if(!button.dataset.vhUnsupported){button.dataset.vhPriorTitle=button.title;button.dataset.vhPriorDisabled=String(button.disabled);}button.dataset.vhUnsupported='true';button.disabled=true;button.title='Not supported in VH2 yet.';}else if(button?.dataset.vhUnsupported){button.disabled=button.dataset.vhPriorDisabled==='true';button.title=button.dataset.vhPriorTitle||'';delete button.dataset.vhUnsupported;}}
+ for(const id of ['companion-reroll-btn','companion-fork-timeline-btn']){const button=document.getElementById(id);if(button&&link){if(!button.dataset.vhUnsupported){button.dataset.vhPriorTitle=button.title;button.dataset.vhPriorDisabled=String(button.disabled);}button.dataset.vhUnsupported='true';button.disabled=true;button.title='Not supported in VH2 yet.';}else if(button?.dataset.vhUnsupported){button.disabled=button.dataset.vhPriorDisabled==='true';button.title=button.dataset.vhPriorTitle||'';delete button.dataset.vhUnsupported;}}
 }
 function vhLifeReadiness(link={}){
  const entries=[],add=(id,state,message,destination,action)=>entries.push({id,state,message,destination,action});
@@ -404,7 +404,7 @@ function vhSetupChatActions(){
  const inspector=document.getElementById('companion-simulation-btn');if(inspector){actions.insertBefore(inspector,more);inspector.textContent='Relationship';inspector.setAttribute('aria-label','Relationship inspector');inspector.title='Inspect relationship, emotions and memories';inspector.classList.add('vh-direct-inspector');}
  const activity=document.createElement('button');activity.type='button';activity.id='vh-chat-activity';activity.className='companion-header-btn vh-direct-activity';activity.textContent='Life settings';activity.onclick=()=>{const c=getCompanion(state.activeCompanionId);if(c)vhOpenLifeActivity(c);};actions.insertBefore(activity,more);
  const immersion=document.querySelector('#companion-immersion-menu > summary');if(immersion)immersion.textContent='Reply timing';
- const menu=more.querySelector('div');const profile=document.querySelector('#companion-chat-view .companion-chat-context');if(profile)menu.append(profile);for(const [id,label] of [['companion-call-btn','Call'],['companion-immersion-menu',null],['companion-chat-edit-btn','Edit human']]){const el=document.getElementById(id);if(el){menu.append(el);if(label)el.textContent=label;}}
+ const menu=more.querySelector('div');const profile=document.querySelector('#companion-chat-view .companion-chat-context');if(profile)menu.append(profile);for(const [id,label] of [['companion-call-btn','Call'],['companion-call-voice-btn','Call voice'],['companion-immersion-menu',null],['companion-chat-edit-btn','Edit human']]){const el=document.getElementById(id);if(el){menu.append(el);if(label)el.textContent=label;}}
  menu.addEventListener('click',e=>{if(e.target.closest('button')&&!e.target.closest('#companion-immersion-menu'))more.open=false;});
  more.addEventListener('keydown',e=>{if(e.key==='Escape'){more.open=false;more.querySelector('summary').focus();}});
  document.addEventListener('click',e=>{if(!more.contains(e.target))more.open=false;});

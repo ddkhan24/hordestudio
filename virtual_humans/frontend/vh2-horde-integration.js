@@ -112,7 +112,7 @@ function vh2ConversationActionDialog(companion,action){
  dialog.addEventListener('cancel',()=>dialog.remove());document.body.append(dialog);dialog.showModal();if(action==='rename'){input.focus();input.select();}
 }
 function vh2Linked(companion){return companion&&getActiveCompanionTimeline(companion.id)?.vh2;}
-function vh2TextOnly(companion){if(!vh2Linked(companion))return false;showToast('This action is not connected to VH2 yet. Photos and simulated posts are available in the VH2 controls; calls are not available in VH2 yet.','info');return true;}
+function vh2TextOnly(companion){if(!vh2Linked(companion))return false;showToast('This action is not connected to VH2 yet. Use the chat menu for calls and Life settings for media.','info');return true;}
 function vh2TextBudgetSummary(provider){
  if(!provider||provider.stale)return 'Text request usage unavailable. Refresh the connection to check this life.';
  if(provider.configured===false)return 'No text provider is configured for this character. Connect a model before requesting replies.';
@@ -267,11 +267,15 @@ function vh2ProjectionMessageSignature(messages){
 }
 function vh2NormalizeProjectionMessages(companion,timeline,messages){
  const link=timeline.vh2;
- const normalized=(messages||[]).map(message=>({...normalizeCompanionMessage({...message,
+ const normalized=(messages||[]).map(message=>{
+  if(message.channel==='call'&&message.role==='user'&&message.text==='[Phone call connected] Say hello naturally.')
+   return normalizeCompanionMessage({...message,role:'system',type:'system',text:'Phone call'});
+  return {...normalizeCompanionMessage({...message,
   photo:message.assetId&&message.type==='photo'?vh2PhotoAssetUrl(link.worldId,message.assetId,timeline):message.photo,
   audio:message.assetId&&message.type==='voice'?vh2PhotoAssetUrl(link.worldId,message.assetId,timeline):message.audio,
   role:message.role==='assistant'?'companion':message.role,
-  deliveryState:message.role==='assistant'?'delivered':message.readAt?'read':'delivered'}),text:message.text}));
+  deliveryState:message.role==='assistant'?'delivered':message.readAt?'read':'delivered'}),text:message.text};
+ });
  const repaired=typeof repairCompanionProtocolLeaks==='function'
   ? repairCompanionProtocolLeaks(normalized,companion.name)
   : normalized;
@@ -1748,25 +1752,44 @@ function vh2CommercePanel(host,companion,timeline){
 }
 
 async function vh2CallExchange(companion,call,text=null){
- const timeline=getActiveCompanionTimeline(companion.id);
- if(!timeline?.vh2)throw Error('The selected life changed.');
- await vh2SyncProvider(companion);
- if(!call.serviceCallId)call.serviceCallId=crypto.randomUUID();
- await vhUiCommand(timeline,text===null?'start_call':'call_turn',{callId:call.serviceCallId,...(text===null?{}:{text})});
+ const timeline=call.timeline;
+ const current=()=>activeCompanionCall===call && state.activeCompanionId===companion.id && getActiveCompanionTimeline(companion.id)===timeline;
+ if(!timeline?.vh2||!current())throw Error('The selected life changed.');
+ await vh2SyncProvider(companion,{timeline});
+ if(!current())throw Error('Call ended.');
+ const callId=call.serviceCallId||crypto.randomUUID();
+ try{
+  await vhUiCommand(timeline,text===null?'start_call':'call_turn',{callId,...(text===null?{}:{text})});
+ }catch(error){
+  // A confirmed start must still be closed if the projection fetch failed.
+  if(text===null&&(error.commandAcknowledged||timeline.vh2.outbox?.some(c=>c.callId===callId))){
+   call.serviceCallId=callId;
+   if(!current())await vhUiCommand(timeline,'end_call',{callId});
+  }
+  if(!current()||!error.commandAcknowledged)throw error;
+  await vh2Poll(companion,timeline,{force:true,lightweight:true,throwOnError:true});
+ }
+ if(text===null){
+  call.serviceCallId=callId;
+  if(!current()){
+   await vhUiCommand(timeline,'end_call',{callId});
+   throw Error('Call ended.');
+  }
+ }
  const source=(timeline.vh2.callMessages||[]).filter(m=>m.role==='user'&&m.callId===call.serviceCallId).at(-1);
  if(!source)throw Error('Call turn receipt is missing. Check Life → Connections before retrying.');
  const deadline=Date.now()+90000;
- while(activeCompanionCall===call&&Date.now()<deadline){
-  const reply=(timeline.vh2.callMessages||[]).find(m=>m.role==='assistant'&&m.sourceMessageIds?.includes(source.id));
+ while(current()&&Date.now()<deadline){
+  const reply=(timeline.vh2.callMessages||[]).find(m=>m.role==='assistant'&&m.callId===callId&&m.sourceMessageIds?.includes(source.id));
   if(reply)return reply.text;
   const job=timeline.vh2.replyJob;
   if(['failed','unknown','abandoned'].includes(job?.status))throw Error(job.reason||'The reply needs attention in Life → Connections.');
   if(timeline.vh2.call?.status!=='active')throw Error('The call has ended.');
-  await new Promise(resolve=>setTimeout(resolve,1500));
-  if(activeCompanionCall!==call)break;
-  await vh2Poll(companion,timeline,{force:true,throwOnError:true});
+  await new Promise(resolve=>setTimeout(resolve,900));
+  if(!current())break;
+  await vh2Poll(companion,timeline,{force:true,lightweight:true,throwOnError:true});
  }
- if(activeCompanionCall!==call)throw Error('Call ended.');
+ if(!current())throw Error('Call ended.');
  throw Error('Still awaiting their reply. It remains in the life transcript; do not resend the same turn.');
 }
 

@@ -18,7 +18,7 @@ function pickCompanionVoice(companion) {
     return pool[Math.floor(companionSeededRoll(companion.id + '|voice') * pool.length)];
 }
 
-function speakCompanionLine(companion, text, onEnd) {
+function speakCompanionLine(companion, text, onEnd, call = null) {
     if ((0, __hordeExtractPorts______________.state).globalSettings.ttsProvider === 'none') { if (onEnd) onEnd(); return null; }
     // Read live UI settings directly when previewing in Virtual Human Studio
     const modeEl = document.getElementById('cs-tts-mode');
@@ -27,7 +27,7 @@ function speakCompanionLine(companion, text, onEnd) {
     const voiceEl = document.getElementById('cs-tts-voice');
     const customVoiceEl = document.getElementById('cs-tts-voice-custom');
 
-    const studioVisible = !!(modeEl && modeEl.offsetParent !== null);
+    const studioVisible = !call && !!(modeEl && modeEl.offsetParent !== null);
     const effectiveMode = studioVisible ? modeEl.value : (companion?.ttsMode || 'browser');
     const effectiveModel = (studioVisible && customModelEl && customModelEl.value.trim())
         ? customModelEl.value.trim()
@@ -58,6 +58,10 @@ function speakCompanionLine(companion, text, onEnd) {
 
         (0, __hordeExtractPorts______________.generateOpenRouterSpeech)(activeCompanion, text).then(audioResult => {
             const audioSrc = audioResult.url;
+            if (call?.ended) {
+                if (audioSrc.startsWith('blob:')) URL.revokeObjectURL(audioSrc);
+                return;
+            }
             const previewPlayer = studioVisible ? document.getElementById('cs-voice-preview-player') : null;
             const audio = previewPlayer || new Audio();
             let playbackSettled = false;
@@ -104,6 +108,7 @@ function speakCompanionLine(companion, text, onEnd) {
                 if (onEnd) onEnd();
             });
         }).catch(err => {
+            if (call?.ended) return;
             console.warn(`${speechProvider} error:`, err);
             const status = document.getElementById('cs-voice-preview-status');
             if (studioVisible && status) status.textContent = `Generation failed: ${err.message}`;

@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import uuid
+from . import vh2_calls
 from . import vh2_conversation
 from . import vh2_conversations
 from . import vh2_photo_intent
@@ -350,8 +351,9 @@ class DialogueQueue:
         candidates=[]
         for persona in vh2_conversations.ids(state):
             scoped=vh2_conversations.view(state,persona)
-            pending=[m for m in scoped['communication']['messages'] if m.get('awaitingReply')]
-            if pending:candidates.append((min(m['timestamp'] for m in pending),persona))
+            inbox=scoped['communication']
+            pending=[m for m in vh2_calls.reply_scope(inbox,state['simAt'],inbox['messages']) if m.get('awaitingReply')]
+            if pending:candidates.append((0 if vh2_calls.active_call(inbox,state['simAt']) else min(m['timestamp'] for m in pending),persona))
         for _,persona in sorted(candidates):
             self.maybe_queue_contact(db,world_id,revision,vh2_conversations.view(state,persona))
             revision,state=self.service.read(db,world_id)
@@ -388,8 +390,7 @@ class DialogueQueue:
         return revision,after
 
     def maybe_queue_contact(self,db,world_id,revision,state):
-        call=state.get('communication',{}).get('call',{})
-        active_call=call.get('status')=='active' and call.get('expiresAt',0)>state['simAt']
+        active_call=vh2_calls.active_call(state.get('communication',{}),state['simAt'])
         if not state.get('running') or not (state.get('integration',{}).get('autoReplies') or active_call):return revision,state
         ready=self.service.expression_context(world_id,revision,state)['readyMessageIds']
         if not ready:return revision,state

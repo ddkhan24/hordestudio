@@ -543,10 +543,10 @@ function waitNotes(world, session, prior = null, before = null) {
                 conceded: object && peer + ' steps back, leaving the ' + object + ' within reach.',
                 repaid: object && peer + ' gestures at the ' + object + '. “Your turn.”',
                 offered: peer + ' makes time for a word. ' + subject + ' nods.',
-                invited: subject + ' asks for a minute. ' + peer + ' nods.',
+                invited: '“Got a minute?” ' + subject.replace(/^The /u, 'the ') + ' asks. ' + peer + ' nods.',
                 helped: peer + ' stops to listen.',
                 returned: peer + ' stops to listen. “I owed you one.”',
-                refused: subject + ' asks for a minute. ' + peer + ' shakes their head.'
+                refused: '“Got a minute?” ' + subject.replace(/^The /u, 'the ') + ' asks. ' + peer + ' gives a quick shake of the head.'
             }[event.action];
             if (line) {
                 lines.push(line);

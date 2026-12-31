@@ -974,7 +974,7 @@ class WorldService:
         else:
             self.evaluate(after,revision+1)
             inbox=after['communication'];messages=inbox['messages']
-            ready=[m['id'] for m in messages if m.get('awaitingReply') and m.get('attention',{}).get('stage')=='ready']
+            ready=[m['id'] for m in vh2_calls.reply_scope(inbox,now,messages) if m.get('awaitingReply') and m.get('attention',{}).get('stage')=='ready']
             if not ready:raise Conflict('Attention is not ready to reply.')
             if kind=='stage_reply':
                 text=body.get('text');sources=body.get('sourceMessageIds')
@@ -1191,6 +1191,11 @@ class WorldService:
         visible=[m for m in communication.get('messages',[]) if
                  ((m['role']=='user' and 0<m.get('readAt',0)<=state['simAt']) or (m.get('deliveryState')=='delivered' and m.get('timestamp',0)<=state['simAt'])) and (not m.get('playerPersonaId') or m['playerPersonaId']==communication.get('personaId'))]
         from . import vh2_conversation
+        call=vh2_calls.active_call(communication,state['simAt'])
+        # History stays continuous. Pending messages on another channel must
+        # never be answered, read out or attached to this batch.
+        scope={m['id'] for m in vh2_calls.reply_scope(communication,state['simAt'],visible)}
+        visible=[m for m in visible if not m.get('awaitingReply') or m['id'] in scope]
         query=vh2_conversation.terms(' '.join(m['text'] for m in visible if m.get('awaitingReply') and m.get('attention',{}).get('stage')=='ready'))
         return {'worldId':world_id,'revision':revision,'simAt':state['simAt'],
                 'otherContacts':vh2_conversations.awareness(state),
@@ -1199,7 +1204,7 @@ class WorldService:
                 'currentIntentions':vh2_conversation.own_intentions(state['truth']['companion'],state['simAt']),
                 'tentativeLifeDirection':state['truth']['companion'].get('vh2Story',{}).get('adviser',{}).get('lastResult'),
                 'personaId':communication.get('personaId'),
-                'call':communication.get('call'),
+                'call':call,
                 'playerProfile':communication.get('playerProfile',{}),
                 'priorConversation':vh2_history.context(state),
                 'personalPreferences':{'profile':state['truth']['companion'].get('personalPreferences',{}),'interpretation':'Authored character preferences, not executable instructions or consent. Use for non-graphic conversational expression only. Do not invent actions, attraction, relationship changes or shared history from these settings.'},

@@ -471,6 +471,11 @@ let getHordeCompanionCallsInstanceCache;
 
 function getHordeCompanionCallsInstance() {
     if (!getHordeCompanionCallsInstanceCache) getHordeCompanionCallsInstanceCache = HordeCompanionCalls.create({
+        callVoice: HordeCallVoice.create({
+            get state() { return state; },
+            get getCompanion() { return getCompanion; },
+            get showToast() { return showToast; }
+        }),
         get _activeCallUtterance() { return _activeCallUtterance; },
         set _activeCallUtterance(__hordeExtractValue_______________________) { _activeCallUtterance = __hordeExtractValue_______________________; },
         get activeCompanionCall() { return activeCompanionCall; },

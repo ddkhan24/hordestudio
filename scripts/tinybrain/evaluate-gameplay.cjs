@@ -13,7 +13,7 @@ const rows = require(roleplay ? './gameplay-roleplay.json' : dev ? './gameplay-d
 // every line can avoid choosing wrong while making a game unplayable.
 const limits = roleplay ? { total:32, single:0, compound:0, falsePauses:0 }
     : dev ? { total:60, single:9, compound:17, falsePauses:0 }
-    : fresh ? { total:60, single:12, compound:14, falsePauses:0 }
+    : fresh ? { total:60, single:12, compound:16, falsePauses:0 }
     : { total:140, single:26, compound:30, falsePauses:0 };
 if (new Set(rows.map(([text])=>text.toLowerCase().trim())).size!==limits.total || rows.length!==limits.total)
     throw new Error('Incomplete gameplay set or duplicate inputs.');

@@ -8151,6 +8151,49 @@ button.vh-status:hover { color: var(--text-2); border-color: var(--border2); }
     .companion-sim-hero > div:last-child { grid-column: 1 / -1; }
 }
 
+#cv-dialog {
+    margin:auto; padding:0; width:min(536px,calc(100vw - 24px)); max-height:92dvh;
+    border:1px solid var(--border2); border-radius:20px; color:var(--text);
+    background:var(--surface); box-shadow:0 18px 90px #0009; color-scheme:dark;
+}
+#cv-dialog[open] { display:flex; flex-direction:column; }
+#cv-dialog::backdrop { background:#04040bd6; }
+#cv-dialog header, #cv-dialog footer, #cv-dialog .cv-row, #call-audio-controls {
+    display:flex; gap:10px; align-items:center; justify-content:space-between;
+}
+#cv-dialog header, #cv-dialog footer { flex:none; padding:14px 20px; background:var(--surface2); }
+#cv-dialog h2 { font-size:1.13rem; }
+#cv-dialog .cv-body { overflow:auto; padding:18px 20px; overscroll-behavior:contain; }
+#cv-dialog :is(section,details[open]) { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+#cv-dialog #cv-cloud, #cv-dialog #cv-mode, #cv-dialog #cv-muted, #cv-dialog #cv-choices { margin-top:10px; }
+#cv-dialog details { padding:12px; background:var(--surface2); border:1px solid var(--border2); border-radius:12px; }
+#cv-dialog summary { cursor:pointer; font-weight:600; font-size:.9rem; }
+#cv-dialog p, #call-audio-status { margin:0; color:#bdbcd0; line-height:1.45; font-size:.8rem; overflow-wrap:anywhere; }
+#cv-dialog .btn-ghost, #call-live-controls .btn-ghost, #call-audio-controls .btn-ghost, #call-recording .btn-ghost { color:#d3d2e2; }
+#cv-dialog p.cv-error { color:#ff919b; }
+#cv-dialog label { font-size:.85rem; overflow-wrap:anywhere; }
+#cv-dialog :is(input:not([type=radio]),select,textarea,audio), #call-audio-controls audio { min-width:0; width:100%; }
+#cv-dialog :is(.btn,label), #call-skip { flex-shrink:0; }
+#cv-dialog textarea { resize:vertical; }
+#cv-dialog audio, #call-audio-controls audio { height:36px; }
+#cv-dialog #cv-previews { display:grid; gap:10px; }
+#cv-dialog [hidden], #call-audio-controls[hidden], #call-audio[hidden] { display:none !important; }
+#call-audio-controls { width:min(100%,420px); justify-content:center; }
+#companion-call-overlay { overflow:auto; }
+body:has(#companion-call-overlay:not(.hidden)) #toast-container { top:12px; bottom:auto; right:12px; max-width:calc(100% - 24px); }
+#companion-call-overlay .companion-call-status { overflow-wrap:anywhere; max-width:min(100%,520px); text-align:center; }
+@media (max-width:480px) {
+    #cv-dialog footer, #cv-dialog #cv-account .cv-row { flex-wrap:wrap; }
+    #cv-dialog :is(header,footer,.cv-body) { padding:12px; }
+    #cv-dialog .btn, #call-skip { padding:9px 10px; font-size:.8rem; }
+    #cv-dialog #cv-apply { width:100%; }
+}
+@media (max-height:720px) {
+    #companion-call-overlay { padding:12px; justify-content:flex-start; gap:6px; }
+    #companion-call-overlay .companion-call-avatar { width:62px; height:62px; flex-shrink:0; }
+    #companion-call-overlay .companion-call-transcript { flex:1; min-height:64px; }
+    #companion-call-overlay .companion-call-hangup { flex-shrink:0; }
+}
 .companion-call-overlay {
     position: fixed; inset: 0; z-index: 200;
     background:
@@ -8209,6 +8252,15 @@ button.vh-status:hover { color: var(--text-2); border-color: var(--border2); }
     color: #fff; background: linear-gradient(135deg, #795dd1, #6345b9);
 }
 .companion-call-transcript .call-line-companion p { color: var(--text); }
+#call-recording[hidden], #call-mic[hidden], #call-transcribe[hidden] { display:none; }
+#call-recording { width:min(100%,520px); text-align:center; font-size:.8rem; line-height:1.45; color:#cbc8dd; }
+#call-recording-note { display:block; margin-bottom:6px; }
+#call-recording button { padding:6px 12px; }
+#call-mic[aria-pressed=true] { color:#ff9ca1; }
+@media (max-width:400px) {
+    #call-live-controls .btn { padding:7px 10px; font-size:.8rem; }
+    #call-live-controls .form-input { padding:8px; }
+}
 .companion-call-live-controls {
     display: flex; gap: 8px; width: min(100%, 520px); margin-top: 5px;
 }

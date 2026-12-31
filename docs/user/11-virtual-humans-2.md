@@ -19,6 +19,31 @@ The local launcher/service must remain running for local background simulation. 
 
 *The Life page before a persistent timeline is started.*
 
+## Call a Virtual Human
+
+Open a conversation, then use **••• → Call**. The human needs a working conversation model and, for a persistent life, a running timeline and time to answer. Calls have their own replies even when automatic text replies are off. You can type what you say or use the optional recording controls. Each reply appears in the transcript. **End call** stops playback.
+
+### Choose an ElevenLabs voice
+
+1. Launch Horde Studio locally and open **••• → Call voice**. You can also use **Edit human → Appearance, photos & voice → Set up call voice**.
+2. Select **ElevenLabs**. Open **ElevenLabs key**, paste your key and select **Save key on device**. The launcher stores the key in its device credential file. You can instead set `ELEVENLABS_API_KEY` before startup. A saved key takes precedence. **Remove saved key** returns to the environment setting if present.
+3. Choose **Flash v2.5** for fast replies, **Multilingual v2** for conversational speech or **Eleven v3** for expressive delivery. Select **Load voices** and pick one, or paste a voice ID. You can request another page with **Load more**.
+4. Enter a short line under **Try the call voice**, press **Test voice**, then choose **Save call voice**. Repeat for other humans as desired. The choice belongs to this human in this browser. To undo it, select **Use this human’s speech settings** and save.
+
+### Design a voice from words
+
+Expand **Design a new voice** and give a 20–1,000 character description. Try “A warm, slightly husky adult voice with a light Dublin accent. Quick and dry when telling a joke, quieter at the end of a sentence.” Use a 100–1,000 character script or leave the sample blank. Keep private details out of this prompt.
+
+Choose **Generate previews**, listen to the alternatives, select one, and enter a name. **Create voice in ElevenLabs** adds that voice to the account and uses a library slot. Click **Save call voice** to assign it. Closing the dialog or changing the call voice leaves an already created library voice in place.
+
+### Speak or type
+
+With ElevenLabs selected, press **Record**, allow microphone access, then **Stop**. The recording limit is one minute or 2 MB. **Discard** clears the recording locally. **Transcribe** sends it to ElevenLabs and fills in an editable draft. Check it before you press **Send**. The microphone does not stay open between turns. If your browser cannot record, use the text box.
+
+Speech, design previews and transcription may use credits. Your conversation provider still generates the dialogue. ElevenLabs receives the text being spoken, submitted design and sample requests, and recordings you choose to transcribe. The call setting leaves voice notes and normal text chat unchanged.
+
+If audio is blocked, press play or **Skip audio**. If **No TTS** is selected in Settings, calls are text only. If you receive an error, check key permissions, credits, model access and the selected voice ID. If voice creation times out, refresh the library before trying again to avoid creating another voice. Check **Life settings** for a paused, busy or disconnected human.
+
 ## Read the life overview and reply status
 
 

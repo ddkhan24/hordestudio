@@ -2,6 +2,26 @@
 from importlib import import_module as _vh_import_module
 import json,re
 COMMANDS=('start_call','end_call','call_turn')
+
+
+def active_call(inbox, now):
+    call = inbox.get('call') or {}
+    if call.get('status') == 'active' and call.get('expiresAt', 0) > now:
+        return call
+    return None
+
+
+def reply_scope(inbox, now, messages):
+    """Keep pending texts out of a live exchange and expired calls out of text replies."""
+    call = active_call(inbox, now)
+    for message in messages:
+        if call:
+            if message.get('callId') == call['id']:
+                yield message
+        elif message.get('channel') != 'call' and not message.get('callId'):
+            yield message
+
+
 def command(service,db,world,revision,state,body):
  from .vh2_runtime import encode, Conflict
  revision,state=service.synchronize_communication(db,world,revision,state)
@@ -10,11 +30,14 @@ def command(service,db,world,revision,state,body):
  current=inbox.get('call')
  if kind=='start_call':
   contacts=_vh_import_module('.vh2_conversations',__package__)
-  if any((lambda call:call.get('status')=='active' and call.get('expiresAt',0)>now)(contacts.view(after,p)['communication'].get('call',{})) for p in contacts.ids(after)):
+  if any(active_call(contacts.view(after,p)['communication'],now) for p in contacts.ids(after)):
    raise Conflict('They are already on a call. Try again after it ends.')
   if not after['running']:raise Conflict('Resume this life before calling.')
-  if current and current['status']=='active' and current['expiresAt']>now:raise Conflict('There is already an active call.')
   if after['truth']['present']['availability']!='available':raise Conflict('They cannot answer a call during their current activity.')
+  if any(m.get('callId')==ident for m in inbox['messages']):raise Conflict('Start a new call with a new ID.')
+  for message in inbox['messages']:
+   if message.get('callId') and message.get('awaitingReply'):
+    message.update(awaitingReply=False,callEndedAt=now)
   inbox['call']={'id':ident,'status':'active','startedAt':now,'expiresAt':now+600000}
   revision=service.commit_event(db,world,revision,state,after,'CALL_STARTED',{'callId':ident})
   return service.communication_command(db,world,revision,after,dict(body,type='receive_message',messageType='call',text='[Phone call connected] Say hello naturally.'))

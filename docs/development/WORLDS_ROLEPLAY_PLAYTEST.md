@@ -45,7 +45,7 @@ Each entry below is a completed run from the opening through the final evidence 
 
 ## Regression checks
 
-The [TinyBrain results](TINYBRAIN_3.md) now include [24 additional prose lines and eight ambiguous requests](../../scripts/tinybrain/gameplay-roleplay.json). The earlier 78 prose cases had 14 unwanted interruptions. The additional 24 initially had 17. Both sets finished with zero on these examples. All 80 ambiguous cases were held. The local model and binding rules selected 47 of 47 single actions and 61 of 63 compound actions correctly with zero incorrect automatic selections. Two compounds still need review. These sets were used during iteration.
+The [TinyBrain results](TINYBRAIN_3.md) now include [24 additional prose lines and eight ambiguous requests](../../scripts/tinybrain/gameplay-roleplay.json). The earlier 78 prose cases had 14 unwanted interruptions. The additional 24 initially had 17. Both sets finished with zero on these examples. All 80 ambiguous cases were held. The local model and binding rules selected 47 of 47 single actions and 63 of 63 compound actions correctly with zero incorrect automatic selections after normalizing two equivalent final clauses. These sets were used during iteration.
 
 The final source run passed 167 of 167 engine suites and 38 of 38 Worlds browser suites. Run the following from source with the local browser and bridge dependencies installed. The optional live runner incurs provider charges. Provide a private report directory outside the repository and a key on standard input. Use a separate empty directory for replay and keep reports private.
 

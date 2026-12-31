@@ -1,8 +1,8 @@
 """Ephemeral offline-only server for the VH2 browser acceptance test."""
-import sys, json
+import sys, json, os
 from test_runtime import node_executable
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,os.environ.get("HORDE_TEST_APP") or str(Path(__file__).resolve().parents[1]))
 import tempfile
 from http.server import ThreadingHTTPServer
 import horde_mcp_bridge as bridge
@@ -16,6 +16,10 @@ bridge.always_on_runtime._stop.set()
 with tempfile.TemporaryDirectory() as directory:
     now=[1788764400000]
     bridge.CONFIG_DIR=Path(directory)
+    bridge.AUTH_FILE=bridge.CONFIG_DIR/'mcp-auth.json'
+    if os.environ.get("HORDE_TEST_CALL_VOICE"):
+        import vh_call_fixture
+        vh_call_fixture.install()
     bridge.vh2_service=WorldService(Path(directory)/'test.sqlite',node_executable(bridge.APP_DIR),bridge.APP_DIR,clock=lambda:now[0])
     bridge.vh2_service.image_executor=lambda *args:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
     bridge.vh2_service.route_executor=lambda body:{'provider':'fixture','routes':[{'duration':'900s'}]}
